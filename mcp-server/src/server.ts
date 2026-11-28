@@ -8,6 +8,7 @@ import { registerResources, servesResources } from './resources.js';
 import { reportToolFailure } from './nc-context.js';
 import { pinnedSequenceTools } from './sequences/tools.js';
 import type { Tool } from './tools/types.js';
+import { recordToolCall, SEQUENCE_TOOL_LABEL } from './metrics.js';
 
 const SERVER_NAME = 'aiquila';
 const _require = createRequire(import.meta.url);
@@ -32,7 +33,9 @@ export interface CreateServerOptions {
   toolsListChanged?: boolean;
 }
 
-function register(server: McpServer, tool: Tool): void {
+// `metricName` labels the tool in /metrics; pinned sequences share one, since
+// their names are chosen by users (metrics.ts keeps labels bounded).
+function register(server: McpServer, tool: Tool, metricName = tool.name): void {
   const name = tool.name;
   server.registerTool(
     name,
@@ -51,9 +54,11 @@ function register(server: McpServer, tool: Tool): void {
         result = await (tool.handler as (...a: unknown[]) => Promise<CallToolResult>)(...args);
       } catch (err) {
         reportToolFailure();
+        recordToolCall(metricName, 'error', (Date.now() - start) / 1000);
         throw err;
       }
       const ms = Date.now() - start;
+      recordToolCall(metricName, result?.isError ? 'error' : 'ok', ms / 1000);
       if (result?.isError) {
         reportToolFailure();
         const first = result.content?.[0];
@@ -103,7 +108,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<M
     } catch (err) {
       logger.warn({ err: err instanceof Error ? err.message : String(err) }, '[seq] Not listed');
     }
-    for (const tool of pinned) register(server, tool);
+    for (const tool of pinned) register(server, tool, SEQUENCE_TOOL_LABEL);
   }
 
   return server;

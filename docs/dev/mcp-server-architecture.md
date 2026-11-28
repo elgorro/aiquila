@@ -498,6 +498,7 @@ All errors are logged via pino before being surfaced.
 - **OAuth/JWT** — PKCE enforced; access tokens are short-lived (1h) `at+jwt` JWTs whose type, signature, issuer and audience are verified by `jose`; the internal service token (`MCP_INTERNAL_TOKEN`) is compared with `timingSafeEqual` and accepted only on direct connections from internal addresses (`src/auth/internal-token.ts`)
 - **HTTPS** — enforced by the reverse proxy (Traefik/Caddy); the MCP container itself serves plain HTTP internally
 - **Rate limiting** — the OAuth endpoints are limited per client IP; `/mcp` limits tool calls per signed-in user and unauthenticated requests per client IP (see [HTTP](#http-createmcphandler--remotenetwork-mcp-clients)); password guessing is Nextcloud's to throttle, since users sign in there
+- **Metrics** — `GET /metrics` (`src/metrics.ts`) is off unless `MCP_METRICS_TOKEN` is set, compared with `timingSafeEqual`; labels never carry a user or path ([Monitoring](../monitoring.md#mcp-server-metrics))
 - **DNS rebinding** — `allowedHosts` derived from `MCP_AUTH_ISSUER` hostname; `localhost`/`127.0.0.1` always allowed for health checks. A request to `/mcp` whose `Origin` is not an allowed CORS origin gets `403`
 
 ## Logging

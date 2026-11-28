@@ -43,6 +43,13 @@ import { REQUIRED_SCOPES } from '../auth/scopes.js';
 import { internalNetworks, internalTokenAllowed, isInternalToken } from '../auth/internal-token.js';
 import { logger } from '../logger.js';
 import { SUPPORT_NOTICE } from '../support.js';
+import {
+  isMetricsToken,
+  OPENMETRICS_CONTENT_TYPE,
+  recordAuthFailure,
+  renderMetrics,
+  watchUpstream,
+} from '../metrics.js';
 import { fetchStatus } from '../client/ocs.js';
 
 const DEFAULT_PORT = 3339;
@@ -277,6 +284,38 @@ export async function createHttpApp(): Promise<express.Express> {
     res.status(200).json({ status: 'ok' });
   });
 
+  // OpenMetrics for Prometheus (docs/monitoring.md). Off unless
+  // MCP_METRICS_TOKEN is set, and then only with that bearer token: the
+  // series reveal which tools are used and how often. Behind the same host
+  // guard and CORS handling as every other route; HTTP transport only.
+  const metricsToken = process.env.MCP_METRICS_TOKEN?.trim();
+  watchUpstream(process.env.NEXTCLOUD_URL);
+  app.get('/metrics', (req: Request, res: Response) => {
+    if (!metricsToken) {
+      res.status(404).end();
+      return;
+    }
+    const header = req.headers.authorization;
+    const presented =
+      typeof header === 'string' && /^Bearer /i.test(header) ? header.slice(7).trim() : '';
+    if (!presented || !isMetricsToken(presented, metricsToken)) {
+      // RFC 6750 §3: no error code when no token was sent.
+      res
+        .status(401)
+        .set(
+          'WWW-Authenticate',
+          presented ? 'Bearer realm="metrics", error="invalid_token"' : 'Bearer realm="metrics"'
+        )
+        .end();
+      return;
+    }
+    res
+      .status(200)
+      .set('Content-Type', OPENMETRICS_CONTENT_TYPE)
+      .set('Cache-Control', 'no-store')
+      .send(renderMetrics(SERVER_VERSION));
+  });
+
   // When running behind a reverse proxy (e.g. Traefik, nginx, Caddy), the proxy
   // adds X-Forwarded-For headers. Without trust proxy being set, express-rate-limit
   // throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR. Set MCP_TRUST_PROXY to configure this:
@@ -481,6 +520,13 @@ export async function createHttpApp(): Promise<express.Express> {
       (req: Request, res: Response, next: NextFunction) => {
         res.on('finish', () => {
           if (res.statusCode === 401 || res.statusCode === 403) {
+            recordAuthFailure(
+              res.statusCode === 403
+                ? 'insufficient_scope'
+                : req.headers.authorization
+                  ? 'invalid_token'
+                  : 'missing_token'
+            );
             logger.warn(
               { status: res.statusCode, rpcMethod: req.body?.method },
               '[mcp] Request rejected'
