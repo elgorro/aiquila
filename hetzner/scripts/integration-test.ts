@@ -1,255 +1,589 @@
 // SPDX-License-Identifier: MIT
+//
+// Hetzner integration test: provisions a Nextcloud and an MCP server, runs a
+// fixed list of steps against them, and destroys both. Every step is a
+// deterministic check with its own outcome; the exit code is non-zero when any
+// step failed. An optional Claude agent pass (RUN_AGENT_EXPLORE=true) explores
+// the live servers afterwards. Its report is informational and never affects
+// the exit code.
 
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { query, type HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { appendFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 
-const testConfig = {
-  oauth: process.env.RUN_OAUTH_TEST !== "false",
-  tools: process.env.RUN_TOOLS_TEST !== "false",
-  mcpProtocol: process.env.RUN_MCP_PROTOCOL_TEST !== "false",
-  ncApp: process.env.RUN_NC_APP_TEST !== "false",
-  connector: process.env.RUN_CONNECTOR_TEST === "true",
-  infra: process.env.RUN_INFRA_TEST !== "false",
+const env = process.env;
+const flag = (name: string, dflt: boolean): boolean =>
+  env[name] === undefined || env[name] === "" ? dflt : env[name] === "true";
+
+const groups = {
+  oauth: flag("RUN_OAUTH_TEST", true),
+  tools: flag("RUN_TOOLS_TEST", true),
+  mcpProtocol: flag("RUN_MCP_PROTOCOL_TEST", true),
+  ncApp: flag("RUN_NC_APP_TEST", true),
+  connector: flag("RUN_CONNECTOR_TEST", false),
+  infra: flag("RUN_INFRA_TEST", true),
+  agent: flag("RUN_AGENT_EXPLORE", false),
 };
+
+const WORKSPACE = resolve(env.WORKSPACE ?? join(import.meta.dirname, "../.."));
+const RESULT_FILE = resolve(
+  env.INTEGRATION_RESULT_FILE ?? "integration-result.json",
+);
+const NC_DOMAIN = required("NC_DOMAIN");
+const MCP_DOMAIN = required("MCP_DOMAIN");
+const DNS_ZONE = required("DNS_ZONE");
+const NC_SERVER_TYPE = env.NC_SERVER_TYPE || "cpx21";
+const MCP_SERVER_TYPE = env.MCP_SERVER_TYPE || "cpx11";
+const BIN = "/tmp/aiquila-hetzner";
+const SSH_KEY = env.SSH_KEY_PATH || join(homedir(), ".ssh", "aiquila_ed25519");
 
 const ts = Math.floor(Date.now() / 1000);
 const ncName = `nc-inttest-${ts}`;
 const mcpName = `mcp-inttest-${ts}`;
 const ncAdminPass = randomBytes(16).toString("hex");
+const NC_URL = `https://${NC_DOMAIN}`;
+const MCP_URL = `https://${MCP_DOMAIN}`;
 
-function step(enabled: boolean, instruction: string, label: string): string {
-  return enabled ? instruction : `SKIP — ${label}. Mark as SKIP in summary.`;
+function required(name: string): string {
+  const value = env[name];
+  if (!value) {
+    process.stderr.write(`ERROR: ${name} is not set\n`);
+    process.exit(2);
+  }
+  return value;
 }
 
-const STEP_8_TEXT = `Run OAuth test:
-   cd /workspace && bash docker/standalone/scripts/test-oauth.sh https://MCP_DOMAIN`;
+// ── Log masking ──────────────────────────────────────────────────────────────
+// GitHub masks a value only after `::add-mask::` for it is printed, so every
+// line is scanned for new IPv4 addresses before it is written.
 
-const STEP_9_TEXT = `Run tools test:
-   cd /workspace && bash docker/standalone/scripts/test-tools.sh https://MCP_DOMAIN`;
+const masked = new Set<string>();
+const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 
-const STEP_10_TEXT = `Run MCP protocol conformance check:
-   Obtain an access token via PKCE (reuse from step 8 if available, or perform a fresh flow).
-   Then send two MCP JSON-RPC requests directly:
-
-   a) POST https://MCP_DOMAIN/mcp
-      Headers: Authorization: Bearer <token>, Content-Type: application/json
-      Body: {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"conformance-test","version":"1.0"}}}
-      Assert (using jq or python3 -mjson.tool):
-        - .result.protocolVersion == "2025-03-26"
-        - .result.serverInfo.name == "aiquila"
-        - .result.capabilities.tools exists (not null)
-      Save mcp-session-id from response header.
-
-   b) POST https://MCP_DOMAIN/mcp
-      Headers: Authorization: Bearer <token>, Mcp-Session-Id: <session-id>, Content-Type: application/json
-      Body: {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
-      Assert:
-        - .result.tools is a non-empty array
-        - array contains tools named: system_status, list_files, create_folder, write_file, read_file, delete`;
-
-const STEP_11_TEXT = `Verify AIquila Nextcloud app REST endpoints with basic auth (admin:NC_PASS_VALUE):
-
-   a) GET https://NC_DOMAIN/apps/aiquila/api/settings
-      Assert: HTTP 200 with JSON body (app endpoints accessible)
-
-   b) GET https://NC_DOMAIN/ocs/v2.php/apps/aiquila
-      -H "OCS-APIRequest: true"
-      Assert: HTTP 200 and response contains "aiquila"`;
-
-const STEP_12_TEXT = `Run MCP-Connector test:
-   cd /workspace/mcp-server/scripts && npm install --silent
-   MCP_URL=https://MCP_DOMAIN tsx test-mcp-connector.ts
-   (ANTHROPIC_API_KEY is available in the environment)`;
-
-const STEP_13_14_TEXT = `13. Verify Traefik TLS on MCP:
-    curl -sI https://MCP_DOMAIN/mcp → HTTP 4xx with valid TLS (no cert error)
-
-14. Verify CrowdSec running on MCP server:
-    SSH into MCP server and run: docker ps | grep aiq-crowdsec → confirm Up`;
-
-const PROMPT = `
-You are an integration test agent for AIquila on Hetzner Cloud.
-
-Environment variables available:
-  HCLOUD_TOKEN, ANTHROPIC_API_KEY
-  NC_DOMAIN, MCP_DOMAIN, DNS_ZONE
-  NC_SERVER_TYPE (default: cpx21), MCP_SERVER_TYPE (default: cpx11)
-  SSH_KEY_PATH (optional)
-
-Your job:
-
-1. Build aiquila-hetzner:
-   cd /workspace/hetzner && go build -o /tmp/aiquila-hetzner ./cmd/aiquila-hetzner
-
-2. Use these pre-generated values (already set):
-   NC_NAME=NC_NAME_VALUE
-   MCP_NAME=MCP_NAME_VALUE
-   NC_ADMIN_PASS=NC_PASS_VALUE
-
-3. Provision the Nextcloud server (NC_SERVER_TYPE, default cpx21):
-   /tmp/aiquila-hetzner create \\
-     --stack nextcloud \\
-     --nc-domain NC_DOMAIN \\
-     --nc-admin-user admin \\
-     --nc-admin-password NC_PASS_VALUE \\
-     --name "NC_NAME_VALUE" \\
-     --type NC_SERVER_TYPE \\
-     --dns-zone DNS_ZONE \\
-     --ssh-allow-any
-
-4. While NC is provisioning (or after), provision the MCP server (MCP_SERVER_TYPE, default cpx11):
-   /tmp/aiquila-hetzner create \\
-     --stack mcp \\
-     --mcp-domain MCP_DOMAIN \\
-     --nc-url https://NC_DOMAIN \\
-     --nc-user admin \\
-     --nc-password NC_PASS_VALUE \\
-     --name "MCP_NAME_VALUE" \\
-     --type MCP_SERVER_TYPE \\
-     --dns-zone DNS_ZONE \\
-     --ssh-allow-any
-
-   Note: The NC server creates an app password via OCC; use the Nextcloud admin password
-   as the --nc-password if no separate app password was generated.
-
-5. Wait for Nextcloud ready:
-   Poll https://NC_DOMAIN/status.php up to 5 minutes until {"installed":true}
-
-6. Verify AIquila app installed on Nextcloud:
-   curl -sf -u admin:NC_PASS_VALUE \\
-     https://NC_DOMAIN/ocs/v2.php/cloud/apps/aiquila \\
-     -H "OCS-APIRequest: true" | grep -q '"aiquila"'
-   → must return HTTP 200 with app data
-
-7. Wait for MCP ready:
-   Poll https://MCP_DOMAIN/.well-known/oauth-authorization-server up to 5 minutes
-
-8. STEP_8
-
-9. STEP_9
-
-10. STEP_10
-
-11. STEP_11
-
-12. STEP_12
-
-STEP_13_14
-
-15. Destroy both servers (ALWAYS run this, even if tests fail):
-    /tmp/aiquila-hetzner destroy --name "NC_NAME_VALUE" --dns-zone DNS_ZONE
-    /tmp/aiquila-hetzner destroy --name "MCP_NAME_VALUE" --dns-zone DNS_ZONE
-
-CRITICAL: Always destroy both servers at the end, even if tests fail.
-Report PASS/FAIL/SKIP for each step and a final summary.
-`;
-
-// Build the prompt: insert step bodies first so domain placeholders inside
-// step texts are also expanded by the subsequent replaceAll calls.
-const prompt = PROMPT.replace(
-  "STEP_8",
-  step(testConfig.oauth, STEP_8_TEXT, "OAuth PKCE test"),
-)
-  .replace(
-    "STEP_9",
-    step(testConfig.tools, STEP_9_TEXT, "Tools functional test"),
-  )
-  .replace(
-    "STEP_10",
-    step(testConfig.mcpProtocol, STEP_10_TEXT, "MCP protocol conformance"),
-  )
-  .replace("STEP_11", step(testConfig.ncApp, STEP_11_TEXT, "NC app API check"))
-  .replace(
-    "STEP_12",
-    step(testConfig.connector, STEP_12_TEXT, "MCP-Connector test"),
-  )
-  .replace(
-    "STEP_13_14",
-    step(testConfig.infra, STEP_13_14_TEXT, "Infrastructure checks"),
-  )
-  .replaceAll("NC_DOMAIN", process.env.NC_DOMAIN ?? "")
-  .replaceAll("MCP_DOMAIN", process.env.MCP_DOMAIN ?? "")
-  .replaceAll("DNS_ZONE", process.env.DNS_ZONE ?? "")
-  .replaceAll("NC_SERVER_TYPE", process.env.NC_SERVER_TYPE ?? "cpx21")
-  .replaceAll("MCP_SERVER_TYPE", process.env.MCP_SERVER_TYPE ?? "cpx11")
-  .replaceAll("TS_VALUE", String(ts))
-  .replaceAll("NC_NAME_VALUE", ncName)
-  .replaceAll("MCP_NAME_VALUE", mcpName)
-  .replaceAll("NC_PASS_VALUE", ncAdminPass);
-
-process.stdout.write(`::add-mask::${ncAdminPass}\n`);
-
-const seenIPs = new Set<string>();
-const IPv4_RE = /\b(\d{1,3}\.){3}\d{1,3}\b/g;
-
-function maskNewIPs(text: string): void {
-  for (const match of text.matchAll(IPv4_RE)) {
-    const ip = match[0];
-    if (!seenIPs.has(ip)) {
-      seenIPs.add(ip);
-      process.stdout.write(`::add-mask::${ip}\n`);
-    }
+function mask(value: string): void {
+  if (!masked.has(value)) {
+    masked.add(value);
+    process.stdout.write(`::add-mask::${value}\n`);
   }
 }
 
-const logAndMaskCommand: HookCallback = async (input) => {
-  const cmd =
-    (((input as any).tool_input as Record<string, unknown>)
-      ?.command as string) ?? "";
-  maskNewIPs(cmd);
-  const firstLine = cmd.split("\n")[0].trim();
-  process.stderr.write(`\n[${new Date().toISOString()}] $ ${firstLine}\n`);
-  return {};
+function log(line: string): void {
+  for (const m of line.matchAll(IPV4_RE)) mask(m[0]);
+  process.stderr.write(line + "\n");
+}
+
+mask(ncAdminPass);
+
+// ── Steps ────────────────────────────────────────────────────────────────────
+
+type Outcome = "pass" | "fail" | "skip" | "blocked";
+
+interface StepResult {
+  step: number;
+  name: string;
+  group: string;
+  outcome: Outcome;
+  detail?: string;
+  durationMs: number;
+}
+
+class StepFailure extends Error {}
+
+const results: StepResult[] = [];
+
+function check(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new StepFailure(message);
+}
+
+/**
+ * Runs one step and records its outcome. `enabled: false` records a skip;
+ * a false `after` (a failed earlier gate) records it as blocked.
+ */
+async function step(
+  n: number,
+  name: string,
+  opts: {
+    group?: string;
+    enabled?: boolean;
+    after?: boolean[];
+    /** false for steps that run concurrently: log groups cannot interleave */
+    fold?: boolean;
+  },
+  body: () => Promise<string | void>,
+): Promise<boolean> {
+  const group = opts.group ?? "core";
+  const started = Date.now();
+  const fold = opts.fold !== false;
+  const record = (outcome: Outcome, detail?: string): boolean => {
+    results.push({
+      step: n,
+      name,
+      group,
+      outcome,
+      detail,
+      durationMs: Date.now() - started,
+    });
+    if (fold) log(`::endgroup::`);
+    log(
+      `[step ${n}] ${outcome.toUpperCase()} — ${name}${detail ? `: ${detail}` : ""}`,
+    );
+    return outcome === "pass";
+  };
+
+  if (fold) log(`::group::Step ${n} — ${name}`);
+  if (opts.enabled === false) return record("skip", `${group} group disabled`);
+  if (opts.after?.some((ok) => !ok))
+    return record("blocked", "an earlier step it depends on did not pass");
+  try {
+    const detail = await body();
+    return record("pass", detail || undefined);
+  } catch (e) {
+    return record("fail", e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Runs a command, streams its output through the masker, returns its exit code. */
+function run(
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string; env?: NodeJS.ProcessEnv; prefix?: string } = {},
+): Promise<{ code: number; output: string }> {
+  return new Promise((done) => {
+    const child = spawn(cmd, args, {
+      cwd: opts.cwd ?? WORKSPACE,
+      env: { ...env, ...opts.env },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    let pending = "";
+    const onData = (chunk: Buffer): void => {
+      const text = chunk.toString();
+      output += text;
+      pending += text;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) log((opts.prefix ?? "") + line);
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.on("error", (err) => {
+      output += String(err);
+      log(`${opts.prefix ?? ""}${err.message}`);
+    });
+    child.on("close", (code) => {
+      if (pending) log((opts.prefix ?? "") + pending);
+      done({ code: code ?? 1, output });
+    });
+  });
+}
+
+async function runOk(
+  cmd: string,
+  args: string[],
+  opts: Parameters<typeof run>[2] = {},
+): Promise<string> {
+  const { code, output } = await run(cmd, args, opts);
+  check(code === 0, `${cmd} ${args[0] ?? ""} exited ${code}`);
+  return output;
+}
+
+async function poll(
+  what: string,
+  timeoutMs: number,
+  probe: () => Promise<boolean>,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  let attempts = 0;
+  while (Date.now() < deadline) {
+    attempts++;
+    try {
+      if (await probe()) return `ready after ${attempts} attempt(s)`;
+    } catch {
+      // not reachable yet
+    }
+    await new Promise((r) => setTimeout(r, 10_000));
+  }
+  throw new StepFailure(`${what} not ready within ${timeoutMs / 60_000} min`);
+}
+
+const basicAuth = {
+  Authorization:
+    "Basic " + Buffer.from(`admin:${ncAdminPass}`).toString("base64"),
 };
 
-let exitCode = 1; // pessimistic default
+// Environment for the docker/standalone test scripts: they read the account
+// from the environment when there is no .env, and must not restart a local
+// container.
+const scriptEnv = {
+  TEST_NC_USER: "admin",
+  TEST_NC_PASSWORD: ncAdminPass,
+  NEXTCLOUD_URL: NC_URL,
+  TEST_OAUTH_RESTART: "false",
+};
 
-for await (const message of query({
-  prompt,
-  options: {
-    allowedTools: ["Bash"],
-    permissionMode: "bypassPermissions",
-    cwd: "/workspace",
-    maxTurns: 200,
-    executable: process.execPath,
-    systemPrompt: { type: "preset", preset: "claude_code" },
-    hooks: {
-      PreToolUse: [{ hooks: [logAndMaskCommand] }],
+async function main(): Promise<number> {
+  const built = await step(1, "Build aiquila-hetzner", {}, async () => {
+    await runOk("go", ["build", "-o", BIN, "./cmd/aiquila-hetzner"], {
+      cwd: join(WORKSPACE, "hetzner"),
+    });
+  });
+
+  await step(2, "Generate server names and admin password", {}, async () => {
+    return `${ncName}, ${mcpName}`;
+  });
+
+  // The two servers are provisioned concurrently; each records its own step.
+  const [ncUp, mcpUp] = await Promise.all([
+    step(
+      3,
+      "Provision the Nextcloud server",
+      { after: [built], fold: false },
+      async () => {
+        await runOk(
+          BIN,
+          [
+            "create",
+            "--stack",
+            "nextcloud",
+            "--nc-domain",
+            NC_DOMAIN,
+            "--nc-admin-user",
+            "admin",
+            "--nc-admin-password",
+            ncAdminPass,
+            "--name",
+            ncName,
+            "--type",
+            NC_SERVER_TYPE,
+            "--dns-zone",
+            DNS_ZONE,
+            "--ssh-allow-any",
+          ],
+          { prefix: "[nc] " },
+        );
+      },
+    ),
+    step(
+      4,
+      "Provision the MCP server",
+      { after: [built], fold: false },
+      async () => {
+        await runOk(
+          BIN,
+          [
+            "create",
+            "--stack",
+            "mcp",
+            "--mcp-domain",
+            MCP_DOMAIN,
+            "--nc-url",
+            NC_URL,
+            "--name",
+            mcpName,
+            "--type",
+            MCP_SERVER_TYPE,
+            "--dns-zone",
+            DNS_ZONE,
+            "--ssh-allow-any",
+          ],
+          { prefix: "[mcp] " },
+        );
+      },
+    ),
+  ]);
+
+  const ncReady = await step(
+    5,
+    "Nextcloud status.php reports installed",
+    { after: [ncUp] },
+    () =>
+      poll("Nextcloud", 5 * 60_000, async () => {
+        const res = await fetch(`${NC_URL}/status.php`);
+        return res.ok && (await res.json()).installed === true;
+      }),
+  );
+
+  const appInstalled = await step(
+    6,
+    "AIquila app is installed on Nextcloud",
+    { after: [ncReady] },
+    async () => {
+      const res = await fetch(`${NC_URL}/ocs/v2.php/cloud/apps/aiquila`, {
+        headers: {
+          ...basicAuth,
+          "OCS-APIRequest": "true",
+          Accept: "application/json",
+        },
+      });
+      check(res.status === 200, `OCS app info returned HTTP ${res.status}`);
+      const body = await res.json();
+      check(
+        body?.ocs?.data?.id === "aiquila",
+        "OCS app info does not describe aiquila",
+      );
+      return `version ${body.ocs.data.version ?? "?"}`;
     },
-  },
-})) {
-  if (message.type === "system" && (message as any).subtype === "init") {
-    process.stderr.write(`[session] ${(message as any).session_id}\n`);
-  } else if (message.type === "assistant") {
-    for (const block of message.message.content) {
-      if (block.type === "text") {
-        maskNewIPs(block.text);
-        process.stderr.write(block.text);
-      } else if (block.type === "tool_use") {
-        const cmd =
-          ((block.input as Record<string, unknown>)?.command as string) ?? "";
-        maskNewIPs(cmd);
-      }
-    }
-  } else if (message.type === "result") {
-    process.stderr.write(`\n--- Agent result: ${message.subtype} ---\n`);
-    process.stderr.write(
-      `Turns: ${message.num_turns}, Cost: $${message.total_cost_usd?.toFixed(4)}\n`,
-    );
+  );
 
-    if (!message.is_error) {
-      const resultText = (message as any).result ?? "";
-      if (resultText.toUpperCase().includes("FAIL")) {
-        process.stderr.write("Tests reported FAIL in summary.\n");
-        exitCode = 1;
-      } else {
-        exitCode = 0;
-      }
-    } else {
-      process.stderr.write(`Errors: ${(message as any).errors?.join(", ")}\n`);
-      exitCode = 1;
+  const mcpReady = await step(
+    7,
+    "MCP authorization server metadata is served",
+    { after: [mcpUp] },
+    () =>
+      poll("MCP server", 5 * 60_000, async () => {
+        const res = await fetch(
+          `${MCP_URL}/.well-known/oauth-authorization-server`,
+        );
+        return res.ok && typeof (await res.json()).issuer === "string";
+      }),
+  );
+
+  const live = [ncReady, appInstalled, mcpReady];
+  const script = (name: string) => async () => {
+    await runOk("bash", [`docker/standalone/scripts/${name}`, MCP_URL], {
+      env: scriptEnv,
+    });
+  };
+
+  await step(
+    8,
+    "OAuth 2.1 flow (test-oauth.sh)",
+    { group: "oauth", enabled: groups.oauth, after: live },
+    script("test-oauth.sh"),
+  );
+  await step(
+    9,
+    "MCP tools (test-tools.sh)",
+    { group: "tools", enabled: groups.tools, after: live },
+    script("test-tools.sh"),
+  );
+  await step(
+    10,
+    "MCP JSON-RPC conformance (test-mcp-protocol.sh)",
+    { group: "mcp_protocol", enabled: groups.mcpProtocol, after: live },
+    script("test-mcp-protocol.sh"),
+  );
+
+  await step(
+    11,
+    "AIquila app REST endpoints",
+    { group: "nc_app", enabled: groups.ncApp, after: [ncReady, appInstalled] },
+    async () => {
+      // OCS-APIRequest exempts a basic-auth call from the CSRF check, which
+      // otherwise answers 412.
+      const settings = await fetch(`${NC_URL}/apps/aiquila/api/settings`, {
+        headers: {
+          ...basicAuth,
+          "OCS-APIRequest": "true",
+          Accept: "application/json",
+        },
+      });
+      check(
+        settings.status === 200,
+        `GET /apps/aiquila/api/settings returned HTTP ${settings.status}`,
+      );
+      check(
+        (settings.headers.get("content-type") ?? "").includes(
+          "application/json",
+        ),
+        "GET /apps/aiquila/api/settings did not return JSON",
+      );
+      await settings.json();
+
+      const caps = await fetch(
+        `${NC_URL}/ocs/v2.php/cloud/capabilities?format=json`,
+        { headers: { ...basicAuth, "OCS-APIRequest": "true" } },
+      );
+      check(caps.status === 200, `capabilities returned HTTP ${caps.status}`);
+      const body = await caps.json();
+      check(
+        body?.ocs?.data?.capabilities?.aiquila !== undefined,
+        "capabilities do not include aiquila",
+      );
+    },
+  );
+
+  await step(
+    12,
+    "MCP connector round-trip (Anthropic API)",
+    { group: "connector", enabled: groups.connector, after: live },
+    async () => {
+      const dir = join(WORKSPACE, "mcp-server/scripts");
+      await runOk("npm", ["install", "--silent"], { cwd: dir });
+      await runOk("npx", ["tsx", "test-mcp-connector.ts"], {
+        cwd: dir,
+        env: { ...scriptEnv, MCP_URL },
+      });
+    },
+  );
+
+  await step(
+    13,
+    "MCP TLS certificate verifies",
+    { group: "infra", enabled: groups.infra, after: [mcpReady] },
+    async () => {
+      // fetch verifies the chain and host name; a TLS error throws.
+      const res = await fetch(`${MCP_URL}/mcp`, { method: "GET" });
+      check(
+        res.status >= 400 && res.status < 500,
+        `GET /mcp returned HTTP ${res.status}, expected 4xx`,
+      );
+      return `HTTP ${res.status}`;
+    },
+  );
+
+  await step(
+    14,
+    "CrowdSec runs on the MCP server",
+    { group: "infra", enabled: groups.infra, after: [mcpUp] },
+    async () => {
+      const out = await runOk("ssh", [
+        "-i",
+        SSH_KEY,
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=no",
+        "-o",
+        "UserKnownHostsFile=/dev/null",
+        "-o",
+        "LogLevel=ERROR",
+        `root@${MCP_DOMAIN}`,
+        "docker ps --filter name=^aiq-crowdsec$ --filter status=running --format '{{.Names}}'",
+      ]);
+      check(
+        out.split("\n").some((l) => l.trim() === "aiq-crowdsec"),
+        "aiq-crowdsec is not running",
+      );
+    },
+  );
+
+  if (groups.agent && ncReady && mcpReady) await agentExplore();
+
+  // Runs whatever happened above; the workflow's safety-net step covers a crash.
+  await step(15, "Destroy both servers", { after: [built] }, async () => {
+    const errors: string[] = [];
+    for (const name of [ncName, mcpName]) {
+      const { code } = await run(BIN, [
+        "destroy",
+        "--name",
+        name,
+        "--dns-zone",
+        DNS_ZONE,
+      ]);
+      if (code !== 0) errors.push(`${name} (exit ${code})`);
     }
-  }
+    check(errors.length === 0, `destroy failed for ${errors.join(", ")}`);
+  });
+
+  return results.some((r) => r.outcome === "fail" || r.outcome === "blocked")
+    ? 1
+    : 0;
 }
 
+// ── Optional exploratory agent ───────────────────────────────────────────────
+// Its report goes into the result file as `agent` and is never parsed for a
+// verdict.
+
+let agentReport: { subtype: string; summary: string } | undefined;
+
+async function agentExplore(): Promise<void> {
+  log("::group::Exploratory agent (informational)");
+  try {
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    const prompt = `You are exploring a live AIquila test deployment on Hetzner Cloud.
+Nextcloud: ${NC_URL} (admin account "admin", password in $NC_ADMIN_PASS).
+MCP server: ${MCP_URL}. SSH: ssh -i ${SSH_KEY} root@${MCP_DOMAIN} (or ${NC_DOMAIN}).
+The scripted checks already ran. Look for anything they would miss: errors in
+container logs (docker compose logs in /opt/aiquila*), failed Nextcloud setup checks,
+unexpected HTTP responses. Do not change or destroy anything. End with a short report.`;
+    for await (const message of query({
+      prompt,
+      options: {
+        allowedTools: ["Bash"],
+        permissionMode: "bypassPermissions",
+        cwd: WORKSPACE,
+        maxTurns: 60,
+        env: { ...env, NC_ADMIN_PASS: ncAdminPass },
+        hooks: {
+          PreToolUse: [
+            {
+              hooks: [
+                async (input) => {
+                  const cmd = String(
+                    (input as { tool_input?: { command?: unknown } }).tool_input
+                      ?.command ?? "",
+                  );
+                  log(`$ ${cmd.split("\n")[0]}`);
+                  return {};
+                },
+              ],
+            },
+          ],
+        },
+      },
+    })) {
+      if (message.type === "assistant") {
+        for (const block of message.message.content)
+          if (block.type === "text") log(block.text);
+      } else if (message.type === "result") {
+        const summary =
+          message.subtype === "success" ? message.result : message.subtype;
+        for (const m of summary.matchAll(IPV4_RE)) mask(m[0]);
+        agentReport = { subtype: message.subtype, summary };
+      }
+    }
+  } catch (e) {
+    agentReport = { subtype: "error", summary: String(e) };
+  }
+  log("::endgroup::");
+}
+
+// ── Report ───────────────────────────────────────────────────────────────────
+
+function report(exitCode: number): void {
+  const summary = {
+    run: { ncName, mcpName, startedAt: new Date(ts * 1000).toISOString() },
+    groups,
+    passed: exitCode === 0,
+    steps: results,
+    ...(agentReport ? { agent: agentReport } : {}),
+  };
+  writeFileSync(RESULT_FILE, JSON.stringify(summary, null, 2) + "\n");
+
+  const icon: Record<Outcome, string> = {
+    pass: "✅",
+    fail: "❌",
+    skip: "⏭️",
+    blocked: "⛔",
+  };
+  const rows = results
+    .sort((a, b) => a.step - b.step)
+    .map(
+      (r) =>
+        `| ${r.step} | ${r.name} | ${r.group} | ${icon[r.outcome]} ${r.outcome} | ${(r.detail ?? "").replaceAll("|", "\\|")} |`,
+    );
+  const md = [
+    `### Hetzner integration test: ${exitCode === 0 ? "passed" : "failed"}`,
+    "",
+    "| Step | Check | Group | Outcome | Detail |",
+    "|---|---|---|---|---|",
+    ...rows,
+    "",
+  ].join("\n");
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, md);
+  log(md);
+  for (const r of results.filter((r) => r.outcome === "fail"))
+    process.stdout.write(
+      `::error title=Step ${r.step} failed::${r.name}: ${r.detail ?? ""}\n`,
+    );
+}
+
+const exitCode = await main().catch((e: unknown) => {
+  log(`runner crashed: ${e instanceof Error ? e.stack : String(e)}`);
+  return 1;
+});
+report(exitCode);
 process.exit(exitCode);

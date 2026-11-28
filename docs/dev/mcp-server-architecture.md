@@ -541,6 +541,8 @@ Tests live in `src/__tests__/`. Coverage includes:
 End-to-end tests are in `docker/standalone/scripts/`:
 - `test-oauth.sh` — full OAuth 2.1 flow against a live server, including refresh rotation, revocation and reuse detection
 - `test-tools.sh` — exercises core MCP tools against real Nextcloud
+- `test-mcp-protocol.sh` — asserts on the `initialize` and `tools/list` responses
+- `mcp-auth.sh` — shared by the three: loads `.env` (or the environment) and signs in through OAuth PKCE
 
 ## Build & Deployment
 

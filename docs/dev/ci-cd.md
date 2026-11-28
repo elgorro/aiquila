@@ -364,7 +364,12 @@ the release. Merging it starts the workflow.
 2. Runs 6 test groups: `oauth`, `tools`, `mcp_protocol`, `nc_app`, `connector` (off by default), `infra`
 3. Always destroys servers on completion (orphan cleanup ensures no leaked resources)
 
-**Required secrets:** `HCLOUD_TOKEN`, `ANTHROPIC_API_KEY`
+Each step is a deterministic check; the job fails when any step fails, and the job summary
+and the `integration-result` artifact list every step's outcome. See the
+[assertion model](../hetzner/integration-test.md#assertion-model).
+
+**Required secrets:** `HCLOUD_TOKEN`; `ANTHROPIC_API_KEY` for the optional connector test
+and exploratory agent
 
 See [`docs/hetzner/ci-flow.md`](../hetzner/ci-flow.md) for the detailed timeline and cost breakdown.
 

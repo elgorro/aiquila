@@ -14,18 +14,9 @@ STANDALONE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BASE="${1:-https://localhost:3340}"
 CURL="curl -sk"         # -k: skip TLS verification for local self-signed cert
 
-if [ ! -f "$STANDALONE_DIR/.env" ]; then
-  echo "ERROR: .env not found in $STANDALONE_DIR — run: cp .env.example .env" >&2
-  exit 1
-fi
-set -a; source "$STANDALONE_DIR/.env"; set +a
-
-# The Nextcloud account the test signs in with through Login Flow v2: an app
-# password, or the account password (plus TEST_NC_TOTP_SECRET with 2FA).
-NC_USER="${TEST_NC_USER:-${NEXTCLOUD_USER:-}}"
-NC_PASS="${TEST_NC_PASSWORD:-${NEXTCLOUD_PASSWORD:-}}"
-NC_TOTP="${TEST_NC_TOTP_SECRET:-}"
-[ -n "$NC_USER" ] && [ -n "$NC_PASS" ] || { echo "ERROR: set TEST_NC_USER and TEST_NC_PASSWORD in .env" >&2; exit 1; }
+# shellcheck source=mcp-auth.sh
+source "$SCRIPT_DIR/mcp-auth.sh"
+load_test_env "$STANDALONE_DIR"
 # shellcheck source=nc-login-flow.sh
 source "$SCRIPT_DIR/nc-login-flow.sh"
 
@@ -33,7 +24,6 @@ TIMESTAMP=$(date -u +%Y%m%dT%H%M%SZ)
 TEST_DIR="/__aiquila-test__"
 TEST_FILE="$TEST_DIR/hello-$TIMESTAMP.txt"
 TEST_CONTENT="AIquila-tool-test-$TIMESTAMP"
-REDIRECT_URI="https://localhost/callback"
 
 # ── Pre-flight: verify server is reachable ────────────────────────────────────
 if ! $CURL --max-time 3 "$BASE/.well-known/oauth-authorization-server" >/dev/null 2>&1; then
@@ -121,43 +111,7 @@ print(m.group(1) if m else '')
 # ── Auth — quick PKCE flow (no container restart) ─────────────────────────────
 sep "Auth — OAuth PKCE"
 
-DISCOVERY=$($CURL "$BASE/.well-known/oauth-authorization-server")
-REGISTER_PATH=$(echo "$DISCOVERY" | python3 -c "import sys,json; from urllib.parse import urlparse; print(urlparse(json.load(sys.stdin)['registration_endpoint']).path)")
-TOKEN_PATH=$(echo "$DISCOVERY"    | python3 -c "import sys,json; from urllib.parse import urlparse; print(urlparse(json.load(sys.stdin)['token_endpoint']).path)")
-
-CODE_VERIFIER=$(openssl rand -base64 96 | tr -d '=/+\n' | head -c 128)
-CODE_CHALLENGE=$(printf '%s' "$CODE_VERIFIER" | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '=\n')
-STATE=$(openssl rand -hex 8)
-
-REG_RESP=$($CURL -X POST "$BASE$REGISTER_PATH" \
-  -H "Content-Type: application/json" \
-  -d "{\"client_name\":\"tool-test\",\"redirect_uris\":[\"$REDIRECT_URI\"],\"grant_types\":[\"authorization_code\"],\"response_types\":[\"code\"],\"token_endpoint_auth_method\":\"none\"}")
-CLIENT_ID=$(echo "$REG_RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['client_id'])")
-echo "client_id : $CLIENT_ID"
-
-# /authorize, then the Nextcloud sign-in (Login Flow v2); the sign-in page,
-# reloaded with the binding cookie, redirects with the code.
-COOKIE_JAR=$(mktemp)
-trap 'rm -f "$TMPFILE" "$COOKIE_JAR"' EXIT
-LOCATION=$(mcp_authorize "$BASE" "$COOKIE_JAR" \
-  --data-urlencode "response_type=code" \
-  --data-urlencode "client_id=$CLIENT_ID" \
-  --data-urlencode "redirect_uri=$REDIRECT_URI" \
-  --data-urlencode "state=$STATE" \
-  --data-urlencode "code_challenge=$CODE_CHALLENGE" \
-  --data-urlencode "code_challenge_method=S256")
-CODE=$(echo "$LOCATION" | grep -o 'code=[^&]*' | cut -d= -f2)
-[ -z "$CODE" ] && { echo "ERROR: Sign-in failed — no auth code in redirect" >&2; exit 1; }
-
-TOKEN_RESP=$($CURL -X POST "$BASE$TOKEN_PATH" \
-  -H "Content-Type: application/x-www-form-urlencoded" \
-  --data-urlencode "grant_type=authorization_code" \
-  --data-urlencode "code=$CODE" \
-  --data-urlencode "redirect_uri=$REDIRECT_URI" \
-  --data-urlencode "code_verifier=$CODE_VERIFIER" \
-  --data-urlencode "client_id=$CLIENT_ID")
-ACCESS_TOKEN=$(echo "$TOKEN_RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
-echo "token     : ${ACCESS_TOKEN:0:20}..."
+mcp_access_token "$BASE" "tool-test"
 
 INIT_RESP=$($CURL -D - -X POST "$BASE/mcp" \
   -H "Content-Type: application/json" \
