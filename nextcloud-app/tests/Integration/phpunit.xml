@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Integration suite: runs inside the dev stack's Nextcloud container against its
+  real database. Start it with `composer test:integration` (see
+  docs/dev/testing.md#integration-tests), not with vendor/bin/phpunit directly.
+-->
+<phpunit bootstrap="bootstrap.php"
+         colors="true"
+         displayDetailsOnPhpunitDeprecations="true"
+         displayDetailsOnPhpunitNotices="true"
+         failOnPhpunitDeprecation="true"
+         failOnPhpunitNotice="true">
+    <testsuites>
+        <testsuite name="Integration">
+            <directory>.</directory>
+            <exclude>vendor</exclude>
+        </testsuite>
+    </testsuites>
+</phpunit>

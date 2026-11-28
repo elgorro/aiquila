@@ -21,8 +21,8 @@ AIquila uses GitHub Actions for continuous integration and deployment.
 ## Test Workflow (`test.yml`)
 
 Runs on every pull request to `main`. Three component jobs, plus an experimental
-run of the Nextcloud app on the next PHP minor, each of which only does work when its
-component actually changed.
+run of the Nextcloud app on the next PHP minor and its integration suite, each of
+which only does work when its component actually changed.
 
 A `changes` job diffs the PR against its base commit and publishes one boolean per
 component; each test job then gates its steps on the relevant one.
@@ -33,6 +33,7 @@ component; each test job then gates its steps on the relevant one.
 | `Nextcloud App Tests` | `nextcloud-app/**` changed (excluding `*.md`) | Composer install, `composer coverage` (the tests, with [coverage](#coverage)), `composer psalm`, regenerate the OpenAPI spec and fail if it differs, [dependency audit](#dependency-audit) |
 | `Hetzner CLI Tests` | `hetzner/**` changed (excluding `*.md`) | `go vet ./...`, fail if `gofmt -l .` lists any file (fix with `gofmt -w .` in `hetzner/`), `scripts/coverage.sh` (`go test ./...` with [coverage](#coverage)) |
 | `Nextcloud App Tests (PHP 8.6, experimental)` | as `Nextcloud App Tests` | `composer test` with `--fail-on-deprecation`, and `composer psalm` targeting that version, on the next PHP minor. `continue-on-error`, and not a required check |
+| `Nextcloud App Integration Tests` | as `Nextcloud App Tests` | Builds the dev stack from the checkout on an empty database and runs `composer test:integration` ([Testing](testing.md#integration-tests)). Not a required check |
 
 Two rules worth knowing:
 
@@ -159,7 +160,7 @@ Dependabot runs weekly across every ecosystem in the repo:
 |---|---|---|
 | npm | `/mcp-server` | `chore(mcp)` |
 | npm | `/nextcloud-app` | `chore(nextcloud)` |
-| composer | `/nextcloud-app` | `chore(nextcloud)` |
+| composer | `/nextcloud-app`, `/nextcloud-app/tests/Integration` | `chore(nextcloud)` |
 | gomod | `/hetzner` | `chore(hetzner)` |
 | docker (Dockerfile `FROM`) | `/docker/installation`, `/mcp-server` | `chore` |
 | docker-compose (`image:` lines) | each `docker/` and `hetzner/docker/` stack | `chore` |

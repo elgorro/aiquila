@@ -192,6 +192,80 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: echo "No Nextcloud app changes — nothing to test." >> "$GITHUB_STEP_SUMMARY"
 
+  # Not a required check. Builds the dev stack (docker/installation) from this
+  # checkout, so the app is installed and its migrations run on an empty
+  # database, then runs tests/Integration against that database. Steps are
+  # gated like the required jobs, so it reports green when nothing changed.
+  nextcloud-app-integration:
+    name: Nextcloud App Integration Tests
+    runs-on: ubuntu-latest
+    needs: changes
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: docker/installation
+
+    steps:
+      - uses: actions/checkout@v7
+        if: needs.changes.outputs.nextcloud == 'true'
+
+      # Composer on the runner installs the suite's PHPUnit; the suite itself
+      # runs in the Nextcloud container.
+      - name: Setup PHP
+        if: needs.changes.outputs.nextcloud == 'true'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          tools: composer
+          coverage: none
+
+      - name: Build the app tarball
+        if: needs.changes.outputs.nextcloud == 'true'
+        run: make build-tarball
+
+      - name: Start Nextcloud, Postgres and Redis
+        if: needs.changes.outputs.nextcloud == 'true'
+        run: docker compose up -d --build nextcloud
+
+      # The entrypoint installs Nextcloud, then the post-installation hook
+      # enables the app, which runs every migration.
+      - name: Wait for the app to be enabled
+        if: needs.changes.outputs.nextcloud == 'true'
+        run: |
+          for i in $(seq 1 120); do
+            if docker compose exec -T -u www-data nextcloud php occ app:list --output=json 2>/dev/null \
+              | python3 -c 'import json,sys; sys.exit(0 if "aiquila" in json.load(sys.stdin)["enabled"] else 1)'; then
+              echo "aiquila enabled after ~$((i * 5)) s"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::aiquila was not enabled within 10 minutes"
+          docker compose logs nextcloud | tail -100
+          exit 1
+
+      - name: Run the integration suite
+        if: needs.changes.outputs.nextcloud == 'true'
+        working-directory: nextcloud-app
+        run: composer test:integration
+
+      # The suite's own PHPUnit, under the same policy as the app's packages.
+      - name: Audit the suite's Composer dependencies
+        if: ${{ !cancelled() && needs.changes.outputs.nextcloud == 'true' }}
+        working-directory: nextcloud-app/tests/Integration
+        run: composer audit --locked
+
+      - name: Nextcloud log on failure
+        if: ${{ failure() && needs.changes.outputs.nextcloud == 'true' }}
+        run: |
+          docker compose exec -T nextcloud sh -c 'tail -50 /var/www/html/data/nextcloud.log' || true
+          docker compose logs --tail 100 nextcloud || true
+
+      - name: No Nextcloud app changes
+        if: needs.changes.outputs.nextcloud != 'true'
+        working-directory: ${{ github.workspace }}
+        run: echo "No Nextcloud app changes — no integration run." >> "$GITHUB_STEP_SUMMARY"
+
   # Not a required check. It runs the same suite on the next PHP minor before
   # Nextcloud supports it, so deprecations surface early; a failure does not
   # fail the workflow. See docs/nextcloud-compatibility.md#php.

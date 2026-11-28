@@ -1,4 +1,4 @@
-.PHONY: help check-buildx build-tarball build up up-tools up-office down restart logs logs-nc logs-mcp logs-follow status shell shell-mcp shell-db nc-log test test-mcp clean reset standalone-up standalone-down standalone-logs standalone-test
+.PHONY: help check-buildx build-tarball build up up-tools up-office down restart logs logs-nc logs-mcp logs-follow status shell shell-mcp shell-db nc-log test test-mcp test-integration clean reset standalone-up standalone-down standalone-logs standalone-test
 
 SCRIPTS_DIR := ../scripts
 COMPOSE := docker compose
@@ -32,6 +32,7 @@ help:
 	@echo "Testing:"
 	@echo "  make test           - Run full test suite (NC checks + MCP tools)"
 	@echo "  make test-mcp       - Run MCP server tests"
+	@echo "  make test-integration - Run the PHP integration suite against this stack's database"
 	@echo "  make nc-log         - Show Nextcloud application log"
 	@echo ""
 	@echo "Standalone MCP server (external Nextcloud):"
@@ -156,6 +157,12 @@ test:
 # Run MCP server tests
 test-mcp:
 	$(COMPOSE) exec mcp-server npm test
+
+# PHP integration suite (nextcloud-app/tests/Integration) against this stack's
+# database. Needs the working tree's app installed: make build-tarball && make up,
+# then the post-install hook (see docs/dev/testing.md#integration-tests).
+test-integration:
+	cd ../../nextcloud-app && composer test:integration
 
 # Clean up (stop + remove volumes + delete tarball)
 clean:

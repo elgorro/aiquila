@@ -20,3 +20,6 @@ npm-debug.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Integration suite (tests/Integration/composer.json)
+/tests/Integration/vendor/
