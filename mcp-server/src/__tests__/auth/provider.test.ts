@@ -577,6 +577,30 @@ describe('NextcloudOAuthProvider', () => {
       expect(tokens.scope).toBe('read');
     });
 
+    it('upgrades a grant stored before scopes were requested to mcp:tools', async () => {
+      const code = await provider.issueAuthCode({
+        credential: CRED,
+        pkceChallenge: 'ch',
+        clientId: CLIENT.client_id,
+        scopes: [],
+        redirectUri: 'https://r.com',
+        userId: 'alice',
+      });
+      const first = await provider.exchangeAuthorizationCode(CLIENT, code);
+      expect(first.scope).toBe('mcp:tools');
+      // A refresh token persisted by an older release, with no scopes.
+      const store = (provider as unknown as { refreshStore: RefreshStore }).refreshStore;
+      const legacy = store.store({
+        grantId: (await provider.verifyAccessToken(first.access_token)).extra!.grantId as string,
+        userId: 'alice',
+        clientId: CLIENT.client_id,
+        scopes: [],
+      });
+      const tokens = await provider.exchangeRefreshToken(CLIENT, legacy);
+      expect(tokens.scope).toBe('mcp:tools');
+      expect((await provider.verifyAccessToken(tokens.access_token)).scopes).toEqual(['mcp:tools']);
+    });
+
     it('throws for an unknown refresh token', async () => {
       await expect(provider.exchangeRefreshToken(CLIENT, 'bad-refresh-token')).rejects.toThrow();
     });

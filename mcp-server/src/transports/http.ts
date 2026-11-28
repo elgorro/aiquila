@@ -39,6 +39,7 @@ import {
 } from './rate-limit.js';
 import { IdentityScopedEventBus } from './tool-list-changes.js';
 import { withToolCallCharge } from '../sequences/budget.js';
+import { REQUIRED_SCOPES } from '../auth/scopes.js';
 import { internalNetworks, internalTokenAllowed, isInternalToken } from '../auth/internal-token.js';
 import { logger } from '../logger.js';
 import { SUPPORT_NOTICE } from '../support.js';
@@ -52,12 +53,9 @@ const MCP_PATH = '/mcp';
 // Strategy) reads it as the minimal set for basic functionality. Grants issued
 // with a wider scope keep it: refresh uses the scopes stored with the grant.
 // `offline_access` stays out (MCP 2026-07-28, Authorization › Refresh Tokens).
-const SCOPES_SUPPORTED = ['mcp:tools'];
-
-// Scope advertised in the WWW-Authenticate challenge. Clients request exactly
-// this on authorisation; omitting it makes them fall back to the full
-// `scopes_supported` union, which produces an over-broad consent prompt.
-const CHALLENGE_SCOPE = 'mcp:tools';
+// The same set is advertised in the WWW-Authenticate challenge and required of
+// every token at the endpoint (auth/scopes.ts).
+const SCOPES_SUPPORTED = [...REQUIRED_SCOPES];
 
 // TLS error codes that indicate a self-signed or untrusted certificate.
 // Network errors (ECONNREFUSED, ETIMEDOUT) are not included — they mean the
@@ -419,6 +417,11 @@ export async function createHttpApp(): Promise<express.Express> {
       credentials: CredentialStore.fromEnv(cipher),
     });
     const internalTokens = internalNetworks();
+    const resourceMetadataUrl = new URL('/.well-known/oauth-protected-resource/mcp', issuerUrl)
+      .href;
+    // RFC 6750 §3: the same parameters as the SDK's own challenge.
+    const invalidTokenChallenge = (description: string) =>
+      `Bearer error="invalid_token", error_description="${description}", scope="${REQUIRED_SCOPES.join(' ')}", resource_metadata="${resourceMetadataUrl}"`;
     onUserToolFailure((user) => provider.recheckAfterFailure(user));
 
     // From here on Nextcloud is reached only as the identity of the request
@@ -484,24 +487,6 @@ export async function createHttpApp(): Promise<express.Express> {
             );
           }
         });
-
-        // The SDK appends `scope="..."` to the challenge only when
-        // `requiredScopes` is set — but setting that would also *enforce* the
-        // scope, and 403 every token issued before scopes were requested (plus
-        // the internal service token, which carries none). Advertise the scope
-        // without enforcing it by decorating the header on its way out.
-        const setHeader = res.setHeader.bind(res);
-        res.setHeader = (name: string, value: Parameters<Response['setHeader']>[1]) => {
-          if (
-            typeof name === 'string' &&
-            name.toLowerCase() === 'www-authenticate' &&
-            typeof value === 'string' &&
-            !value.includes('scope=')
-          ) {
-            value = `${value}, scope="${CHALLENGE_SCOPE}"`;
-          }
-          return setHeader(name, value);
-        };
         next();
       },
 
@@ -540,19 +525,21 @@ export async function createHttpApp(): Promise<express.Express> {
           );
           res
             .status(401)
-            .set(
-              'WWW-Authenticate',
-              `Bearer error="invalid_token", error_description="Invalid token", resource_metadata="${new URL('/.well-known/oauth-protected-resource/mcp', issuerUrl).href}"`
-            )
+            .set('WWW-Authenticate', invalidTokenChallenge('Invalid token'))
             .json({ error: 'invalid_token', error_description: 'Invalid token' });
           return;
         }
         next();
       },
 
+      // MCP 2026-07-28, Authorization › Runtime Insufficient Scope Errors /
+      // RFC 6750 §3.1: a token without mcp:tools gets 403 insufficient_scope,
+      // with the scope it needs and resource_metadata. The SDK also puts the
+      // scope in every 401 challenge (Scope Selection Strategy).
       requireBearerAuth({
         verifier: provider,
-        resourceMetadataUrl: new URL('/.well-known/oauth-protected-resource/mcp', issuerUrl).href,
+        requiredScopes: REQUIRED_SCOPES,
+        resourceMetadataUrl,
       }),
       // Keyed by the signed-in user, never by address: one user's clients
       // share a budget, and other users are unaffected.
@@ -597,10 +584,7 @@ export async function createHttpApp(): Promise<express.Express> {
         if (!user) {
           res
             .status(401)
-            .set(
-              'WWW-Authenticate',
-              `Bearer error="invalid_token", error_description="Sign in to Nextcloud again", resource_metadata="${new URL('/.well-known/oauth-protected-resource/mcp', issuerUrl).href}"`
-            )
+            .set('WWW-Authenticate', invalidTokenChallenge('Sign in to Nextcloud again'))
             .json({ error: 'invalid_token', error_description: 'Sign in to Nextcloud again' });
           return;
         }

@@ -31,6 +31,7 @@ import {
 import type { NextcloudUserCredential } from '../nc-context.js';
 import { looksLikeClientIdUrl } from './cimd.js';
 import { isInternalToken } from './internal-token.js';
+import { grantScopes, REQUIRED_SCOPES } from './scopes.js';
 import { LOGIN_STYLESHEET_PATH } from './login-page-css.js';
 import { logger } from '../logger.js';
 
@@ -574,12 +575,9 @@ export class NextcloudOAuthProvider {
     this.codeStore.markRedeemed(authorizationCode);
     this.credentials.extend(grantId, Date.now() + refreshTtlMs());
     this.confirmedAt.set(grantId, Date.now());
-    const accessToken = await this.signAccessToken(
-      grantId,
-      entry.userId,
-      entry.clientId,
-      entry.scopes
-    );
+    // A code issued before scopes were requested carries none (scopes.ts).
+    const scopes = grantScopes(entry.scopes);
+    const accessToken = await this.signAccessToken(grantId, entry.userId, entry.clientId, scopes);
     // A replay that arrived during the await has ended the grant: issue no
     // refresh token for it.
     if (this.revocations.isGrantRevoked(grantId)) {
@@ -590,11 +588,11 @@ export class NextcloudOAuthProvider {
       grantId,
       userId: entry.userId,
       clientId: entry.clientId,
-      scopes: entry.scopes,
+      scopes,
     });
 
     logger.info(
-      { user: entry.userId, client: client.client_id, scopes: entry.scopes },
+      { user: entry.userId, client: client.client_id, scopes },
       '[token] Access token issued'
     );
     return {
@@ -602,7 +600,7 @@ export class NextcloudOAuthProvider {
       token_type: 'bearer',
       expires_in: ACCESS_TOKEN_TTL_SECS,
       refresh_token: refreshToken,
-      scope: entry.scopes.join(' '),
+      scope: scopes.join(' '),
     };
   }
 
@@ -631,15 +629,17 @@ export class NextcloudOAuthProvider {
       throw new OAuthError(OAuthErrorCode.InvalidGrant, 'Invalid refresh token');
     }
     // RFC 6749 §6: the requested scope MUST NOT include any scope not
-    // originally granted; omitted means the original scope.
-    const exceeding = scopes?.filter((s) => !entry.scopes.includes(s)) ?? [];
+    // originally granted; omitted means the original scope. A grant stored
+    // without scopes predates them and is upgraded here (scopes.ts).
+    const granted = grantScopes(entry.scopes);
+    const exceeding = scopes?.filter((s) => !granted.includes(s)) ?? [];
     if (exceeding.length > 0) {
       throw new OAuthError(
         OAuthErrorCode.InvalidScope,
         `Scope exceeds the original grant: ${exceeding.join(' ')}`
       );
     }
-    const effectiveScopes = scopes ?? entry.scopes;
+    const effectiveScopes = scopes && scopes.length > 0 ? scopes : granted;
     // Spend the token before the first await. Only one request can: a second
     // one racing for the same token, here or in another process sharing the
     // state, loses and is treated as reuse. When the state cannot be written,
@@ -709,7 +709,8 @@ export class NextcloudOAuthProvider {
       return {
         token,
         clientId: 'internal',
-        scopes: [],
+        // The service token predates scopes and acts with the server's one.
+        scopes: [...REQUIRED_SCOPES],
         expiresAt: Math.floor(Date.now() / 1000) + 86400 * 365,
         extra: { service: true },
       };
@@ -727,7 +728,10 @@ export class NextcloudOAuthProvider {
     return {
       token,
       clientId: claims.client_id as string,
-      scopes: typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [],
+      // An access token minted before scopes were requested carries none.
+      scopes: grantScopes(
+        typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : []
+      ),
       expiresAt: claims.exp as number,
       extra: { userId: claims.sub, grantId: claims.gid },
     };

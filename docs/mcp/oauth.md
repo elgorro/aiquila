@@ -325,8 +325,20 @@ You should receive a JSON document similar to:
 `client_id_metadata_document_supported` only while CIMD is enabled.
 
 `scopes_supported` lists `mcp:tools` only, in this document and in the protected
-resource metadata, because the server serves tools and no prompts or resources. The
-scope is advertised but not enforced: a token is accepted whatever scope it was granted.
+resource metadata, because the server serves tools and no prompts or resources.
+
+The scope is required at `/mcp`:
+
+- An authorization request without `scope` is granted the default, `mcp:tools`
+  (RFC 6749 §3.3).
+- A token whose scope lacks `mcp:tools` gets `403 Forbidden` with
+  `WWW-Authenticate: Bearer error="insufficient_scope", scope="mcp:tools", resource_metadata="…"`
+  (RFC 6750 §3.1; MCP Authorization, Runtime Insufficient Scope Errors). The client
+  signs in again with that scope.
+- Grants issued before the server asked for scopes were stored without one. They are
+  read as `mcp:tools`, and the next refresh returns that scope.
+- `MCP_INTERNAL_TOKEN` carries `mcp:tools`.
+
 A grant issued with a wider scope keeps it, and a refresh without `scope` returns the
 scope originally granted (RFC 6749 §6).
 

@@ -25,6 +25,7 @@ import {
   type NextcloudOAuthProvider,
 } from './provider.js';
 import { isRegisteredRedirectUri } from './redirect-uri.js';
+import { grantScopes } from './scopes.js';
 import { logger } from '../logger.js';
 
 // Lifetime of a client secret issued by POST /register (30 days).
@@ -309,7 +310,8 @@ function authorizationHandler(options: AuthRouterOptions) {
           redirectUri,
           codeChallenge,
           state,
-          scopes: p.scope ? p.scope.split(' ').filter(Boolean) : [],
+          // RFC 6749 §3.3: an omitted scope gets the documented default.
+          scopes: grantScopes(p.scope?.split(' ').filter(Boolean)),
           browserBinding,
           clientAddress: req.ip,
         },

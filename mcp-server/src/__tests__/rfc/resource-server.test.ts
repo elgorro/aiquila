@@ -99,6 +99,45 @@ describe('RFC 6750 — bearer token usage', () => {
   });
 });
 
+// MCP 2026-07-28, Authorization › Scope Challenge Handling › Runtime
+// Insufficient Scope Errors, on top of RFC 6750 §3.1.
+describe('MCP 2026-07-28 Authorization — scope enforcement', () => {
+  it('Runtime Insufficient Scope Errors: a token without mcp:tools gets 403', async () => {
+    const narrow = await obtainTokens(s, clientId, { scope: 'mcp:prompts' });
+    const res = await status(narrow.access_token);
+    expect(res.status).toBe(403);
+    const challenge = res.headers.get('www-authenticate') ?? '';
+    expect(challenge).toMatch(/^Bearer /);
+    expect(challenge).toContain('error="insufficient_scope"');
+    expect(challenge).toContain('scope="mcp:tools"');
+    expect(challenge).toContain(
+      `resource_metadata="${s.base}/.well-known/oauth-protected-resource/mcp"`
+    );
+  });
+
+  it('RFC 6750 §3.1: the 403 body carries error insufficient_scope', async () => {
+    const narrow = await obtainTokens(s, clientId, { scope: 'mcp:prompts' });
+    const res = await mcp(s, PROTECTED(), { token: narrow.access_token });
+    expect((await res.json()).error).toBe('insufficient_scope');
+  });
+
+  it('a token granted mcp:tools among other scopes is accepted', async () => {
+    const wide = await obtainTokens(s, clientId, { scope: 'mcp:tools mcp:prompts' });
+    expect((await status(wide.access_token)).status).toBe(200);
+  });
+
+  it('an access token minted before scopes were requested is not refused for scope', async () => {
+    const { payload } = decodeJwt(accessToken);
+    const legacy = await sign({ scope: '', gid: payload.gid });
+    expect((await status(legacy)).status).toBe(200);
+  });
+
+  it('the 401 challenge for an invalid token names the scope too', async () => {
+    const res = await status('not-a-token');
+    expect(res.headers.get('www-authenticate')).toContain('scope="mcp:tools"');
+  });
+});
+
 describe('RFC 9068 / RFC 8725 — JWT access tokens', () => {
   it('RFC 9068 §2.1: issued tokens are typed at+jwt', () => {
     expect(decodeJwt(accessToken).header.typ).toBe('at+jwt');
