@@ -44,6 +44,10 @@ on:
         description: 'Run infrastructure checks (TLS, CrowdSec)'
         type: boolean
         default: true
+      run_agent_explore:
+        description: 'Let a Claude agent explore the live servers afterwards (informational, never sets the result)'
+        type: boolean
+        default: false
 
 jobs:
   integration-test:
@@ -62,6 +66,8 @@ jobs:
       RUN_NC_APP_TEST: ${{ inputs.run_nc_app_test }}
       RUN_CONNECTOR_TEST: ${{ inputs.run_connector_test }}
       RUN_INFRA_TEST: ${{ inputs.run_infra_test }}
+      RUN_AGENT_EXPLORE: ${{ inputs.run_agent_explore }}
+      INTEGRATION_RESULT_FILE: ${{ github.workspace }}/integration-result.json
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -84,6 +90,7 @@ jobs:
           node-version: '26'
 
       - name: Install Claude Code CLI
+        if: inputs.run_agent_explore
         run: npm install -g @anthropic-ai/claude-code
 
       - name: Install script dependencies
@@ -93,17 +100,27 @@ jobs:
       - name: Create /workspace symlink
         run: sudo ln -s "$GITHUB_WORKSPACE" /workspace
 
-      - name: Run integration test agent
+      # The exit code is the result: non-zero when any step failed or was
+      # blocked. Each step's outcome is in the job summary and the JSON artifact.
+      - name: Run integration test
         working-directory: hetzner/scripts
         run: npx tsx integration-test.ts
+
+      - name: Upload step results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-result
+          path: integration-result.json
+          if-no-files-found: warn
 
       - name: Safety-net destroy (always runs)
         if: always()
         run: |
-          # Build the binary (may already exist from agent's work)
+          # Build the binary (may already exist from the test step)
           cd hetzner && go build -o /tmp/aiquila-hetzner ./cmd/aiquila-hetzner || true
           # Best-effort destroy of any nc-inttest-* or mcp-inttest-* servers
-          # that the agent may have failed to clean up.
+          # that the test step failed to clean up (e.g. it crashed mid-run).
           /tmp/aiquila-hetzner list 2>/dev/null | grep -E "nc-inttest-|mcp-inttest-" | awk '{print $1}' | while read -r name; do
             echo "Safety-net: destroying $name"
             /tmp/aiquila-hetzner destroy --name "$name" --dns-zone "$DNS_ZONE" || true

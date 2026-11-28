@@ -1,0 +1,190 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+declare(strict_types=1);
+
+namespace OCA\AIquila\Tests\Integration\Db;
+
+use OCA\AIquila\Db\UsageStat;
+use OCA\AIquila\Db\UsageStatMapper;
+use OCA\AIquila\Service\UsageExport\UsageExportFilter;
+use OCA\AIquila\Tests\Integration\IntegrationTestCase;
+
+/**
+ * The usage table was the blind spot that hid a write-path bug while the
+ * mapper was mocked: these run its SQL against the real schema.
+ */
+final class UsageStatMapperTest extends IntegrationTestCase {
+    private UsageStatMapper $mapper;
+
+    /** 2026-11-02 00:00:00 UTC, a Monday */
+    private const MONDAY = 1793577600;
+
+    protected function setUp(): void {
+        parent::setUp();
+        $this->mapper = $this->service(UsageStatMapper::class);
+    }
+
+    private function stat(array $fields): UsageStat {
+        return $this->insert($this->mapper, UsageStat::class, $fields + [
+            'userId' => $this->user,
+            'model' => 'model-a',
+            'provider' => 'anthropic',
+            'requestType' => 'chat',
+            'inputTokens' => 10,
+            'outputTokens' => 5,
+            'createdAt' => self::MONDAY,
+        ]);
+    }
+
+    public function testInsertRoundTripsEveryColumn(): void {
+        $saved = $this->stat([
+            'conversationId' => 42,
+            'cacheCreationTokens' => 7,
+            'cacheReadTokens' => 3,
+        ]);
+
+        $rows = $this->mapper->findByUser($this->user);
+        $this->assertCount(1, $rows);
+        $row = $rows[0];
+        $this->assertSame($saved->getId(), $row->getId());
+        $this->assertSame('model-a', $row->getModel());
+        $this->assertSame('anthropic', $row->getProvider());
+        $this->assertSame('chat', $row->getRequestType());
+        $this->assertSame(10, $row->getInputTokens());
+        $this->assertSame(5, $row->getOutputTokens());
+        $this->assertSame(42, $row->getConversationId());
+        $this->assertSame(7, $row->getCacheCreationTokens());
+        $this->assertSame(3, $row->getCacheReadTokens());
+        $this->assertSame(self::MONDAY, $row->getCreatedAt());
+    }
+
+    public function testFindByUserOrdersNewestFirstAndPages(): void {
+        $old = $this->stat(['createdAt' => self::MONDAY]);
+        $new = $this->stat(['createdAt' => self::MONDAY + 60]);
+        $this->stat(['userId' => $this->user . '-other']);
+
+        $this->assertSame([$new->getId(), $old->getId()], self::ids($this->mapper->findByUser($this->user)));
+        $this->assertSame([$old->getId()], self::ids($this->mapper->findByUser($this->user, 1, 1)));
+        $this->assertSame(2, $this->mapper->countByUser($this->user));
+    }
+
+    public function testDeleteByUserRemovesOnlyThatUser(): void {
+        $this->stat([]);
+        $this->stat(['userId' => $this->user . '-other']);
+
+        $this->mapper->deleteByUser($this->user);
+
+        $this->assertSame(0, $this->mapper->countByUser($this->user));
+        $this->assertSame(1, $this->mapper->countByUser($this->user . '-other'));
+    }
+
+    public function testSumTokensByUser(): void {
+        $this->assertSame(
+            ['input_tokens' => 0, 'output_tokens' => 0, 'cache_creation_tokens' => 0, 'cache_read_tokens' => 0],
+            $this->mapper->sumTokensByUser($this->user),
+        );
+
+        $this->stat(['inputTokens' => 100, 'outputTokens' => 20, 'cacheCreationTokens' => 4]);
+        $this->stat(['inputTokens' => 50, 'outputTokens' => 5, 'cacheReadTokens' => 9]);
+
+        $this->assertSame(
+            ['input_tokens' => 150, 'output_tokens' => 25, 'cache_creation_tokens' => 4, 'cache_read_tokens' => 9],
+            $this->mapper->sumTokensByUser($this->user),
+        );
+    }
+
+    public function testSumTokensByUserSinceIncludesTheBoundary(): void {
+        $this->stat(['createdAt' => self::MONDAY - 1, 'inputTokens' => 1000]);
+        $this->stat(['createdAt' => self::MONDAY, 'inputTokens' => 30, 'outputTokens' => 3]);
+        $this->stat(['createdAt' => self::MONDAY + 10, 'inputTokens' => 70, 'outputTokens' => 7]);
+
+        $this->assertSame(
+            ['input_tokens' => 100, 'output_tokens' => 10],
+            $this->mapper->sumTokensByUserSince($this->user, self::MONDAY),
+        );
+    }
+
+    public function testSumTokensByModelAndTypeGroups(): void {
+        // A global aggregate: compare against the rows already in the stack.
+        $before = $this->byModelAndType();
+        $model = 'model-' . $this->user;
+        $this->stat(['model' => $model, 'requestType' => 'chat', 'inputTokens' => 1, 'outputTokens' => 2]);
+        $this->stat(['model' => $model, 'requestType' => 'chat', 'inputTokens' => 3, 'outputTokens' => 4, 'cacheReadTokens' => 5]);
+        $this->stat(['model' => $model, 'requestType' => 'task', 'inputTokens' => 10, 'outputTokens' => 20]);
+
+        $after = $this->byModelAndType();
+        $this->assertSame(array_diff_key($before, $after), [], 'existing groups vanished');
+        $this->assertSame(
+            ['model' => $model, 'request_type' => 'chat', 'input_tokens' => 4, 'output_tokens' => 6, 'cache_creation_tokens' => 0, 'cache_read_tokens' => 5],
+            $after["$model|chat"],
+        );
+        $this->assertSame(
+            ['model' => $model, 'request_type' => 'task', 'input_tokens' => 10, 'output_tokens' => 20, 'cache_creation_tokens' => 0, 'cache_read_tokens' => 0],
+            $after["$model|task"],
+        );
+    }
+
+    /** @return array<string, array<string, int|string>> */
+    private function byModelAndType(): array {
+        $out = [];
+        foreach ($this->mapper->sumTokensByModelAndType() as $row) {
+            $out[$row['model'] . '|' . $row['request_type']] = $row;
+        }
+        return $out;
+    }
+
+    public function testExportUserIdsHonoursTheFilter(): void {
+        $other = $this->user . '-b';
+        $this->stat(['model' => 'model-x']);
+        $this->stat(['userId' => $other, 'model' => 'model-y', 'provider' => 'mistral']);
+
+        $ids = $this->mapper->exportUserIds(UsageExportFilter::fromInput(model: 'model-y'));
+        $this->assertContains($other, $ids);
+        $this->assertNotContains($this->user, $ids);
+
+        $ids = $this->mapper->exportUserIds(UsageExportFilter::fromInput(provider: 'anthropic', from: '2026-11-02', to: '2026-11-02'));
+        $this->assertContains($this->user, $ids);
+        $this->assertNotContains($other, $ids);
+    }
+
+    public function testExportRequestPageKeysetPagination(): void {
+        $a = $this->stat(['createdAt' => self::MONDAY]);
+        $b = $this->stat(['createdAt' => self::MONDAY + 1, 'provider' => null, 'cacheReadTokens' => 2]);
+        $c = $this->stat(['createdAt' => self::MONDAY + 2, 'requestType' => 'task']);
+        $all = UsageExportFilter::fromInput();
+
+        $page = $this->mapper->exportRequestPage($this->user, $all, 0, 2);
+        $this->assertSame([$a->getId(), $b->getId()], array_column($page, 'id'));
+        $this->assertNull($page[1]['provider']);
+        $this->assertSame(2, $page[1]['cache_read_tokens']);
+        $this->assertNull($page[0]['cache_read_tokens']);
+        $this->assertNull($page[0]['conversation_id']);
+
+        $next = $this->mapper->exportRequestPage($this->user, $all, $b->getId(), 2);
+        $this->assertSame([$c->getId()], array_column($next, 'id'));
+
+        $tasks = $this->mapper->exportRequestPage($this->user, UsageExportFilter::fromInput(requestType: 'task'), 0, 10);
+        $this->assertSame([$c->getId()], array_column($tasks, 'id'));
+    }
+
+    public function testExportAggregatesBucketsByUtcDayAndMondayWeek(): void {
+        $sunday = self::MONDAY - 86400;
+        $this->stat(['createdAt' => $sunday + 3600, 'inputTokens' => 1]);
+        $this->stat(['createdAt' => self::MONDAY + 3600, 'inputTokens' => 2]);
+        $this->stat(['createdAt' => self::MONDAY + 86400 * 6 + 3600, 'inputTokens' => 4, 'cacheReadTokens' => 1]);
+        $all = UsageExportFilter::fromInput();
+
+        $days = iterator_to_array($this->mapper->exportAggregates($this->user, $all, 'day'), false);
+        $this->assertSame([$sunday, self::MONDAY, self::MONDAY + 86400 * 6], array_column($days, 'bucket'));
+        $this->assertSame([1, 2, 4], array_column($days, 'input_tokens'));
+        $this->assertSame([1, 1, 1], array_column($days, 'requests'));
+        $this->assertNull($days[0]['cache_read_tokens']);
+
+        $weeks = iterator_to_array($this->mapper->exportAggregates($this->user, $all, 'week'), false);
+        $this->assertSame([self::MONDAY - 7 * 86400, self::MONDAY], array_column($weeks, 'bucket'));
+        $this->assertSame([1, 6], array_column($weeks, 'input_tokens'));
+        $this->assertSame([1, 2], array_column($weeks, 'requests'));
+        $this->assertSame('anthropic', $weeks[1]['provider']);
+    }
+}

@@ -128,6 +128,7 @@ make shell-mcp     # shell in MCP container
 make shell-db      # PostgreSQL shell
 make test          # verify AIquila installation
 make test-mcp      # run MCP server tests
+make test-integration  # PHP integration suite against this stack's database (docs/dev/testing.md)
 make clean         # stop + remove containers and volumes, delete tarball
 make reset         # full reset — rebuilds tarball + image from scratch
 ```

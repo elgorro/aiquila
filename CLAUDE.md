@@ -543,7 +543,7 @@ cd docker/standalone
 ./scripts/test-oauth.sh https://localhost:3340   # via Caddy (add -k to CURL in the script)
 ```
 
-Reads credentials from `docker/standalone/.env`. The script restarts the MCP container first to ensure clean session state.
+Reads credentials from `docker/standalone/.env`, or from the environment when there is none. The script restarts the MCP container first to ensure clean session state (`TEST_OAUTH_RESTART=false` skips that, for a remote server).
 
 ### Functional tool test
 

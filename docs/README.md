@@ -88,6 +88,7 @@ Complete documentation for the AIquila Nextcloud app and MCP server.
 - **[Development Guide](dev/development.md)** — local setup, adding tools and endpoints, debugging
 - **[Docker Setup](dev/docker-setup.md)** — development environment (`docker/installation/`)
 - **[Best Practices](dev/best-practices.md)** — code quality and standards
+- **[Testing](dev/testing.md)** — the test layers, and the integration suite against a real Nextcloud
 - **[CI/CD](dev/ci-cd.md)** — continuous integration and deployment
 - **[Updates and security releases](dev/update-plan.md)** — the dependency inventory, routine update rounds and the emergency plan
 - **[MCP Server Architecture](dev/mcp-server-architecture.md)** — technical design
@@ -169,6 +170,7 @@ docs/
 │   ├── docker-setup.md              # Docker dev environment
 │   ├── development.md               # Contributing & workflow
 │   ├── best-practices.md            # Code quality guidelines
+│   ├── testing.md                   # Test layers & integration suite
 │   ├── ci-cd.md                     # CI/CD setup
 │   ├── update-plan.md               # Updates and security releases
 │   ├── mcp-server-architecture.md   # MCP technical architecture

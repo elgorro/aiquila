@@ -34,17 +34,13 @@ a named reviewer before secrets are exposed.
 | Poll NC ready (`/status.php`) | 0–5 min | Usually done during MCP provision |
 | Poll MCP ready (`/.well-known`) | 0–2 min | |
 | OAuth test _(group: oauth)_ | ~1 min | Full PKCE flow |
-| Tools test _(group: tools)_ | ~2 min | 8 tool operations |
+| Tools test _(group: tools)_ | ~2 min | `test-tools.sh` tool operations |
 | MCP protocol conformance _(group: mcp_protocol)_ | ~1 min | Raw JSON-RPC assertions on `initialize` + `tools/list` |
-| NC app API check _(group: nc_app)_ | <1 min | REST endpoint smoke test |
+| NC app API check _(group: nc_app)_ | <1 min | Settings endpoint + capabilities |
 | MCP-Connector test _(group: connector, off by default)_ | ~2 min | Anthropic API round-trip |
 | TLS + CrowdSec _(group: infra)_ | ~1 min | |
 | Destroy both servers | ~2 min | Always runs (cleanup step) |
-| **Total** | **~27 min** | NC + MCP provision can be parallelised |
-
-> **Parallelism opportunity:** NC and MCP servers can be provisioned concurrently since they are
-> independent. The integration-test script currently provisions them sequentially; a future
-> optimisation can cut ~5 min off total runtime.
+| **Total** | **~22 min** | NC and MCP are provisioned concurrently |
 
 ---
 
@@ -53,7 +49,7 @@ a named reviewer before secrets are exposed.
 | Secret | Used for |
 |--------|----------|
 | `HCLOUD_TOKEN` | Server provisioning, DNS, and destroy |
-| `ANTHROPIC_API_KEY` | Drives the Claude agent; also used by the connector test if enabled |
+| `ANTHROPIC_API_KEY` | Only for the connector test and the exploratory agent; neither runs by default |
 
 ---
 

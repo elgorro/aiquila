@@ -145,6 +145,8 @@ Run from `docker/standalone/`:
 | `make clean` | Stop and remove everything |
 | `make test` | Test connectivity |
 | `make test-oauth` | Full OAuth 2.1 flow test, including refresh, revocation and reuse detection (defaults to `https://localhost:3340`) |
+| `make test-tools` | Functional tool test against the signed-in account |
+| `make test-mcp-protocol` | MCP JSON-RPC conformance assertions on `initialize` and `tools/list` |
 
 Or from `docker/installation/`:
 

@@ -3,7 +3,7 @@
 # client (draft-ietf-oauth-v2-1): PKCE S256, a resource indicator (RFC 8707),
 # no redirect_uri at the token endpoint (§10.2), then refresh rotation,
 # reuse detection (RFC 9700 §4.14.2) and revocation (RFC 7009).
-# Reads credentials from .env in the same directory.
+# Reads credentials from .env in the standalone dir, or from the environment.
 # Usage: ./test-oauth.sh [base-url]
 #   base-url defaults to https://localhost:3340 (via Caddy, self-signed cert)
 
@@ -15,19 +15,9 @@ STANDALONE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BASE="${1:-https://localhost:3340}"
 CURL="curl -sk"         # -k: skip TLS verification for local self-signed cert
 
-# Load .env from standalone dir
-if [ ! -f "$STANDALONE_DIR/.env" ]; then
-  echo "ERROR: .env not found in $STANDALONE_DIR — run: cp .env.example .env" >&2
-  exit 1
-fi
-set -a; source "$STANDALONE_DIR/.env"; set +a
-
-# The Nextcloud account the test signs in with through Login Flow v2: an app
-# password, or the account password (plus TEST_NC_TOTP_SECRET with 2FA).
-NC_USER="${TEST_NC_USER:-${NEXTCLOUD_USER:-}}"
-NC_PASS="${TEST_NC_PASSWORD:-${NEXTCLOUD_PASSWORD:-}}"
-NC_TOTP="${TEST_NC_TOTP_SECRET:-}"
-[ -n "$NC_USER" ] && [ -n "$NC_PASS" ] || { echo "ERROR: set TEST_NC_USER and TEST_NC_PASSWORD in .env" >&2; exit 1; }
+# shellcheck source=mcp-auth.sh
+source "$SCRIPT_DIR/mcp-auth.sh"
+load_test_env "$STANDALONE_DIR"
 # shellcheck source=nc-login-flow.sh
 source "$SCRIPT_DIR/nc-login-flow.sh"
 
@@ -37,7 +27,11 @@ sep() { echo ""; echo "───────────────────
 
 # ── Step 0: Restart MCP container ─────────────────────────────────────────────
 sep "Step 0 — Restart MCP container for clean state"
-docker compose -f "$STANDALONE_DIR/docker-compose.yml" restart mcp-server
+# TEST_OAUTH_RESTART=false skips the restart, for a server that is not this
+# compose stack (the Hetzner integration test runs against a remote host).
+if [ "${TEST_OAUTH_RESTART:-true}" != false ]; then
+  docker compose -f "$STANDALONE_DIR/docker-compose.yml" restart mcp-server
+fi
 echo -n "Waiting for MCP server to be ready..."
 for i in $(seq 1 20); do
   if curl -skf "$BASE/.well-known/oauth-authorization-server" >/dev/null 2>&1; then

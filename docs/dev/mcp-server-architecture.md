@@ -536,11 +536,15 @@ Tests live in `src/__tests__/`. Coverage includes:
   fake Nextcloud: authorization server metadata (RFC 8414, 9728), the authorization and token
   endpoints (RFC 6749, 7636, 8707, 9207, 8252, 9700, OAuth 2.1), registration (RFC 7591),
   revocation (RFC 7009), bearer tokens (RFC 6750, 9068, 8725), MCP Streamable HTTP, and the
-  iCalendar / vCard the tools write (RFC 5545, 6350). Each `describe` cites the section it checks
+  iCalendar / vCard the tools write (RFC 5545, 6350). `multi-user-grants.test.ts` checks one
+  client holding several users' grants at once: each acts as its own user, rotates on its own,
+  and ends without affecting the others. Each `describe` cites the section it checks
 
 End-to-end tests are in `docker/standalone/scripts/`:
 - `test-oauth.sh` — full OAuth 2.1 flow against a live server, including refresh rotation, revocation and reuse detection
 - `test-tools.sh` — exercises core MCP tools against real Nextcloud
+- `test-mcp-protocol.sh` — asserts on the `initialize` and `tools/list` responses
+- `mcp-auth.sh` — shared by the three: loads `.env` (or the environment) and signs in through OAuth PKCE
 
 ## Build & Deployment
 

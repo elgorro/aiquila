@@ -129,6 +129,7 @@ cd nextcloud-app
 composer test
 composer psalm
 composer coverage   # tests with coverage; needs the pcov (or Xdebug) extension
+composer test:integration   # against the dev stack's database; see docs/dev/testing.md
 ```
 
 There is no baseline — fix findings rather than adding one. The run includes taint

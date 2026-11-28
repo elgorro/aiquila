@@ -198,7 +198,13 @@ composer test
 
 # Or with PHPUnit directly
 ./vendor/bin/phpunit
+
+# Integration suite against the dev stack's database
+composer test:integration
 ```
+
+The integration suite and the other test layers are described in
+[Testing](testing.md).
 
 `phpunit.xml` sets `failOnPhpunitDeprecation` and `failOnPhpunitNotice`, so the
 suite fails on how a test double is used, not only on assertions:

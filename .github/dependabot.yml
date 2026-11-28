@@ -54,7 +54,10 @@ updates:
           - patch
 
   - package-ecosystem: composer
-    directory: /nextcloud-app
+    # tests/Integration holds the integration suite's own PHPUnit.
+    directories:
+      - /nextcloud-app
+      - /nextcloud-app/tests/Integration
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
