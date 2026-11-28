@@ -524,6 +524,7 @@ Tests live in `mcp-server/src/__tests__/`. Auth tests cover provider, store, and
 `src/__tests__/rfc/` is the RFC conformance suite: it runs the real app from
 `createHttpApp()` against a fake Nextcloud and cites the RFC section each test checks. When
 protocol or format behaviour changes, add or adjust the test there with its section.
+`rfc/mcp-protocol.test.ts` does the same for the MCP specification, one `describe` per spec page.
 Do not use `--no-verify` to skip hooks.
 
 ### OAuth end-to-end test

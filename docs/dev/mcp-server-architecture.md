@@ -536,10 +536,16 @@ Tests live in `src/__tests__/`. Coverage includes:
 - RFC conformance (`src/__tests__/rfc/`) — the real HTTP app from `createHttpApp()` against a
   fake Nextcloud: authorization server metadata (RFC 8414, 9728), the authorization and token
   endpoints (RFC 6749, 7636, 8707, 9207, 8252, 9700, OAuth 2.1), registration (RFC 7591),
-  revocation (RFC 7009), bearer tokens (RFC 6750, 9068, 8725), MCP Streamable HTTP, and the
-  iCalendar / vCard the tools write (RFC 5545, 6350). `multi-user-grants.test.ts` checks one
-  client holding several users' grants at once: each acts as its own user, rotates on its own,
-  and ends without affecting the others. Each `describe` cites the section it checks
+  revocation (RFC 7009), bearer tokens (RFC 6750, 9068, 8725), and the iCalendar / vCard the
+  tools write (RFC 5545, 6350). `multi-user-grants.test.ts` checks one client holding several
+  users' grants at once: each acts as its own user, rotates on its own, and ends without
+  affecting the others. Each `describe` cites the section it checks
+- MCP protocol conformance (`src/__tests__/rfc/mcp-protocol.test.ts`) — the same harness against
+  the MCP specification revision the server negotiates: Streamable HTTP, the Overview's `_meta`,
+  result and error-code rules, `server/discover` and the handshake, Tools, and Subscriptions. One
+  `describe` per spec page, each test naming its section, so an SDK upgrade that changes wire
+  behaviour turns a test red
+- Metrics (`src/__tests__/metrics.test.ts`) — the OpenMetrics exposition and `GET /metrics`
 
 End-to-end tests are in `docker/standalone/scripts/`:
 - `test-oauth.sh` — full OAuth 2.1 flow against a live server, including refresh rotation, revocation and reuse detection
