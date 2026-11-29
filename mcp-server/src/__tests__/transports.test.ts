@@ -335,11 +335,11 @@ describe('http transport with auth enabled', () => {
       })
     );
 
-    // Scopes must not be enforced: tokens issued without them (and the internal
-    // service token) would otherwise start getting 403 insufficient_scope.
+    // mcp:tools is required (MCP 2026-07-28, Runtime Insufficient Scope
+    // Errors); legacy and internal tokens carry it (auth/scopes.ts).
     const opts = (requireBearerAuth as unknown as { mock: { calls: [Record<string, unknown>][] } })
       .mock.calls[0][0];
-    expect(opts.requiredScopes).toBeUndefined();
+    expect(opts.requiredScopes).toEqual(['mcp:tools']);
   });
 
   it('serves public requests without a bearer token', async () => {

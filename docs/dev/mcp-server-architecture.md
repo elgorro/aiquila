@@ -498,6 +498,7 @@ All errors are logged via pino before being surfaced.
 - **OAuth/JWT** — PKCE enforced; access tokens are short-lived (1h) `at+jwt` JWTs whose type, signature, issuer and audience are verified by `jose`; the internal service token (`MCP_INTERNAL_TOKEN`) is compared with `timingSafeEqual` and accepted only on direct connections from internal addresses (`src/auth/internal-token.ts`)
 - **HTTPS** — enforced by the reverse proxy (Traefik/Caddy); the MCP container itself serves plain HTTP internally
 - **Rate limiting** — the OAuth endpoints are limited per client IP; `/mcp` limits tool calls per signed-in user and unauthenticated requests per client IP (see [HTTP](#http-createmcphandler--remotenetwork-mcp-clients)); password guessing is Nextcloud's to throttle, since users sign in there
+- **Metrics** — `GET /metrics` (`src/metrics.ts`) is off unless `MCP_METRICS_TOKEN` is set, compared with `timingSafeEqual`; labels never carry a user or path ([Monitoring](../monitoring.md#mcp-server-metrics))
 - **DNS rebinding** — `allowedHosts` derived from `MCP_AUTH_ISSUER` hostname; `localhost`/`127.0.0.1` always allowed for health checks. A request to `/mcp` whose `Origin` is not an allowed CORS origin gets `403`
 
 ## Logging
@@ -535,10 +536,16 @@ Tests live in `src/__tests__/`. Coverage includes:
 - RFC conformance (`src/__tests__/rfc/`) — the real HTTP app from `createHttpApp()` against a
   fake Nextcloud: authorization server metadata (RFC 8414, 9728), the authorization and token
   endpoints (RFC 6749, 7636, 8707, 9207, 8252, 9700, OAuth 2.1), registration (RFC 7591),
-  revocation (RFC 7009), bearer tokens (RFC 6750, 9068, 8725), MCP Streamable HTTP, and the
-  iCalendar / vCard the tools write (RFC 5545, 6350). `multi-user-grants.test.ts` checks one
-  client holding several users' grants at once: each acts as its own user, rotates on its own,
-  and ends without affecting the others. Each `describe` cites the section it checks
+  revocation (RFC 7009), bearer tokens (RFC 6750, 9068, 8725), and the iCalendar / vCard the
+  tools write (RFC 5545, 6350). `multi-user-grants.test.ts` checks one client holding several
+  users' grants at once: each acts as its own user, rotates on its own, and ends without
+  affecting the others. Each `describe` cites the section it checks
+- MCP protocol conformance (`src/__tests__/rfc/mcp-protocol.test.ts`) — the same harness against
+  the MCP specification revision the server negotiates: Streamable HTTP, the Overview's `_meta`,
+  result and error-code rules, `server/discover` and the handshake, Tools, and Subscriptions. One
+  `describe` per spec page, each test naming its section, so an SDK upgrade that changes wire
+  behaviour turns a test red
+- Metrics (`src/__tests__/metrics.test.ts`) — the OpenMetrics exposition and `GET /metrics`
 
 End-to-end tests are in `docker/standalone/scripts/`:
 - `test-oauth.sh` — full OAuth 2.1 flow against a live server, including refresh rotation, revocation and reuse detection

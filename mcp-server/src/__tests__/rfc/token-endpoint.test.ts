@@ -15,6 +15,7 @@ import {
   obtainTokens,
   mcp,
   modernBody,
+  decodeJwt,
   REDIRECT_URI,
   type Stack,
 } from './harness.js';
@@ -98,6 +99,20 @@ describe('RFC 6749 §5.1 — successful response', () => {
       })
     ).json();
     expect(body.scope).toBe('mcp:tools');
+  });
+
+  it('§3.3: an omitted scope gets the default, mcp:tools', async () => {
+    const { code, verifier } = await newCode(clientId);
+    const body = await (
+      await token({
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: verifier,
+        client_id: clientId,
+      })
+    ).json();
+    expect(body.scope).toBe('mcp:tools');
+    expect(decodeJwt(body.access_token).payload.scope).toBe('mcp:tools');
   });
 });
 

@@ -49,6 +49,7 @@ Optional:
 - `LOG_LEVEL` - Log verbosity sent to stderr: `trace`, `debug`, `info` (default), `warn`, `error`, `fatal`
 - `MCP_RATE_LIMIT` - HTTP only: `tools/call` and `resources/read` messages per minute per signed-in user, or per client address without OAuth (default `300`; `0` disables). Over the limit the server answers `429` with `Retry-After`
 - `MCP_RATE_LIMIT_ANONYMOUS` - HTTP only: unauthenticated requests per minute per client address, for the methods [lazy authentication](oauth.md#lazy-authentication) serves without a token (default `60`; `0` disables)
+- `MCP_METRICS_TOKEN` - HTTP only: bearer token that turns on `GET /metrics` (OpenMetrics). Unset, the endpoint answers `404`. See [MCP server metrics](../monitoring.md#mcp-server-metrics)
 - `MCP_OCC_ALLOWLIST` - Comma-separated OCC allowlist entries for `run_occ`, replacing the read-only default. `cmd` allows no arguments, `cmd *` any. Commands that change state are opt-in here and in the Nextcloud app's `occ_allowlist` — see [run_occ](tools/system-tools.md#the-allowlist)
 
 ### Setting Up Environment Variables

@@ -3,6 +3,8 @@
 The AIquila Nextcloud app exports usage and task-processing metrics in the
 [OpenMetrics](https://openmetrics.io/) format, so admins can monitor AI adoption,
 token spend and system health with Prometheus and Grafana.
+The MCP server exports its own request metrics in the same format; see
+[MCP server metrics](#mcp-server-metrics).
 
 The metrics are served through Nextcloud's built-in `/metrics` endpoint
 (**Nextcloud 33+**). AIquila registers its exporters via `appinfo/info.xml`; no extra
@@ -168,6 +170,56 @@ scrape_configs:
 
 (Ensure the Prometheus host's source IP is covered by `openmetrics_allowed_clients`.)
 
+## MCP server metrics
+
+The MCP server serves `GET /metrics` in the OpenMetrics text format
+(`application/openmetrics-text; version=1.0.0`) on its HTTP transport. stdio has no
+endpoint.
+
+| Series | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `aiquila_mcp_tool_calls_total` | counter | `tool`, `outcome` (`ok`/`error`) | Tool calls. A result with `isError` counts as `error` |
+| `aiquila_mcp_tool_duration_seconds` | histogram | `tool` | Tool call duration |
+| `aiquila_mcp_auth_failures_total` | counter | `reason` (`missing_token`, `invalid_token`, `insufficient_scope`) | Requests to `/mcp` answered `401` or `403` |
+| `aiquila_mcp_upstream_errors_total` | counter | `status` (the HTTP status, or `network`) | Requests to `NEXTCLOUD_URL` answered with a status of `400` or more, or that failed to connect |
+| `aiquila_mcp_build_info` | gauge | `version` | Always `1` |
+
+No series is labelled by user, path or argument. Pinned sequence tools (`seq_…`) are
+counted together as `tool="seq_*"`, because their names come from users. Counters
+start at zero when the process starts.
+
+`aiquila_mcp_upstream_errors_total` includes answers the tools expect, such as the
+`404` from checking whether a file exists. Alert on `status=~"5..|network"`.
+
+### Enabling it
+
+The endpoint is off until `MCP_METRICS_TOKEN` is set, and then answers only requests
+that carry it as a bearer token. Anything else gets `401`, and with no token set the
+endpoint answers `404`. Use a random value that differs from every other secret:
+
+```bash
+openssl rand -hex 32
+```
+
+An OAuth access token does not open the endpoint. Prometheus can scrape the container
+directly on port `3339` or go through the reverse proxy like any client.
+
+```bash
+curl -s -H "Authorization: Bearer $MCP_METRICS_TOKEN" https://mcp.example.com/metrics
+```
+
+```yaml
+scrape_configs:
+  - job_name: aiquila-mcp
+    metrics_path: /metrics
+    scheme: https
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/aiquila-mcp-token
+    static_configs:
+      - targets: ['mcp.example.com:443']
+```
+
 ## Grafana
 
 Point Grafana at the Prometheus data source and build panels from the series above.
@@ -183,3 +235,7 @@ Useful starting queries:
   `sum(nextcloud_aiquila_tasks_total{status="success"}) / sum(nextcloud_aiquila_tasks_total)`
 - **MCP server health** — `nextcloud_aiquila_mcp_server_status` (stat panel, mapped 1→up / 0→down)
 - **Conversations created** — `nextcloud_aiquila_conversations_total`
+- **MCP tool error ratio** —
+  `sum by (tool) (rate(aiquila_mcp_tool_calls_total{outcome="error"}[5m])) / sum by (tool) (rate(aiquila_mcp_tool_calls_total[5m]))`
+- **MCP tool latency (p95)** —
+  `histogram_quantile(0.95, sum by (le, tool) (rate(aiquila_mcp_tool_duration_seconds_bucket[5m])))`

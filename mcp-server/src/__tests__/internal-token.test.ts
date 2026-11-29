@@ -24,7 +24,7 @@ describe('MCP_INTERNAL_TOKEN', () => {
   it('accepts a matching internal token', async () => {
     const authInfo = await provider.verifyAccessToken(INTERNAL_TOKEN);
     expect(authInfo.clientId).toBe('internal');
-    expect(authInfo.scopes).toEqual([]);
+    expect(authInfo.scopes).toEqual(['mcp:tools']);
     expect(authInfo.token).toBe(INTERNAL_TOKEN);
     expect(authInfo.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000));
   });
