@@ -52,4 +52,44 @@ class AnthropicSdkEncodingTest extends TestCase {
 
         $this->assertStringContainsString('"name":"get_local_time","input":{}', $transport->body);
     }
+
+    /**
+     * ClaudeSDKService::callBatchCreate() hands the SDK batch requests keyed by
+     * the API's wire names rather than the SDK's PHP property names. The SDK
+     * must still serialize them under the wire names, not pass them through
+     * twice or drop them.
+     */
+    public function testBatchRequestsKeyedByWireNamesAreSentAsIs(): void {
+        $transport = new class implements ClientInterface {
+            public string $body = '';
+            public function sendRequest(RequestInterface $request): ResponseInterface {
+                $this->body = (string)$request->getBody();
+                return new Response(200, ['Content-Type' => 'application/json'], (string)json_encode([
+                    'id' => 'msgbatch_1', 'type' => 'message_batch', 'processing_status' => 'in_progress',
+                    'request_counts' => ['processing' => 1, 'succeeded' => 0, 'errored' => 0, 'canceled' => 0, 'expired' => 0],
+                    'created_at' => '2026-01-01T00:00:00Z', 'expires_at' => '2026-01-02T00:00:00Z',
+                    'ended_at' => null, 'archived_at' => null, 'cancel_initiated_at' => null, 'results_url' => null,
+                ]));
+            }
+        };
+
+        /** @psalm-suppress InvalidArgument the point is the wire-name input */
+        (new Client(apiKey: 'test'))->messages->batches->create(
+            [[
+                'custom_id' => 'req-1',
+                'params' => [
+                    'model' => 'm',
+                    'max_tokens' => 16,
+                    'messages' => [['role' => 'user', 'content' => 'Hi']],
+                ],
+            ]],
+            requestOptions: ['transporter' => $transport, 'maxRetries' => 0],
+        );
+
+        $sent = json_decode($transport->body, true);
+        $this->assertSame('req-1', $sent['requests'][0]['custom_id'] ?? null);
+        $this->assertSame(16, $sent['requests'][0]['params']['max_tokens'] ?? null);
+        $this->assertArrayNotHasKey('customID', $sent['requests'][0]);
+        $this->assertArrayNotHasKey('maxTokens', $sent['requests'][0]['params']);
+    }
 }

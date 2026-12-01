@@ -58,13 +58,13 @@ class BenchmarkBatchCommand extends Base {
     protected function execute(InputInterface $input, OutputInterface $output): int {
         $userId = $input->getOption('user');
         $model = ClaudeModels::resolveModel(
-            (string)($input->getOption('model') ?: $this->claudeService->getModel($userId))
+            $input->getOption('model') ?: $this->claudeService->getModel($userId)
         );
         $requests = max(1, (int)$input->getOption('requests'));
         $promptTokens = max(1, (int)$input->getOption('prompt-tokens'));
         $maxTokens = max(1, (int)$input->getOption('max-tokens'));
         $timeoutSeconds = max(60, (int)$input->getOption('timeout') * 60);
-        $compareSync = (bool)$input->getOption('compare-sync');
+        $compareSync = $input->getOption('compare-sync');
 
         if ($this->claudeService->getApiKey($userId) === '') {
             $output->writeln('<error>No Anthropic API key configured.</error>');

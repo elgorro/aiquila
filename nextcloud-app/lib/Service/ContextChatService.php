@@ -138,7 +138,6 @@ class ContextChatService {
         }
 
         try {
-            /** @var IContentManager $manager */
             $manager = $this->container->get(IContentManager::class);
         } catch (\Throwable) {
             return null;
