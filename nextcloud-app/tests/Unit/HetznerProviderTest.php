@@ -153,7 +153,8 @@ class HetznerProviderTest extends TestCase {
             return $this->jsonResponse(['choices' => [['message' => ['content' => 'a cat']]]]);
         });
 
-        $this->provider->askWithImage('describe', 'AAAA', 'image/png', 'u');
+        // Only GLM 5.3 Flash takes images; the default Kolibri 1 is text-only.
+        $this->provider(['model_hetzner' => HetznerModels::GLM_5_3_FLASH])->askWithImage('describe', 'AAAA', 'image/png', 'u');
 
         $parts = $captured['messages'][0]['content'];
         $this->assertSame('image_url', $parts[0]['type']);
@@ -253,50 +254,87 @@ class HetznerProviderTest extends TestCase {
         $capturedUrl = null;
         $this->client->method('get')->willReturnCallback(function (string $url) use (&$capturedUrl) {
             $capturedUrl = $url;
-            return $this->jsonResponse([
-                'data' => [['id' => 'Qwen/Qwen3.6-35B-A3B-FP8'], ['id' => 'Qwen3.8-27B']],
-            ]);
+            return $this->jsonResponse(['data' => array_map(fn($id) => ['id' => $id], self::LIVE_IDS)]);
         });
 
         $models = $this->provider->listModels('u');
 
         $this->assertSame('https://inference.hetzner.com/v1/models', $capturedUrl);
-        $this->assertContains('Qwen/Qwen3.6-35B-A3B-FP8', $models);
-        $this->assertContains('Qwen3.8-27B', $models);
+        $this->assertContains(HetznerModels::KOLIBRI_1, $models);
+        $this->assertContains(HetznerModels::GLM_5_3_FLASH, $models);
     }
 
-    /** The ids-only answer recorded on 2026-11-05 (see #859). */
-    private const LIVE_IDS = ['Qwen/Qwen3.6-35B-A3B', 'Qwen/Qwen3.6-35B-A3B-FP8', 'Qwen/Qwen3.8-27B', 'Qwen3.8-27B'];
+    /** The official line-up, with the second ids GET /v1/models also lists. */
+    private const LIVE_IDS = [
+        'Aleph-Alpha/Kolibri-1',
+        'BAAI/bge-m3',
+        'baai/bge-m3',
+        'z-ai/glm-5.3',
+        'z-ai/glm-5.3-flash',
+        'zai-org/GLM-5.3',
+        'zai-org/GLM-5.3-Flash',
+    ];
 
-    public function testCatalogTrustsOnlyTheRegistryForCapabilities(): void {
+    public function testCatalogShowsEachModelOnceWithItsDeveloper(): void {
         $catalog = HetznerProvider::hetznerCatalog(self::LIVE_IDS, 'Hetzner Inference (EU)');
-        $this->assertSame('ok', $catalog->find(HetznerModels::QWEN3_6_35B)?->status);
-        $this->assertSame('ok', $catalog->find(HetznerModels::QWEN3_8_27B)?->status);
+
         $this->assertSame(
-            'Qwen/Qwen3.8-27B is not verified: Hetzner Inference reports model IDs only, and AIquila does not know this one, so it cannot check that it chats or calls tools.',
-            $catalog->find('Qwen/Qwen3.8-27B')?->message,
+            ['Aleph-Alpha/Kolibri-1', 'BAAI/bge-m3', 'zai-org/GLM-5.3', 'zai-org/GLM-5.3-Flash'],
+            $catalog->ids(),
         );
-        $this->assertTrue($catalog->find('Qwen/Qwen3.8-27B')?->isSelectable());
+        $kolibri = $catalog->find(HetznerModels::KOLIBRI_1);
+        $this->assertSame('ok', $kolibri?->status);
+        $this->assertSame('Kolibri 1 · Aleph Alpha, Germany', $kolibri?->label);
+        $this->assertFalse($kolibri?->vision);
+        $this->assertTrue($catalog->find(HetznerModels::GLM_5_3_FLASH)?->vision);
+        $this->assertFalse($catalog->find(HetznerModels::GLM_5_3)?->vision);
+        // A saved alias still resolves to its model's verdict.
+        $this->assertSame('ok', $catalog->find('z-ai/glm-5.3')?->status);
+    }
+
+    public function testEmbeddingModelIsNotSelectable(): void {
+        $catalog = HetznerProvider::hetznerCatalog(self::LIVE_IDS, 'Hetzner Inference (EU)');
+
+        $bge = $catalog->find(HetznerModels::BGE_M3);
+        $this->assertSame('incompatible', $bge?->status);
+        $this->assertFalse($bge?->isSelectable());
+        $this->assertStringContainsString('only creates embeddings', (string)$bge?->message);
+    }
+
+    public function testUnknownModelIsUnverifiedButSelectable(): void {
+        $catalog = HetznerProvider::hetznerCatalog([...self::LIVE_IDS, 'vendor/new-model'], 'Hetzner Inference (EU)');
+
+        $new = $catalog->find('vendor/new-model');
+        $this->assertSame('unverified', $new?->status);
+        $this->assertTrue($new?->isSelectable());
+    }
+
+    public function testExperimentModelsAreRetired(): void {
+        $catalog = HetznerProvider::hetznerCatalog(self::LIVE_IDS, 'Hetzner Inference (EU)');
+
+        $qwen = $catalog->assess('Qwen/Qwen3.6-35B-A3B-FP8');
+        $this->assertSame('retired', $qwen?->status);
+        $this->assertStringContainsString('Kolibri 1', (string)$qwen?->message);
+        $this->assertNotContains('Qwen/Qwen3.6-35B-A3B-FP8', $catalog->ids());
     }
 
     public function testASavedModelThatDroppedOutOfTheLineUpSaysSo(): void {
         $catalog = HetznerProvider::hetznerCatalog(self::LIVE_IDS, 'Hetzner Inference (EU)');
         $this->assertSame(
-            'Kimi-K2.7-Code isn\'t in the model list from Hetzner Inference (EU). Hetzner Inference changes its line-up often, so it is probably no longer offered. Pick another model.',
+            'Kimi-K2.7-Code isn\'t in the model list from Hetzner Inference (EU). Hetzner announces model shutdowns about two months ahead and then rejects the model, so it is probably no longer offered. Pick another model.',
             $catalog->assess('Kimi-K2.7-Code')?->message,
         );
     }
 
-    public function testStaticRegistryCoversTheFullLineUp(): void {
+    public function testStaticRegistryCoversTheChatLineUp(): void {
         // The fallback is what the settings UI shows when the live listing
         // fails, so a registry that has gone stale silently narrows the picker.
-        // Hetzner withdrew the large models (Kimi-K2.7-Code, DeepSeek-V4-Flash,
-        // GLM-5.2) from Experiments on 2026-08-19; the two small Qwen models
-        // are all that is left.
         $this->assertSame([
-            HetznerModels::QWEN3_6_35B,
-            HetznerModels::QWEN3_8_27B,
+            HetznerModels::KOLIBRI_1,
+            HetznerModels::GLM_5_3,
+            HetznerModels::GLM_5_3_FLASH,
         ], HetznerModels::getAllModels());
+        $this->assertSame(HetznerModels::KOLIBRI_1, HetznerModels::DEFAULT_MODEL);
     }
 
     public function testEveryKnownModelHasItsOwnCeiling(): void {
@@ -307,77 +345,254 @@ class HetznerProviderTest extends TestCase {
                 $model . ' is clamped to the generic default'
             );
         }
+        $this->assertSame(
+            HetznerModels::getMaxTokenCeiling(HetznerModels::GLM_5_3),
+            HetznerModels::getMaxTokenCeiling('z-ai/glm-5.3'),
+        );
         // An id the registry has not caught up with still gets a safe value.
         $this->assertSame(HetznerModels::DEFAULT_MAX_TOKENS, HetznerModels::getMaxTokenCeiling('brand/new'));
     }
 
     public function testMaxTokensUsesTheSelectedModelsCeiling(): void {
         $provider = $this->provider([
-            'model_hetzner' => HetznerModels::QWEN3_6_35B,
+            'model_hetzner' => HetznerModels::KOLIBRI_1,
             'max_tokens_hetzner' => '999999',
         ]);
         $this->assertSame(
-            HetznerModels::getMaxTokenCeiling(HetznerModels::QWEN3_6_35B),
+            HetznerModels::getMaxTokenCeiling(HetznerModels::KOLIBRI_1),
             $provider->getMaxTokens()
         );
     }
 
     public function testVisionSupportFollowsTheSelectedModel(): void {
-        $this->assertTrue(HetznerModels::supportsVision(HetznerModels::QWEN3_6_35B));
-        $this->assertTrue(HetznerModels::supportsVision(HetznerModels::QWEN3_8_27B));
-        // No model currently served by Experiments is text-only, and an id the
-        // registry has not caught up with is assumed capable rather than
-        // crippled by a stale list.
+        $this->assertTrue(HetznerModels::supportsVision(HetznerModels::GLM_5_3_FLASH));
+        $this->assertTrue(HetznerModels::supportsVision('z-ai/glm-5.3-flash'));
+        $this->assertFalse(HetznerModels::supportsVision(HetznerModels::GLM_5_3));
+        $this->assertFalse(HetznerModels::supportsVision(HetznerModels::KOLIBRI_1));
+        $this->assertFalse(HetznerModels::supportsVision(HetznerModels::BGE_M3));
+        // An id the registry has not caught up with is assumed capable.
         $this->assertTrue(HetznerModels::supportsVision('brand/new'));
+
+        $this->assertFalse($this->provider->getCapabilities()['vision']);
+        $this->assertTrue($this->provider(['model_hetzner' => HetznerModels::GLM_5_3_FLASH])->getCapabilities()['vision']);
     }
 
-    public function testRateLimitErrorIsMapped(): void {
-        $this->client->method('post')->willThrowException(new \RuntimeException('HTTP 429 Too Many Requests'));
+    // ── Retired models ──────────────────────────────────────────────────────
+
+    public function testStoredExperimentModelFallsBackToTheDefault(): void {
+        $provider = $this->provider(['model_hetzner' => 'Qwen/Qwen3.6-35B-A3B-FP8']);
+        $this->assertSame(HetznerModels::DEFAULT_MODEL, $provider->getModel());
+    }
+
+    public function testPinnedExperimentModelIsReplacedInTheRequest(): void {
+        $body = $this->captureChatBody(['model' => 'Qwen3.8-27B']);
+        $this->assertSame(HetznerModels::DEFAULT_MODEL, $body['model']);
+    }
+
+    // ── Reasoning effort ────────────────────────────────────────────────────
+
+    /** @param array<string, mixed> $options */
+    private function captureChatBody(array $options = [], ?HetznerProvider $provider = null): array {
+        $captured = null;
+        $this->client->method('post')->willReturnCallback(function (string $url, array $opts) use (&$captured) {
+            $captured = json_decode($opts['body'], true);
+            return $this->jsonResponse(['choices' => [['message' => ['content' => 'ok'], 'finish_reason' => 'stop']]]);
+        });
+        ($provider ?? $this->provider)->chat([['role' => 'user', 'content' => 'hi']], null, 'u', $options);
+        return $captured;
+    }
+
+    public function testDefaultEffortIsLowSoReasoningLeavesRoomForTheAnswer(): void {
+        $this->assertSame('low', $this->captureChatBody()['reasoning_effort']);
+        $this->assertSame('low', $this->captureChatBody(['model' => HetznerModels::GLM_5_3])['reasoning_effort']);
+    }
+
+    public function testEffortFollowsConversationThenAdmin(): void {
+        $provider = $this->provider(['effort_hetzner' => 'high']);
+        $this->assertSame('high', $this->captureChatBody([], $provider)['reasoning_effort']);
+        $this->assertSame('none', $this->captureChatBody(['effort' => 'none'], $provider)['reasoning_effort']);
+    }
+
+    public function testEffortTheModelDoesNotAcceptFallsThrough(): void {
+        // GLM accepts only low/high/max and would silently turn "medium" into max.
+        $provider = $this->provider(['effort_hetzner' => 'high']);
+        $body = $this->captureChatBody(['model' => HetznerModels::GLM_5_3, 'effort' => 'medium'], $provider);
+        $this->assertSame('high', $body['reasoning_effort']);
+    }
+
+    public function testUnknownModelGetsNoEffort(): void {
+        $this->assertArrayNotHasKey('reasoning_effort', $this->captureChatBody(['model' => 'vendor/new-model']));
+    }
+
+    public function testEffortIsAdvertised(): void {
+        $this->assertTrue($this->provider->getCapabilities()['effort']);
+        $this->assertSame(['low', 'high', 'max'], $this->provider->getAllowedEfforts(HetznerModels::GLM_5_3_FLASH));
+        $fields = array_column($this->provider->getSettingsSchema(), null, 'id');
+        $this->assertSame('user_effort_hetzner', $fields['effort']['user_key']);
+    }
+
+    public function testReplyCutOffByReasoningIsAnErrorNotAnEmptyAnswer(): void {
+        $this->client->method('post')->willReturn($this->jsonResponse([
+            'choices' => [['message' => ['content' => '', 'reasoning' => 'thinking…'], 'finish_reason' => 'length']],
+            'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 16384],
+        ]));
 
         $result = $this->provider->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
 
+        $this->assertStringContainsString('reasoning effort', $result['error']);
+        $this->assertSame(16384, $result['usage']['output_tokens']);
+    }
+
+    public function testStreamedReasoningIsNotShownAndACutOffReplyIsAnError(): void {
+        $sse = "data: {\"choices\":[{\"delta\":{\"reasoning\":\"hmm\"}}]}\n"
+            . "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n"
+            . "data: [DONE]\n";
+        $this->client->method('post')->willReturn($this->sseResponse($sse));
+
+        $events = iterator_to_array($this->provider->chatWithToolsStream([['role' => 'user', 'content' => 'hi']], [], fn() => [], null, 'u'), false);
+
+        $this->assertSame([], array_filter($events, fn($e) => $e['type'] === 'text_delta'));
+        $this->assertSame('error', end($events)['type']);
+        $this->assertStringContainsString('reasoning effort', end($events)['error']);
+    }
+
+    // ── Errors ──────────────────────────────────────────────────────────────
+
+    /** A provider that records its pauses instead of sleeping. */
+    private function retryingProvider(array &$pauses): HetznerProvider {
+        return new class($this->clientService, $this->config, $this->credentials, $this->logger, $pauses) extends HetznerProvider {
+            /** @param list<float> $pauses */
+            public function __construct($cs, $config, $cred, $logger, private array &$pauses) {
+                parent::__construct($cs, $config, $cred, $logger);
+            }
+
+            protected function pause(float $seconds): void {
+                $this->pauses[] = $seconds;
+            }
+        };
+    }
+
+    private function chatError(\Throwable $e, ?HetznerProvider $provider = null): string {
+        $this->client->method('post')->willThrowException($e);
+        $pauses = [];
+        return ($provider ?? $this->retryingProvider($pauses))->chat([['role' => 'user', 'content' => 'hi']], null, 'u')['error'];
+    }
+
+    public function testRateLimitIsRetriedAfterRetryAfterThenReported(): void {
+        $attempts = 0;
+        $this->client->method('post')->willReturnCallback(function () use (&$attempts) {
+            $attempts++;
+            throw new \RuntimeException('Client error: `POST x` resulted in a `429 Too Many Requests` response: ResourceExhausted - rate limit exceeded', 429);
+        });
+        $pauses = [];
+
+        $result = $this->retryingProvider($pauses)->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
+
+        $this->assertSame(3, $attempts);
+        $this->assertCount(2, $pauses);
         $this->assertStringContainsString('rate limit', strtolower($result['error']));
     }
 
-    public function testInvalidTokenErrorIsMapped(): void {
-        $this->client->method('post')->willThrowException(new \RuntimeException('HTTP 401 Unauthorized'));
+    public function testRetrySucceedsAfterATransientServerError(): void {
+        $attempts = 0;
+        $this->client->method('post')->willReturnCallback(function () use (&$attempts) {
+            if (++$attempts === 1) {
+                throw new \RuntimeException('Server error: resulted in a `503 Service Unavailable` response', 503);
+            }
+            return $this->jsonResponse(['choices' => [['message' => ['content' => 'ok'], 'finish_reason' => 'stop']]]);
+        });
+        $pauses = [];
 
-        $result = $this->provider->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
+        $result = $this->retryingProvider($pauses)->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
 
-        $this->assertStringContainsString('rejected the token', $result['error']);
-        $this->assertStringContainsString(HetznerProvider::EXPERIMENT_NOTICE, $result['error']);
+        $this->assertSame('ok', $result['response']);
+        $this->assertSame(2, $attempts);
     }
 
-    public function testForbiddenIsTreatedAsARejectedToken(): void {
-        $this->client->method('post')->willThrowException(new \RuntimeException('resulted in a `403 Forbidden` response'));
+    public function testConsumptionCapIsNotRetried(): void {
+        $attempts = 0;
+        $this->client->method('post')->willReturnCallback(function () use (&$attempts) {
+            $attempts++;
+            throw new \RuntimeException('resulted in a `429 Too Many Requests` response: ResourceExhausted - token limit exceeded', 429);
+        });
+        $pauses = [];
 
-        $result = $this->provider->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
+        $result = $this->retryingProvider($pauses)->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
 
-        $this->assertStringContainsString('rejected the token', $result['error']);
+        $this->assertSame(1, $attempts);
+        $this->assertStringContainsString('consumption cap', $result['error']);
+        $this->assertStringContainsString('Hetzner Console', $result['error']);
     }
 
-    public function testRetiredModelOrEndpointIsMapped(): void {
-        $this->client->method('post')->willThrowException(new \RuntimeException('resulted in a `410 Gone` response'));
+    public function testRejectedTokenIsReportedWhenTheListingFailsToo(): void {
+        $this->client->method('get')->willThrowException(new \RuntimeException('resulted in a `401 Unauthorized` response: unauthorized', 401));
 
-        $result = $this->provider->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
+        $error = $this->chatError(new \RuntimeException('resulted in a `401 Unauthorized` response: unauthorized', 401));
 
-        $this->assertStringContainsString('not found', $result['error']);
+        $this->assertStringContainsString('rejected the token', $error);
+        $this->assertStringContainsString(HetznerProvider::TOKEN_HINT, $error);
     }
 
-    public function testMissingTokenMessageDoesNotPromiseANewToken(): void {
+    public function testUnknownModelIsToldApartFromARejectedToken(): void {
+        $this->client->method('get')->willReturn($this->jsonResponse(['data' => array_map(fn($id) => ['id' => $id], self::LIVE_IDS)]));
+        $provider = $this->provider(['model_hetzner' => 'zai-org/GLM-5.2']);
+
+        $error = $this->chatError(new \RuntimeException('resulted in a `401 Unauthorized` response: inference error: Unauthorized - unauthorized', 401), $provider);
+
+        $this->assertStringContainsString('zai-org/GLM-5.2 is not served by Hetzner Inference', $error);
+    }
+
+    public function testListedModelWith401MeansTheTokenIsRejected(): void {
+        $this->client->method('get')->willReturn($this->jsonResponse(['data' => array_map(fn($id) => ['id' => $id], self::LIVE_IDS)]));
+
+        $error = $this->chatError(new \RuntimeException('resulted in a `401 Unauthorized` response', 401));
+
+        $this->assertStringContainsString('rejected the token', $error);
+    }
+
+    public function testRouteNotFoundPointsAtTheEndpointAndEmbeddingModels(): void {
+        $error = $this->chatError(new \RuntimeException('resulted in a `404 Not Found` response: route not found', 404));
+        $this->assertStringContainsString('endpoint not found', $error);
+        $this->assertStringContainsString('BGE M3', $error);
+    }
+
+    public function testTooLargeAndTimeoutAreMapped(): void {
+        $this->assertStringContainsString('32 MiB', $this->chatError(new \RuntimeException('resulted in a `413 Payload Too Large` response', 413)));
+    }
+
+    public function testTimeoutIsMappedAndNotRetried(): void {
+        $attempts = 0;
+        $this->client->method('post')->willReturnCallback(function () use (&$attempts) {
+            $attempts++;
+            throw new \RuntimeException('resulted in a `504 Gateway Timeout` response', 504);
+        });
+        $pauses = [];
+
+        $result = $this->retryingProvider($pauses)->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
+
+        $this->assertSame(1, $attempts);
+        $this->assertStringContainsString('300 seconds', $result['error']);
+    }
+
+    public function testStatusIsReadFromTheMessageWhenTheCodeIsMissing(): void {
+        $this->assertStringContainsString('rate limit', strtolower($this->chatError(new \RuntimeException('HTTP 429 Too Many Requests'))));
+    }
+
+    public function testMissingTokenMessageSaysWhereToCreateOne(): void {
         $credentials = $this->createStub(CredentialService::class);
         $credentials->method('getApiKey')->willReturn('');
         $provider = new HetznerProvider($this->clientService, $this->config, $credentials, $this->logger);
 
         $result = $provider->chat([['role' => 'user', 'content' => 'hi']], null, 'u');
 
-        $this->assertStringContainsString(HetznerProvider::EXPERIMENT_NOTICE, $result['error']);
-        $this->assertStringNotContainsString('Create one', $result['error']);
+        $this->assertStringContainsString(HetznerProvider::TOKEN_HINT, $result['error']);
     }
 
-    public function testApiKeyFieldCarriesTheExperimentNotice(): void {
+    public function testApiKeyFieldExplainsTheOfficialToken(): void {
         $fields = array_column($this->provider->getSettingsSchema(), null, 'id');
 
-        $this->assertStringContainsString(HetznerProvider::EXPERIMENT_NOTICE, $fields['api_key']['description']);
+        $this->assertStringContainsString('Hetzner Console', $fields['api_key']['description']);
+        $this->assertStringContainsString('consumption cap', $fields['api_key']['description']);
+        $this->assertStringNotContainsString('experiment', strtolower($fields['api_key']['description']));
     }
 }

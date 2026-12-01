@@ -43,8 +43,8 @@ class ProviderSettingsService {
 
     /**
      * How long a failed live listing is remembered. Without this every page load
-     * retries an endpoint that just refused us, which against Hetzner's 10
-     * requests / 60s budget keeps the key pinned at its ceiling and turns one
+     * retries an endpoint that just refused us, which against a per-token
+     * request budget (Hetzner: 100 per minute) keeps the key pinned at its ceiling and turns one
      * transient 429 into a permanent fallback. Short enough that a fixed key or
      * a recovered endpoint is picked up on its own; the Refresh models button
      * bypasses it outright.
@@ -476,7 +476,7 @@ class ProviderSettingsService {
      * Near enough to uncached: the light is fetched lazily per card, and a stale
      * green after a key was revoked would be worse than no light at all. The
      * probe is a single /models call, the cheapest thing a provider answers, but
-     * one per card still adds up — Hetzner allows only 10 requests per 60s — so
+     * one per card still adds up against a per-token request budget, so
      * the result is held for STATUS_THROTTLE_TTL. That is short enough that a
      * revoked key goes red almost immediately, while a reload loop can no longer
      * spend the whole request budget on status lights.

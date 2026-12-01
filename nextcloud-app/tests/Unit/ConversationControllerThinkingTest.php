@@ -181,7 +181,7 @@ class ConversationControllerThinkingTest extends TestCase {
     }
 
     public function testThinkingOnRejectedWithoutAThinkingProfile(): void {
-        $controller = $this->makeController('Qwen/Qwen3.6-35B-A3B-FP8', thinkingProfile: false);
+        $controller = $this->makeController('Aleph-Alpha/Kolibri-1', thinkingProfile: false);
         $response = $controller->update(1, thinking: 'on');
 
         $this->assertSame(400, $response->getStatus());
@@ -190,14 +190,14 @@ class ConversationControllerThinkingTest extends TestCase {
     }
 
     public function testThinkingOffRejectedWithoutAThinkingProfile(): void {
-        $controller = $this->makeController('Qwen/Qwen3.6-35B-A3B-FP8', thinkingProfile: false);
+        $controller = $this->makeController('Aleph-Alpha/Kolibri-1', thinkingProfile: false);
 
         $this->assertSame(400, $controller->update(1, thinking: 'off')->getStatus());
         $this->assertNull($this->conversation->getThinking());
     }
 
     public function testThinkingAutoStillAcceptedWithoutAThinkingProfile(): void {
-        $controller = $this->makeController('Qwen/Qwen3.6-35B-A3B-FP8', thinkingProfile: false);
+        $controller = $this->makeController('Aleph-Alpha/Kolibri-1', thinkingProfile: false);
         $this->conversation->setThinking(true);
 
         $this->assertSame(200, $controller->update(1, thinking: 'auto')->getStatus());
@@ -205,7 +205,7 @@ class ConversationControllerThinkingTest extends TestCase {
     }
 
     public function testThinkingEndpointReportsAStoredOverrideWithoutAThinkingProfile(): void {
-        $controller = $this->makeController('Qwen/Qwen3.6-35B-A3B-FP8', thinkingProfile: false);
+        $controller = $this->makeController('Aleph-Alpha/Kolibri-1', thinkingProfile: false);
         // Stored before the provider was switched, or before this check existed.
         $this->conversation->setThinking(true);
 
@@ -216,7 +216,7 @@ class ConversationControllerThinkingTest extends TestCase {
     }
 
     public function testSwitchingToAProviderWithoutThinkingDropsTheOverride(): void {
-        $controller = $this->makeController('Qwen/Qwen3.6-35B-A3B-FP8', thinkingProfile: false);
+        $controller = $this->makeController('Aleph-Alpha/Kolibri-1', thinkingProfile: false);
         $this->conversation->setThinking(false);
 
         $controller->setModel(1, provider: 'hetzner');
