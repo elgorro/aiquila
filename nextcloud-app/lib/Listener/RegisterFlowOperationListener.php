@@ -30,7 +30,6 @@ class RegisterFlowOperationListener implements IEventListener {
             return;
         }
         $operation = $this->container->get(AIquilaOperation::class);
-        assert($operation instanceof AIquilaOperation);
         $event->registerOperation($operation);
         Util::addScript(Application::APP_ID, 'flow-operation');
     }
