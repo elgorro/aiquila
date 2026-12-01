@@ -6,6 +6,8 @@ use OCA\AIquila\Db\McpServer;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
+use OCA\AIquila\Service\McpEndpointGuard;
+use OCP\IConfig;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IURLGenerator;
@@ -15,6 +17,22 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Psr\Log\LoggerInterface;
+
+/**
+ * Endpoint guard with a DNS table instead of real lookups. A host not in the
+ * table resolves to a public address, so tests that are not about the guard
+ * see it pass everything.
+ */
+class StubDnsEndpointGuard extends McpEndpointGuard {
+    /** @param array<string, list<string>> $dns */
+    public function __construct(IConfig $config, public array $dns = []) {
+        parent::__construct($config);
+    }
+
+    protected function resolve(string $host): array {
+        return $this->dns[$host] ?? ['93.184.215.14'];
+    }
+}
 
 /**
  * Testable subclass that lets us stub HTTP responses.
@@ -27,8 +45,8 @@ class TestableMcpClientService extends McpClientService {
     /** Captured calls: [['method' => ..., 'params' => ...], ...] */
     public array $capturedCalls = [];
 
-    public function __construct(McpServerMapper $mapper, LoggerInterface $logger, CredentialService $credentials, IURLGenerator $urlGenerator, ILockingProvider $locking, IAppManager $appManager) {
-        parent::__construct($mapper, $logger, $credentials, $urlGenerator, $locking, $appManager);
+    public function __construct(McpServerMapper $mapper, LoggerInterface $logger, CredentialService $credentials, IURLGenerator $urlGenerator, ILockingProvider $locking, IAppManager $appManager, McpEndpointGuard $guard) {
+        parent::__construct($mapper, $logger, $credentials, $urlGenerator, $locking, $appManager, $guard);
     }
 
     /** Expose the protected JSON-RPC body builder for assertions. */
@@ -108,6 +126,9 @@ class McpClientServiceTest extends TestCase {
     private IURLGenerator $urlGenerator;
     private ILockingProvider $locking;
     private IAppManager $appManager;
+    private StubDnsEndpointGuard $guard;
+    /** Nextcloud's allow_local_remote_servers system value. */
+    private bool $allowLocalRemoteServers = false;
     private TestableMcpClientService $service;
 
     /**
@@ -119,6 +140,9 @@ class McpClientServiceTest extends TestCase {
 
     /** @var list<string> Every request the mock client saw, as "METHOD url". */
     private array $discoveryLog = [];
+
+    /** @var array<string, array<string, mixed>> Options of the last request to each "METHOD url". */
+    private array $requestOptions = [];
 
     /** Base URL the stub URL generator builds Nextcloud links on. */
     private string $ncBase = 'https://nc.example/apps/aiquila';
@@ -135,6 +159,11 @@ class McpClientServiceTest extends TestCase {
         $this->locking = $this->createStub(ILockingProvider::class);
         $this->appManager = $this->createStub(IAppManager::class);
         $this->appManager->method('getAppVersion')->willReturn('9.8.7');
+        $config = $this->createStub(IConfig::class);
+        $config->method('getSystemValueBool')->willReturnCallback(
+            fn(string $key, bool $default = false) => $key === 'allow_local_remote_servers' ? $this->allowLocalRemoteServers : $default
+        );
+        $this->guard = new StubDnsEndpointGuard($config);
 
         // Default: encrypt/decrypt pass through for test simplicity
         $this->credentials->method('encryptToken')
@@ -158,7 +187,7 @@ class McpClientServiceTest extends TestCase {
     }
 
     private function buildService(): void {
-        $this->service = new TestableMcpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $this->service = new TestableMcpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
     }
 
     private function makeServer(int $id = 1, string $name = 'Test Server', string $url = 'http://localhost:3339/mcp'): McpServer {
@@ -209,7 +238,7 @@ class McpClientServiceTest extends TestCase {
      */
     public function testListToolsCompletesInitializationHandshakeBeforeListingTools(): void {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
 
         $captured = [];
         $responses = [
@@ -284,7 +313,7 @@ class McpClientServiceTest extends TestCase {
      */
     public function testSessionIdFromSseInitializeResponseIsReused(): void {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
 
         $captured = [];
         $results = [
@@ -335,7 +364,7 @@ class McpClientServiceTest extends TestCase {
      * @param list<array<string, mixed>> $listParams collects each tools/list request's params
      */
     private function pagingService(\Closure $page, array &$listParams): McpClientService {
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
         $client = new MockHttpClient(function (string $method, string $url, array $options) use ($page, &$listParams): MockResponse {
             $body = $this->requestBody($options);
             if (!isset($body['id'])) {
@@ -766,7 +795,7 @@ class McpClientServiceTest extends TestCase {
      * @param list<string> $bodies
      */
     private function liveService(array $results, array &$bodies): McpClientService {
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
         array_unshift($results, ['protocolVersion' => '2025-03-26'], null);
 
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$bodies, &$results): MockResponse {
@@ -856,6 +885,7 @@ class McpClientServiceTest extends TestCase {
     private function injectResponder(array &$captured, callable $handler): void {
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$captured, $handler) {
             $this->discoveryLog[] = $method . ' ' . $url;
+            $this->requestOptions[$method . ' ' . $url] = $options;
             if (isset($this->routes[$method . ' ' . $url])) {
                 return $this->routeResponse($this->routes[$method . ' ' . $url]);
             }
@@ -1861,7 +1891,7 @@ class McpClientServiceTest extends TestCase {
         $server->setOauthRefreshToken('old-rt');
         $server->setOauthTokenExpiresAt(time() + 3600);
 
-        $service = new McpClientService($mapper, $this->logger, $this->credentials, $this->urlGenerator, $locking ?? $this->locking, $this->appManager);
+        $service = new McpClientService($mapper, $this->logger, $this->credentials, $this->urlGenerator, $locking ?? $this->locking, $this->appManager, $this->guard);
         $client = new MockHttpClient(function (string $method, string $url, array $options) use ($handler) {
             return $handler($method, $url, $this->headerValue($options, 'Authorization'));
         });
@@ -2052,7 +2082,7 @@ class McpClientServiceTest extends TestCase {
     /** The response is the message whose id matches, wherever it sits in the stream. */
     public function testSseResponseIsMatchedById(): void {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
         $this->markInitialized($service, $server);
 
         $client = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
@@ -2077,7 +2107,7 @@ class McpClientServiceTest extends TestCase {
 
     public function testSseStreamWithoutTheResponseFails(): void {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
         $this->markInitialized($service, $server);
 
         $client = new MockHttpClient(fn() => new MockResponse(
@@ -2105,7 +2135,7 @@ class McpClientServiceTest extends TestCase {
      */
     private function handshake(string $negotiated, ?\Throwable &$error = null): array {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
         $captured = [];
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$captured, $negotiated): MockResponse {
             $captured[] = $options;
@@ -2177,7 +2207,7 @@ class McpClientServiceTest extends TestCase {
      */
     private function statefulRun(array $endedSessions, ?array &$toolResult = null, ?\Throwable &$error = null, bool $withSession = true): array {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
         $captured = [];
         $opened = 0;
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$captured, &$opened, &$endedSessions, $withSession): MockResponse {
@@ -2293,5 +2323,219 @@ class McpClientServiceTest extends TestCase {
         ], $this->trace($captured));
         $this->assertTrue($result['isError']);
         $this->assertStringContainsString('during initialization', $result['content'][0]['text']);
+    }
+
+    // --- Endpoints taken from the MCP server's responses (SSRF, CWE-918) ---
+
+    /** @return list<string> Requests the mock client saw to $host */
+    private function requestsTo(string $host): array {
+        return array_values(array_filter(
+            $this->discoveryLog,
+            fn(string $r) => parse_url(substr($r, strpos($r, ' ') + 1), PHP_URL_HOST) === $host
+        ));
+    }
+
+    /**
+     * A challenge whose resource_metadata points at a cloud metadata service
+     * is not followed; discovery goes on with the well-known URIs.
+     */
+    public function testChallengeResourceMetadataOnALinkLocalAddressIsNotRequested(): void {
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, '', [
+                'WWW-Authenticate' => 'Bearer resource_metadata="http://169.254.169.254/latest/meta-data/"',
+            ]],
+            'GET https://mcp.example/.well-known/oauth-protected-resource/tenant/mcp' => [200, [
+                'resource' => self::MCP_URL,
+                'authorization_servers' => ['https://auth.example'],
+            ]],
+            'GET https://auth.example/.well-known/oauth-authorization-server' => [200, $this->asMetadata('https://auth.example')],
+        ]);
+
+        $metadata = $this->service->discoverOAuth($server);
+
+        $this->assertSame('https://auth.example', $metadata['issuer']);
+        $this->assertSame([], $this->requestsTo('169.254.169.254'));
+    }
+
+    /** An authorization server whose name resolves into a private range is never contacted. */
+    public function testAuthorizationServerResolvingToAPrivateAddressIsNotRequested(): void {
+        $this->guard->dns['idp.internal'] = ['10.0.0.5'];
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, ''],
+            'GET https://mcp.example/.well-known/oauth-protected-resource/tenant/mcp' => [200, [
+                'resource' => self::MCP_URL,
+                'authorization_servers' => ['https://idp.internal'],
+            ]],
+            'GET https://idp.internal/.well-known/oauth-authorization-server' => [200, $this->asMetadata('https://idp.internal')],
+        ]);
+
+        try {
+            $this->service->discoverOAuth($server);
+            $this->fail('discovery must not accept an authorization server it refused to contact');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('No valid authorization server metadata', $e->getMessage());
+        }
+        $this->assertSame([], $this->requestsTo('idp.internal'));
+    }
+
+    /** A name with one public and one private address is refused as a whole. */
+    public function testAuthorizationServerWithAnyPrivateAddressIsNotRequested(): void {
+        $this->guard->dns['split.example'] = ['93.184.215.14', '127.0.0.1'];
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, ''],
+            'GET https://mcp.example/.well-known/oauth-protected-resource/tenant/mcp' => [200, [
+                'resource' => self::MCP_URL,
+                'authorization_servers' => ['https://split.example', 'https://auth.example'],
+            ]],
+            'GET https://auth.example/.well-known/oauth-authorization-server' => [200, $this->asMetadata('https://auth.example')],
+        ]);
+
+        $metadata = $this->service->discoverOAuth($server);
+
+        $this->assertSame('https://auth.example', $metadata['issuer'], 'falls through to the next authorization server');
+        $this->assertSame([], $this->requestsTo('split.example'));
+    }
+
+    /** allow_local_remote_servers lifts the restriction, as it does for Nextcloud's own client. */
+    public function testAllowLocalRemoteServersPermitsAPrivateAuthorizationServer(): void {
+        $this->allowLocalRemoteServers = true;
+        $this->guard->dns['idp.internal'] = ['10.0.0.5'];
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, ''],
+            'GET https://mcp.example/.well-known/oauth-protected-resource/tenant/mcp' => [200, [
+                'resource' => self::MCP_URL,
+                'authorization_servers' => ['https://idp.internal'],
+            ]],
+            'GET https://idp.internal/.well-known/oauth-authorization-server' => [200, $this->asMetadata('https://idp.internal')],
+        ]);
+
+        $this->assertSame('https://idp.internal', $this->service->discoverOAuth($server)['issuer']);
+    }
+
+    /**
+     * The host the admin configured is trusted whatever it resolves to: an MCP
+     * server on the internal network may be its own authorization server.
+     */
+    public function testTheConfiguredHostIsTrustedEvenWhenPrivate(): void {
+        $this->guard->dns['mcp.example'] = ['192.168.1.20'];
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, ''],
+            'GET https://mcp.example/.well-known/oauth-protected-resource/tenant/mcp' => [200, [
+                'resource' => self::MCP_URL,
+                'authorization_servers' => ['https://mcp.example'],
+            ]],
+            'GET https://mcp.example/.well-known/oauth-authorization-server' => [200, $this->asMetadata('https://mcp.example')],
+        ]);
+
+        $this->assertSame('https://mcp.example', $this->service->discoverOAuth($server)['issuer']);
+    }
+
+    /**
+     * A vetted request is pinned to the address that was checked, so a second
+     * DNS answer cannot redirect it (DNS rebinding), and is not redirected
+     * behind the guard's back.
+     */
+    public function testAVettedRequestIsPinnedAndDoesNotFollowRedirectsByItself(): void {
+        $this->guard->dns['auth.example'] = ['93.184.215.14'];
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, ''],
+            'GET https://mcp.example/.well-known/oauth-protected-resource/tenant/mcp' => [200, [
+                'resource' => self::MCP_URL,
+                'authorization_servers' => ['https://auth.example'],
+            ]],
+            'GET https://auth.example/.well-known/oauth-authorization-server' => [200, $this->asMetadata('https://auth.example')],
+        ]);
+
+        $this->service->discoverOAuth($server);
+
+        $options = $this->requestOptions['GET https://auth.example/.well-known/oauth-authorization-server'];
+        $this->assertSame(0, $options['max_redirects']);
+        $this->assertSame(['auth.example' => '93.184.215.14'], $options['resolve']);
+    }
+
+    /** A metadata redirect is followed only when its target passes the guard too. */
+    public function testMetadataRedirectsAreVettedHopByHop(): void {
+        $this->guard->dns['cdn.example'] = ['93.184.215.15'];
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, ''],
+            'GET https://mcp.example/.well-known/oauth-protected-resource/tenant/mcp' => [302, '', [
+                'Location' => 'http://127.0.0.1:8080/prm',
+            ]],
+            'GET https://mcp.example/.well-known/oauth-protected-resource' => [301, '', [
+                'Location' => 'https://cdn.example/prm.json',
+            ]],
+            'GET https://cdn.example/prm.json' => [200, [
+                'resource' => self::MCP_URL,
+                'authorization_servers' => ['https://auth.example'],
+            ]],
+            'GET https://auth.example/.well-known/oauth-authorization-server' => [200, $this->asMetadata('https://auth.example')],
+        ]);
+
+        $this->assertSame('https://auth.example', $this->service->discoverOAuth($server)['issuer']);
+        $this->assertSame([], $this->requestsTo('127.0.0.1'), 'the loopback redirect is refused');
+        $this->assertSame(['GET https://cdn.example/prm.json'], $this->requestsTo('cdn.example'));
+    }
+
+    public function testRegistrationEndpointOnAPrivateAddressIsRefused(): void {
+        $server = $this->oauthServer(['registration_endpoint' => 'http://10.1.2.3/register']);
+        $captured = [];
+        $this->injectResponder($captured, fn() => ['client_id' => 'never']);
+
+        try {
+            $this->service->registerOAuthClient($server, 'https://nc.example/callback');
+            $this->fail('registration must be refused');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('non-public address', $e->getMessage());
+        }
+        $this->assertSame([], $captured);
+        $this->assertNull($server->getOauthClientId());
+    }
+
+    public function testTokenEndpointOnAPrivateAddressGetsNoRefreshToken(): void {
+        $requests = [];
+        [$service, $server] = $this->refreshableServer(function (string $method, string $url) use (&$requests) {
+            $requests[] = $method . ' ' . $url;
+            return $this->json(200, ['access_token' => 'new-at']);
+        });
+        $server->setOauthMetadata((string)json_encode(
+            ['token_endpoint' => 'http://[::1]:9000/token'] + $this->asMetadata('https://cloud.example')
+        ));
+
+        try {
+            $service->refreshOAuthToken($server);
+            $this->fail('the refresh must be refused');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('non-public address', $e->getMessage());
+        }
+        $this->assertSame([], $requests, 'the refresh token is never sent');
+        $this->assertSame('old-rt', $server->getOauthRefreshToken());
+    }
+
+    public function testRevocationEndpointOnAPrivateAddressGetsNoTokens(): void {
+        $server = $this->oauthServer(['revocation_endpoint' => 'http://169.254.169.254/revoke']);
+        $server->setOauthClientId('dcr-client');
+        $server->setOauthAccessToken('at');
+        $server->setOauthRefreshToken('rt');
+        $captured = [];
+        $this->injectResponder($captured, fn() => []);
+
+        $this->service->revokeOAuthTokens($server);
+
+        $this->assertSame([], $captured);
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function locationProvider(): iterable {
+        yield 'absolute' => ['https://a.example/x/y', 'https://b.example/z', 'https://b.example/z'];
+        yield 'scheme-relative' => ['https://a.example/x/y', '//b.example/z', 'https://b.example/z'];
+        yield 'path-absolute' => ['https://a.example:8443/x/y', '/z', 'https://a.example:8443/z'];
+        yield 'relative' => ['https://a.example/x/y', 'z.json', 'https://a.example/x/z.json'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('locationProvider')]
+    public function testResolveReference(string $base, string $location, string $expected): void {
+        $this->assertSame($expected, McpClientService::resolveReference($base, $location));
     }
 }

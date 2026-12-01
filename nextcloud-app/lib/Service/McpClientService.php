@@ -26,6 +26,7 @@ class McpClientService {
     private HttpClientInterface $httpClient;
     private ILockingProvider $locking;
     private IAppManager $appManager;
+    private McpEndpointGuard $endpointGuard;
 
     /**
      * Protocol revisions this client implements, newest first. The first is
@@ -62,6 +63,7 @@ class McpClientService {
         IURLGenerator $urlGenerator,
         ILockingProvider $locking,
         IAppManager $appManager,
+        McpEndpointGuard $endpointGuard,
     ) {
         $this->mapper = $mapper;
         $this->logger = $logger;
@@ -69,6 +71,7 @@ class McpClientService {
         $this->urlGenerator = $urlGenerator;
         $this->locking = $locking;
         $this->appManager = $appManager;
+        $this->endpointGuard = $endpointGuard;
         $this->httpClient = HttpClient::create(['timeout' => 30]);
     }
 
@@ -694,7 +697,7 @@ class McpClientService {
         // RFC 9728 §7.6 leaves the choice among several authorization
         // servers to the client: take the first whose metadata validates.
         foreach ($issuers as $issuer) {
-            $metadata = $this->fetchAuthorizationServerMetadata($issuer, $tried);
+            $metadata = $this->fetchAuthorizationServerMetadata($server, $issuer, $tried);
             if ($metadata !== null) {
                 break;
             }
@@ -853,7 +856,7 @@ class McpClientService {
         $candidates[] = [$origin . '/.well-known/oauth-protected-resource', [$origin, $resource]];
 
         foreach ($candidates as [$url, $expected]) {
-            $document = $this->fetchJson($url);
+            $document = $this->fetchJson($server, $url);
             if ($document === null) {
                 continue;
             }
@@ -885,7 +888,7 @@ class McpClientService {
      * @param list<string> $tried URLs attempted, appended to for error reporting
      * @return array<string, mixed>|null
      */
-    private function fetchAuthorizationServerMetadata(string $issuer, array &$tried): ?array {
+    private function fetchAuthorizationServerMetadata(McpServer $server, string $issuer, array &$tried): ?array {
         $parts = parse_url($issuer);
         if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])
             || isset($parts['query']) || isset($parts['fragment'])) {
@@ -910,7 +913,7 @@ class McpClientService {
 
         foreach ($urls as $url) {
             $tried[] = $url;
-            $document = $this->fetchJson($url);
+            $document = $this->fetchJson($server, $url);
             if ($document === null) {
                 continue;
             }
@@ -928,26 +931,72 @@ class McpClientService {
         return null;
     }
 
+    /** Redirects fetchJson() follows, each one vetted like the first URL. */
+    private const MAX_METADATA_REDIRECTS = 5;
+
     /**
-     * GET a URL and return its body as a JSON object, or null on any failure.
+     * GET a metadata URL and return its body as a JSON object, or null on any
+     * failure.
+     *
+     * The URL, and every redirect target, goes through the endpoint guard
+     * first: it may have come from the MCP server's own responses.
      *
      * @return array<string, mixed>|null
      */
-    private function fetchJson(string $url): ?array {
+    private function fetchJson(McpServer $server, string $url): ?array {
         try {
-            $response = $this->httpClient->request('GET', $url, [
-                'headers' => ['Accept' => 'application/json'],
-            ]);
-            if ($response->getStatusCode() !== 200) {
-                $response->cancel();
-                return null;
+            for ($hop = 0; ; $hop++) {
+                $url = $this->endpointGuard->check($url, $server->getUrl());
+                $response = $this->httpClient->request('GET', $url, $this->endpointGuard->requestOptions($url, [
+                    'headers' => ['Accept' => 'application/json'],
+                ]));
+                $status = $response->getStatusCode();
+                $location = $response->getHeaders(false)['location'][0] ?? null;
+                if ($status >= 300 && $status < 400 && is_string($location) && $hop < self::MAX_METADATA_REDIRECTS) {
+                    $response->cancel();
+                    $url = self::resolveReference($url, $location);
+                    continue;
+                }
+                if ($status !== 200) {
+                    $response->cancel();
+                    return null;
+                }
+                $data = json_decode($response->getContent(false), true);
+                return is_array($data) && !array_is_list($data) ? $data : null;
             }
-            $data = json_decode($response->getContent(false), true);
-            return is_array($data) && !array_is_list($data) ? $data : null;
+        } catch (UnsafeEndpointException $e) {
+            $this->logger->warning('MCP: refused a metadata request', [
+                'server' => $server->getDisplayName(),
+                'error' => $e->getMessage(),
+            ]);
+            return null;
         } catch (\Throwable $e) {
             $this->logger->debug('MCP: metadata request failed', ['url' => $url, 'error' => $e->getMessage()]);
             return null;
         }
+    }
+
+    /**
+     * Resolve a Location value against the URL it answered (RFC 9110 §10.2.2,
+     * RFC 3986 §5.2), for the absolute, scheme-relative and path-absolute
+     * forms servers send. Anything else resolves against the base's directory.
+     */
+    public static function resolveReference(string $base, string $location): string {
+        if (preg_match('#^[A-Za-z][A-Za-z0-9+.-]*:#', $location)) {
+            return $location;
+        }
+        $parts = parse_url($base);
+        $scheme = $parts['scheme'] ?? 'https';
+        if (str_starts_with($location, '//')) {
+            return $scheme . ':' . $location;
+        }
+        $authority = $scheme . '://' . ($parts['host'] ?? '') . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        if (str_starts_with($location, '/')) {
+            return $authority . $location;
+        }
+        $path = $parts['path'] ?? '/';
+        $dir = substr($path, 0, (int)strrpos($path, '/') + 1);
+        return $authority . ($dir === '' ? '/' : $dir) . $location;
     }
 
     /** scheme://host[:port] of a URL, as written. */
@@ -1006,7 +1055,8 @@ class McpClientService {
         }
 
         try {
-            $response = $this->httpClient->request('POST', $registrationEndpoint, $options);
+            $registrationEndpoint = $this->endpointGuard->check((string)$registrationEndpoint, $server->getUrl());
+            $response = $this->httpClient->request('POST', $registrationEndpoint, $this->endpointGuard->requestOptions($registrationEndpoint, $options));
             $result = $response->toArray();
         } catch (\Throwable $e) {
             // A 401/403 here almost always means the endpoint is gated and the
@@ -1352,7 +1402,8 @@ class McpClientService {
             'redirect_uri' => $this->getRedirectUri($server),
             'resource' => $this->getResourceUri($server),
         ]);
-        $response = $this->httpClient->request('POST', $tokenEndpoint, $request);
+        $tokenEndpoint = $this->endpointGuard->check((string)$tokenEndpoint, $server->getUrl());
+        $response = $this->httpClient->request('POST', $tokenEndpoint, $this->endpointGuard->requestOptions($tokenEndpoint, $request));
 
         $result = $response->toArray();
 
@@ -1526,7 +1577,8 @@ class McpClientService {
                 'refresh_token' => (string)$this->credentials->decryptToken($server->getOauthRefreshToken()),
                 'resource' => $this->getResourceUri($server),
             ]);
-            $response = $this->httpClient->request('POST', $tokenEndpoint, $request);
+            $tokenEndpoint = $this->endpointGuard->check((string)$tokenEndpoint, $server->getUrl());
+            $response = $this->httpClient->request('POST', $tokenEndpoint, $this->endpointGuard->requestOptions($tokenEndpoint, $request));
             $status = $response->getStatusCode();
             $result = json_decode($response->getContent(false), true);
             $result = is_array($result) ? $result : [];
@@ -1725,6 +1777,15 @@ class McpClientService {
             ]);
             return;
         }
+        try {
+            $endpoint = $this->endpointGuard->check($endpoint, $server->getUrl());
+        } catch (UnsafeEndpointException $e) {
+            $this->logger->warning('MCP: refused to send tokens to the revocation endpoint; tokens dropped locally', [
+                'server' => $server->getDisplayName(),
+                'error' => $e->getMessage(),
+            ]);
+            return;
+        }
         // RFC 8414 §2: client_secret_basic when the list is omitted.
         $methods = $metadata['revocation_endpoint_auth_methods_supported'] ?? ['client_secret_basic'];
         $authMetadata = ['token_endpoint_auth_methods_supported' => is_array($methods) ? $methods : ['client_secret_basic']];
@@ -1734,7 +1795,7 @@ class McpClientService {
                 'token' => $token,
                 'token_type_hint' => $hint,
             ]);
-            $response = $this->httpClient->request('POST', $endpoint, $request);
+            $response = $this->httpClient->request('POST', $endpoint, $this->endpointGuard->requestOptions($endpoint, $request));
             $status = $response->getStatusCode();
             // §2.2: 200 also for a token that was already invalid.
             if ($status !== 200) {
