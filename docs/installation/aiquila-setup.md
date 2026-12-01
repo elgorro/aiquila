@@ -451,6 +451,21 @@ Nextcloud app on another domain.
 A server that publishes no Protected Resource Metadata is treated as its own
 authorization server, at the origin of its URL.
 
+The URLs in these documents come from the MCP server, so Nextcloud checks each one before
+requesting it: the `resource_metadata` URL, each authorization server, and its token,
+registration and revocation endpoints. A URL must use `http` or `https` and carry no
+user name or password. If its host is not the host of the MCP URL you entered, that host must
+resolve only to public addresses. Loopback, private, link-local (such as a cloud metadata
+service at `169.254.169.254`) and other reserved ranges are refused. The request is then
+pinned to the address that was checked. A redirect is followed only to a URL that passes
+the same check. A refused URL is logged as a warning, and discovery moves on to the next
+candidate.
+
+If your authorization server is on an internal network but the MCP host is not, set
+`'allow_local_remote_servers' => true` in Nextcloud's `config.php`. This is the setting
+Nextcloud uses for the same question everywhere else. It lifts the address check, but not
+the `http`/`https` rule.
+
 Every authorization and token request, refreshes included, names the MCP server in a
 `resource` parameter (RFC 8707), so tokens are issued for that server only. The value is
 the `resource` from the Protected Resource Metadata. Without metadata it is the MCP URL
