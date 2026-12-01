@@ -36,8 +36,8 @@ class LibraryCommand extends Command {
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int {
-        $action = (string)$input->getArgument('action');
-        $file = (string)$input->getArgument('file');
+        $action = $input->getArgument('action');
+        $file = $input->getArgument('file');
 
         if ($action === 'export') {
             $json = json_encode($this->transfer->export(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
@@ -65,7 +65,7 @@ class LibraryCommand extends Command {
                 return 1;
             }
             try {
-                $counts = $this->transfer->import($data, (string)$input->getOption('author'), (bool)$input->getOption('replace'));
+                $counts = $this->transfer->import($data, $input->getOption('author'), $input->getOption('replace'));
             } catch (\InvalidArgumentException $e) {
                 $output->writeln('<error>' . $e->getMessage() . '</error>');
                 return 1;
