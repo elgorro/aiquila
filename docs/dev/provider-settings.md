@@ -170,7 +170,7 @@ card, and the guards that refuse work a provider cannot do.
 | `tools` | tools | Runs an agentic tool loop | all but a bare local backend |
 | `streaming` | — | Streams tokens (no chip; everything streams) | all |
 | `thinking` | thinking | Extended thinking blocks | Claude, on every platform |
-| `effort` | effort | Has a reasoning-effort knob | Claude, on every platform; Mistral |
+| `effort` | effort | Has a reasoning-effort knob | Claude, on every platform; Mistral; Hetzner |
 | `native_mcp` | native MCP | Server-side MCP connector | Claude API, Claude Platform on AWS and Google Cloud; Mistral |
 | `documents` | documents | Accepts PDFs as a document block | Claude, on every platform |
 | `audio_in` | transcription | Transcribes audio | Mistral; Local per admin flag |
@@ -331,14 +331,15 @@ header reads it for a conversation that follows the user's default.
 | Claude in Microsoft Foundry | None (free-text deployment name) | Deployments are only listable through the Azure management plane, which the resource key cannot reach. A deployment name that is not a model id, with no base model set, is `unverified`; a 404 names the missing deployment. |
 | Mistral | `GET /v1/models` model cards | `capabilities.completion_chat` decides chat, `function_calling` tools and `vision` images. A model that cannot chat is named for what it does (OCR, moderation, classification, FIM, audio). `deprecation` and `deprecation_replacement_model` give the lifecycle, and aliases fold into one entry. See [Mistral provider](mistral-provider.md). |
 | DeepSeek | `GET /models` | `name`, `input_modalities` and `output_modalities`. Every field but `id` may be omitted, so an entry without them falls back to `DeepSeekModels` or is `unverified`. The discontinued `deepseek-chat` / `deepseek-reasoner` are hidden as retired. |
-| Hetzner Inference | `GET /models` | Ids only. `HetznerModels` supplies the hints for the models it knows, and every other id is `unverified`. See [Hetzner provider](hetzner-provider.md). |
+| Hetzner Inference | `GET /models` | Ids only. `HetznerModels` supplies labels, chat or embedding, and vision for the models it knows, folds the lower-case aliases into one entry, and hides the experiment's retired ids; every other id is `unverified`. See [Hetzner provider](hetzner-provider.md). |
 
 ## Model list caching
 
 `listModels()` is a live HTTP call. Rendering a settings page used to make one
-per registered provider on every load, which matters more than it sounds: Hetzner
-allows only 10 requests per 60s per token, so an uncached settings page can spend
-the whole budget on model lists and then get 429s in chat.
+per registered provider on every load, which matters more than it sounds: hosted
+providers budget requests per token (Hetzner: 100 per minute per model), and an
+uncached settings page spends that budget on model lists that then show up as
+429s in chat.
 `ProviderSettingsService::listModels()` therefore caches, and both the personal
 (`SettingsController`) and provider (`ProviderSettingsController`) endpoints go
 through it. The pages pass `?refresh=1` behind the card's **Refresh models**

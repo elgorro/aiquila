@@ -95,7 +95,7 @@ Complete documentation for the AIquila Nextcloud app and MCP server.
 - **[Provider settings schema](dev/provider-settings.md)** — how providers describe their own configuration, and how to add one
 - **[Claude on cloud platforms](dev/cloud-providers.md)** — Claude through Amazon Bedrock, Google Cloud, Microsoft Foundry and Claude Platform on AWS
 - **[Local model provider](dev/local-provider.md)** — self-hosted inference via Ollama, LM Studio or llama.cpp
-- **[Hetzner Inference provider](dev/hetzner-provider.md)** — EU-hosted open-weight models via Hetzner's experimental API
+- **[Hetzner Inference provider](dev/hetzner-provider.md)** — EU-hosted open-weight models via Hetzner's Inference API
 - **[Mistral provider](dev/mistral-provider.md)** — the Mistral wire format, connectors and document handling
 - **[Native MCP connector](dev/native-mcp-connector.md)** — letting Anthropic connect to MCP servers directly instead of looping in PHP
 - **[Managed Agents](dev/managed-agents.md)** — why the agentic loop stays in PHP, and what would change that

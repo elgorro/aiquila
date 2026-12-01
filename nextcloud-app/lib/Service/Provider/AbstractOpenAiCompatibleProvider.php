@@ -294,6 +294,9 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
         if ($choice === null) {
             return ['error' => $this->getLabel() . ' returned no choices'];
         }
+        if (self::isEmptyTruncatedReply($choice['message']['content'] ?? '', [], $choice['finish_reason'] ?? null)) {
+            return ['error' => $this->outputBudgetExhaustedMessage(), 'usage' => $this->extractUsage($data['usage'] ?? [])];
+        }
         return [
             'response' => (string)($choice['message']['content'] ?? ''),
             'usage' => $this->extractUsage($data['usage'] ?? []),
@@ -323,6 +326,9 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
             $toolCalls = $message['tool_calls'] ?? [];
             $finalText = $text;
 
+            if (self::isEmptyTruncatedReply($text, $toolCalls, $choice['finish_reason'] ?? null)) {
+                return ['error' => $this->outputBudgetExhaustedMessage(), 'usage' => $this->finalizeUsage($total)];
+            }
             if ($toolCalls === [] || ($choice['finish_reason'] ?? '') === 'stop') {
                 return ['response' => $text, 'usage' => $this->finalizeUsage($total), 'citations' => [], 'tool_trace' => array_slice($messages, $traceStart)];
             }
@@ -426,9 +432,10 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
                             continue;
                         }
                         $delta = $choice['delta'] ?? [];
-                        // Reasoning models stream a separate `reasoning_content`
-                        // field. The frontend has no chain-of-thought renderer, so
-                        // it is intentionally not surfaced — only the final answer
+                        // Reasoning models stream the trace in a separate field
+                        // (`reasoning_content`, or `reasoning` on Hetzner). The
+                        // frontend has no chain-of-thought renderer, so it is
+                        // intentionally not surfaced — only the final answer
                         // (`content`) is streamed and persisted.
                         $deltaText = $delta['content'] ?? null;
                         if (is_string($deltaText) && $deltaText !== '') {
@@ -479,6 +486,10 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
 
             $toolCalls = $this->normalizeAccumulatedToolCalls($toolAcc);
 
+            if (self::isEmptyTruncatedReply($text, $toolCalls, $finishReason)) {
+                yield ['type' => 'error', 'error' => $this->outputBudgetExhaustedMessage(), 'usage' => $this->finalizeUsage($total)];
+                return;
+            }
             if ($toolCalls === [] || $finishReason === 'stop') {
                 yield ['type' => 'done', 'usage' => $this->finalizeUsage($total), 'citations' => [], 'tool_trace' => array_slice($messages, $traceStart)];
                 return;
@@ -951,6 +962,25 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
     }
 
     // ── Errors ──────────────────────────────────────────────────────────────
+
+    /**
+     * A reply cut off at max_tokens before any answer or tool call: what a
+     * reasoning model returns when its reasoning used up the whole budget.
+     * Passing it on would show the user an empty (and billed) answer.
+     *
+     * @param mixed $content the `content` field, which may be null
+     * @param array<array-key, mixed> $toolCalls
+     */
+    private static function isEmptyTruncatedReply(mixed $content, array $toolCalls, mixed $finishReason): bool {
+        return $finishReason === 'length'
+            && $toolCalls === []
+            && (!is_string($content) || trim($content) === '');
+    }
+
+    /** Shown instead of an empty reply cut off at max_tokens. */
+    protected function outputBudgetExhaustedMessage(): string {
+        return $this->getLabel() . ' reached the max tokens limit before it wrote an answer. Raise max tokens in the AIquila settings.';
+    }
 
     /** Message shown when chatWithToolsStream() runs unconfigured. */
     protected function notConfiguredMessage(): string {
