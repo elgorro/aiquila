@@ -93,7 +93,7 @@ class BenchmarkTierCommand extends Base {
     protected function execute(InputInterface $input, OutputInterface $output): int {
         $userId = $input->getOption('user');
         $model = ClaudeModels::resolveModel(
-            (string)($input->getOption('model') ?: $this->claudeService->getModel($userId))
+            $input->getOption('model') ?: $this->claudeService->getModel($userId)
         );
         $runs = max(1, (int)$input->getOption('runs'));
         $promptTokens = max(1, (int)$input->getOption('prompt-tokens'));
