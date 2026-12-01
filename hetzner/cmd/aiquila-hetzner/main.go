@@ -54,7 +54,7 @@ var (
 	createNCAdminUser     string
 	createNCAdminPassword string
 	createNCMCPUser       string
-	// Hetzner Inference (experimental) — preconfigures the AIquila app's LLM provider
+	// Hetzner Inference — preconfigures the AIquila app's LLM provider
 	createInferenceToken     string
 	createInferenceModel     string
 	createToken              string
@@ -160,9 +160,9 @@ func buildCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&createNCMCPUser, "nc-mcp-user", defaultNCMCPUser,
 		"Non-admin account the Nextcloud app's MCP connection acts as, created during provisioning (--stack full)")
 	cmd.Flags().StringVar(&createInferenceToken, "hetzner-inference-token", "",
-		"Hetzner Inference API token — preconfigures AIquila to use it as LLM provider\n\t\t\t\t(--stack nextcloud/full; or $HETZNER_INFERENCE_TOKEN;\n\t\t\t\t create one at https://experiments.hetzner.com/inference)")
+		"Hetzner Inference Token — preconfigures AIquila to use it as LLM provider\n\t\t\t\t(--stack nextcloud/full; or $HETZNER_INFERENCE_TOKEN; usage-based billing;\n\t\t\t\t create one in Hetzner Console: project → Inference → Create Inference Token)")
 	cmd.Flags().StringVar(&createInferenceModel, "hetzner-inference-model", "",
-		"Model id for --hetzner-inference-token (default: the app's built-in default)")
+		"Model id for --hetzner-inference-token, e.g. zai-org/GLM-5.3-Flash for image input\n\t\t\t\t(default: the app's built-in default, Aleph-Alpha/Kolibri-1)")
 	cmd.Flags().StringVar(&createToken, "token", "", "Hetzner API token (default: $HCLOUD_TOKEN)")
 	cmd.Flags().StringVar(&createAcmeEmail, "acme-email", "", "Email for Let's Encrypt cert expiry notices (optional)")
 	cmd.Flags().BoolVar(&createMonitoring, "monitoring", false, "Start monitoring profile (Prometheus + Grafana; --stack mcp only)")
@@ -994,7 +994,7 @@ func configureInferenceProvider(sshClient *xssh.Client) error {
 		return fmt.Errorf("configure Hetzner Inference provider: %w", err)
 	}
 	fmt.Print(redactSecret(out, createInferenceToken))
-	fmt.Println("Hetzner Inference configured. Note: the service is experimental and offered without an availability guarantee.")
+	fmt.Println("Hetzner Inference configured. Billing is usage-based, capped per token in Hetzner Console; the service has no SLA.")
 	return nil
 }
 
@@ -1180,7 +1180,7 @@ func inferenceSummaryLine() string {
 	if model == "" {
 		model = "app default"
 	}
-	return fmt.Sprintf("  LLM:        Hetzner Inference (experimental) — model: %s\n", model)
+	return fmt.Sprintf("  LLM:        Hetzner Inference — model: %s\n", model)
 }
 
 func printFullSummary(srv *hcloud.Server, serverIP, privKeyPath string) error {
