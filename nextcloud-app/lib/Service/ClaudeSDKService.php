@@ -2522,7 +2522,14 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * types and one convertBatchResult(). The header is resolved here rather
      * than passed in so the seam's signature stays stable for subclasses.
      *
+     * The requests use the API's wire names (`custom_id`, `max_tokens`), where
+     * the SDK's array shapes name its PHP properties (`customID`, `maxTokens`).
+     * The SDK maps either name to the property when it serializes, which
+     * AnthropicSdkEncodingTest pins, so the shape mismatch is suppressed
+     * rather than every request rewritten to the PHP names.
+     *
      * @param list<array{custom_id: string, params: array}> $requests
+     * @psalm-suppress InvalidArgument
      */
     protected function callBatchCreate(Client $client, array $requests): MessageBatch {
         $options = $this->batchRequestOptions();

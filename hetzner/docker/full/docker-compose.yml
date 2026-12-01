@@ -141,7 +141,7 @@ services:
         max-file: "3"
 
   nc-redis:
-    image: redis:8.10.3-alpine
+    image: redis:8.12.0-alpine
     container_name: aiq-nc-redis
     restart: unless-stopped
     volumes:
@@ -265,7 +265,7 @@ services:
         max-file: "3"
 
   traefik:
-    image: traefik:v3.7.19
+    image: traefik:v3.8.0
     container_name: aiq-traefik
     restart: unless-stopped
     depends_on:
