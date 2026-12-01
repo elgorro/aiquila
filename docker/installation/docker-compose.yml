@@ -32,7 +32,7 @@ services:
 
   # Redis Cache
   redis:
-    image: redis:8.10.3-alpine
+    image: redis:8.12.0-alpine
     container_name: aiquila-redis
     restart: unless-stopped
     command: redis-server --appendonly yes
@@ -218,7 +218,7 @@ services:
 
   # Adminer (Database UI) — opt-in: `make up-tools` or `docker compose --profile tools up -d`
   adminer:
-    image: adminer:6.3.0
+    image: adminer:6.3.1
     container_name: aiquila-adminer
     profiles: ["tools"]
     restart: unless-stopped
