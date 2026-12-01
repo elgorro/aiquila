@@ -103,7 +103,7 @@ class TestSDKCommand extends Base {
             $output->writeln('<error>--stream is only supported for the anthropic provider</error>');
             return 1;
         }
-        $cacheCheck = (bool)$input->getOption('cache-check');
+        $cacheCheck = $input->getOption('cache-check');
         if ($cacheCheck && !$isAnthropic) {
             $output->writeln('<error>--cache-check is only supported for the anthropic provider</error>');
             return 1;

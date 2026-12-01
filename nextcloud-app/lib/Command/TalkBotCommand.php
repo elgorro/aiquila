@@ -40,7 +40,7 @@ class TalkBotCommand extends Command {
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int {
-        $action = (string)$input->getArgument('action');
+        $action = $input->getArgument('action');
         try {
             switch ($action) {
                 case 'install':

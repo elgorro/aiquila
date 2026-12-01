@@ -69,7 +69,6 @@ class TeamService {
      *                    Callers must not take this as the team being gone.
      */
     public function administrators(string $teamId): ?array {
-        /** @var CirclesManager $circles */
         $circles = $this->container->get(CirclesManager::class);
         $circles->startSuperSession();
         try {
