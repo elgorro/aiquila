@@ -56,8 +56,10 @@ type DeployConfig struct {
 	NCAdminPassword string `yaml:"nc_admin_password"  json:"nc_admin_password"`
 	NCMCPUser       string `yaml:"nc_mcp_user"        json:"nc_mcp_user"`
 	// Hetzner Inference — preconfigures the AIquila LLM provider
-	InferenceToken string `yaml:"hetzner_inference_token" json:"hetzner_inference_token"`
-	InferenceModel string `yaml:"hetzner_inference_model" json:"hetzner_inference_model"`
+	InferenceToken       string `yaml:"hetzner_inference_token" json:"hetzner_inference_token"`
+	InferenceModel       string `yaml:"hetzner_inference_model"        json:"hetzner_inference_model"`
+	InferenceCreateToken bool   `yaml:"hetzner_inference_create_token" json:"hetzner_inference_create_token"`
+	InferenceCostCap     string `yaml:"hetzner_inference_cost_cap"     json:"hetzner_inference_cost_cap"`
 }
 
 var (

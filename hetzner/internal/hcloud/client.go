@@ -35,10 +35,14 @@ func NewClient(flagToken, profileName string) (*hcloud.Client, error) {
 		)
 	}
 	opts := []hcloud.ClientOption{hcloud.WithToken(token)}
-	// HCLOUD_ENDPOINT points the client at another API URL (a proxy or a
-	// mock), as it does for Hetzner's own hcloud CLI.
+	// HCLOUD_ENDPOINT and HETZNER_ENDPOINT point the client at another URL for
+	// the Cloud API and the Hetzner API (Storage Boxes, Inference Tokens) — a
+	// proxy or a mock — as they do for Hetzner's own hcloud CLI.
 	if endpoint := os.Getenv("HCLOUD_ENDPOINT"); endpoint != "" {
 		opts = append(opts, hcloud.WithEndpoint(endpoint))
+	}
+	if endpoint := os.Getenv("HETZNER_ENDPOINT"); endpoint != "" {
+		opts = append(opts, hcloud.WithHetznerEndpoint(endpoint))
 	}
 	return hcloud.NewClient(opts...), nil
 }

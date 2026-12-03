@@ -50,7 +50,9 @@ func New(t testing.TB) *API {
 	return a
 }
 
-// URL is the endpoint to pass to hcloud.WithEndpoint (or HCLOUD_ENDPOINT).
+// URL is the endpoint to pass to hcloud.WithEndpoint and
+// hcloud.WithHetznerEndpoint (or HCLOUD_ENDPOINT and HETZNER_ENDPOINT); one fake
+// serves both APIs.
 func (a *API) URL() string { return a.server.URL }
 
 // Client returns a hcloud-go client for the fake that polls without delay.
@@ -62,6 +64,7 @@ func (a *API) Client() *hcloud.Client {
 func (a *API) ClientOptions() []hcloud.ClientOption {
 	return []hcloud.ClientOption{
 		hcloud.WithEndpoint(a.server.URL),
+		hcloud.WithHetznerEndpoint(a.server.URL),
 		hcloud.WithToken("test-token"),
 		hcloud.WithPollOpts(hcloud.PollOpts{BackoffFunc: hcloud.ConstantBackoff(time.Millisecond)}),
 		hcloud.WithRetryOpts(hcloud.RetryOpts{BackoffFunc: hcloud.ConstantBackoff(0), MaxRetries: 0}),
