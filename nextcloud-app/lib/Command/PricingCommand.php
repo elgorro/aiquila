@@ -51,12 +51,12 @@ class PricingCommand extends Base {
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int {
+        // The strict in_array() below narrows $action to one of ACTIONS.
         $action = $input->getArgument('action');
-        $action = is_string($action) ? $action : 'list';
         $model = $input->getArgument('model');
         $model = is_string($model) ? trim($model) : '';
         if (!in_array($action, self::ACTIONS, true)) {
-            $output->writeln('<error>Unknown action "' . $action . '"; use one of: ' . implode(', ', self::ACTIONS) . '</error>');
+            $output->writeln('<error>Unknown action; use one of: ' . implode(', ', self::ACTIONS) . '</error>');
             return self::INVALID;
         }
         if (in_array($action, ['set', 'unpriced', 'unset'], true) && $model === '') {
