@@ -12,6 +12,10 @@ use OCA\AIquila\Db\ConversationMapper;
 use OCA\AIquila\Db\Coworker;
 use OCA\AIquila\Db\UsageStatMapper;
 use OCA\AIquila\Service\CoworkerService;
+use OCA\AIquila\Service\Pricing\ModelRate;
+use OCA\AIquila\Service\Pricing\MoneyFormatter;
+use OCA\AIquila\Service\Pricing\UsageCost;
+use OCA\AIquila\Tests\Unit\Service\Pricing\InMemorySettings;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Dashboard\Model\WidgetButton;
 use OCP\IDateTimeFormatter;
@@ -22,6 +26,8 @@ use OCP\IUserSession;
 use PHPUnit\Framework\TestCase;
 
 class DashboardWidgetsTest extends TestCase {
+    use InMemorySettings;
+
     private IL10N $l10n;
     private IURLGenerator $urlGenerator;
     private IUserSession $userSession;
@@ -119,32 +125,73 @@ class DashboardWidgetsTest extends TestCase {
         $this->assertStringContainsString('#/cowork', $buttons[0]->getLink());
     }
 
-    public function testUsageWidgetItems(): void {
+    /** @param list<array<string, mixed>> ...$periods rows for today, this week, all time */
+    private function usageWidget(array ...$periods): UsageWidget {
         $mapper = $this->createStub(UsageStatMapper::class);
-        $mapper->method('sumTokensByUserSince')->willReturn(['input_tokens' => 10, 'output_tokens' => 5]);
-        $mapper->method('sumTokensByUser')->willReturn([
-            'input_tokens' => 100, 'output_tokens' => 50,
-            'cache_creation_tokens' => 0, 'cache_read_tokens' => 0,
-        ]);
+        $mapper->method('sumForCost')->willReturnOnConsecutiveCalls(...$periods);
         $timeFactory = $this->createStub(ITimeFactory::class);
         $timeFactory->method('getTime')->willReturn(1_000_000);
 
-        $widget = new UsageWidget(
-            $this->l10n, $this->urlGenerator, $this->userSession, $mapper, $timeFactory
+        return new UsageWidget(
+            $this->l10n, $this->urlGenerator, $this->userSession, $mapper, $timeFactory, new UsageCost($this->pricing()),
+            // Without intl, so the amounts do not depend on the test machine.
+            new MoneyFormatter(useIntl: false),
+        );
+    }
+
+    /** @return array{model: string, service_tier: ?string, speed: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens: int, cache_read_tokens: int} */
+    private static function usage(string $model, int $in, int $out, int $read = 0): array {
+        return ['model' => $model, 'service_tier' => null, 'speed' => null, 'input_tokens' => $in,
+            'output_tokens' => $out, 'cache_creation_tokens' => 0, 'cache_read_tokens' => $read];
+    }
+
+    public function testUsageWidgetItems(): void {
+        $widget = $this->usageWidget(
+            [self::usage('claude-haiku-4-5', 10, 5)],
+            [],
+            [self::usage('claude-opus-5-5', 100_000, 10_000, read: 1_000_000)],
         );
 
         $this->assertSame('aiquila_usage', $widget->getId());
         $items = $widget->getItemsV2('alice')->getItems();
         $this->assertCount(3, $items);
         $this->assertSame('Today', $items[0]->getTitle());
-        $this->assertStringContainsString('15', $items[0]->getSubtitle());
-        $this->assertStringContainsString('150', $items[2]->getSubtitle());
+        // A cost under a cent is not rounded to $0.00.
+        $this->assertSame('15 tokens · ≈ < 0.01 USD', $items[0]->getSubtitle());
+        $this->assertSame('0 tokens', $items[1]->getSubtitle());
+        // Opus 5.5: $0.40 input + $0.20 output + $0.20 for a million cache reads.
+        $this->assertSame('110000 tokens · ≈ 0.80 USD', $items[2]->getSubtitle());
 
         // The button points at the export on the personal settings' Usage tab.
         $buttons = $widget->getWidgetButtons('alice');
         $this->assertCount(1, $buttons);
         $this->assertSame(WidgetButton::TYPE_MORE, $buttons[0]->getType());
         $this->assertStringEndsWith('#usage', $buttons[0]->getLink());
+    }
+
+    /** An unpriced model shows its tokens, with no cost, and the widget still renders. */
+    public function testUsageWidgetWithUnpricedModels(): void {
+        $items = $this->usageWidget(
+            [self::usage('mistral-large-latest', 300, 200)],
+            [self::usage('mistral-large-latest', 300, 200), self::usage('claude-sonnet-4-6', 1_000_000, 0)],
+            [],
+        )->getItemsV2('alice')->getItems();
+
+        $this->assertSame('500 tokens', $items[0]->getSubtitle());
+        $this->assertSame('1000500 tokens · ≈ 3.00 USD (some models unpriced)', $items[1]->getSubtitle());
+        $this->assertSame('0 tokens', $items[2]->getSubtitle());
+    }
+
+    /** Prices are never converted: each currency gets its own amount. */
+    public function testUsageWidgetShowsEachCurrency(): void {
+        $this->pricing()->setOverride('mistral-large-latest', ModelRate::fromArray(['input' => 2, 'output' => 6, 'currency' => 'EUR']));
+        $items = $this->usageWidget(
+            [self::usage('mistral-large-latest', 1_000_000, 0), self::usage('claude-haiku-4-5', 1_000_000, 0)],
+            [],
+            [],
+        )->getItemsV2('alice')->getItems();
+
+        $this->assertSame('2000000 tokens · ≈ 2.00 EUR + 1.00 USD', $items[0]->getSubtitle());
     }
 
     public function testCoworkerOutputWidgetMetadata(): void {

@@ -1694,7 +1694,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
     /**
      * Extract usage data from a Message response, including cache tokens.
      *
-     * @return array{input_tokens: int, output_tokens: int, cache_creation_tokens: int|null, cache_read_tokens: int|null, service_tier: string|null}
+     * @return array{input_tokens: int, output_tokens: int, cache_creation_tokens: int|null, cache_read_tokens: int|null, service_tier: string|null, speed: string|null}
      */
     private function extractUsage(Message $response): array {
         return [
@@ -1706,6 +1706,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             // 'batch') — not necessarily the one asked for. Null on providers
             // or SDK paths that do not report it.
             'service_tier' => $response->usage->serviceTier ?? null,
+            // 'fast' bills at the model's fast-mode rates; null on paths that
+            // do not report it.
+            'speed' => $response->usage->speed ?? null,
         ];
     }
 
@@ -1980,6 +1983,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
         $totalOutputTokens = 0;
         $totalCacheCreationTokens = 0;
         $totalCacheReadTokens = 0;
+        // Which tier and speed served the calls: both change the price (UsageCost).
+        $serviceTier = null;
+        $speed = null;
         $allCitations = [];
 
         for ($i = 0; $i < $maxIterations; $i++) {
@@ -1994,6 +2000,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             $totalOutputTokens += $response->usage->outputTokens ?? 0;
             $totalCacheCreationTokens += $response->usage->cacheCreationInputTokens ?? 0;
             $totalCacheReadTokens += $response->usage->cacheReadInputTokens ?? 0;
+            $serviceTier = $response->usage->serviceTier ?? $serviceTier;
+            $speed = $response->usage->speed ?? $speed;
             $allCitations = array_merge($allCitations, $this->extractCitations($response));
 
             $this->logResponseMetadata($response);
@@ -2021,6 +2029,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                             'output_tokens' => $totalOutputTokens,
                             'cache_creation_tokens' => $totalCacheCreationTokens ?: null,
                             'cache_read_tokens' => $totalCacheReadTokens ?: null,
+                            'service_tier' => $serviceTier,
+                            'speed' => $speed,
                         ],
                         'citations' => $allCitations,
                         'tool_trace' => array_slice($messages, $traceStart),
@@ -2089,6 +2099,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'output_tokens' => $totalOutputTokens,
                 'cache_creation_tokens' => $totalCacheCreationTokens ?: null,
                 'cache_read_tokens' => $totalCacheReadTokens ?: null,
+                'service_tier' => $serviceTier,
+                'speed' => $speed,
             ],
             'citations' => $allCitations,
             'tool_trace' => array_slice($messages, $traceStart),
@@ -2170,6 +2182,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'output_tokens' => $response->usage->outputTokens ?? 0,
                 'cache_creation_tokens' => ($response->usage->cacheCreationInputTokens ?? 0) ?: null,
                 'cache_read_tokens' => ($response->usage->cacheReadInputTokens ?? 0) ?: null,
+                'service_tier' => $response->usage->serviceTier ?? null,
+                'speed' => $response->usage->speed ?? null,
             ],
         ];
     }
@@ -3237,6 +3251,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
         $totalOutput = 0;
         $totalCacheCreate = 0;
         $totalCacheRead = 0;
+        // Which tier and speed served the calls: both change the price (UsageCost).
+        $serviceTier = null;
+        $speed = null;
         $allCitations = [];
 
         for ($i = 0; $i < $maxIterations; $i++) {
@@ -3266,6 +3283,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                                 $totalInput += $event->message->usage->inputTokens ?? 0;
                                 $totalCacheCreate += $event->message->usage->cacheCreationInputTokens ?? 0;
                                 $totalCacheRead += $event->message->usage->cacheReadInputTokens ?? 0;
+                                $serviceTier = $event->message->usage->serviceTier ?? $serviceTier;
+                                $speed = $event->message->usage->speed ?? $speed;
                             }
                             break;
 
@@ -3374,6 +3393,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                     'output_tokens' => $totalOutput,
                     'cache_creation_tokens' => $totalCacheCreate ?: null,
                     'cache_read_tokens' => $totalCacheRead ?: null,
+                    'service_tier' => $serviceTier,
+                    'speed' => $speed,
                 ]];
                 return;
             }
@@ -3389,6 +3410,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                     'output_tokens' => $totalOutput,
                     'cache_creation_tokens' => $totalCacheCreate ?: null,
                     'cache_read_tokens' => $totalCacheRead ?: null,
+                    'service_tier' => $serviceTier,
+                    'speed' => $speed,
                 ]];
                 return;
             }
@@ -3413,6 +3436,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                         'output_tokens' => $totalOutput,
                         'cache_creation_tokens' => $totalCacheCreate ?: null,
                         'cache_read_tokens' => $totalCacheRead ?: null,
+                        'service_tier' => $serviceTier,
+                        'speed' => $speed,
                     ],
                     'citations' => $allCitations,
                     'tool_trace' => array_slice($messages, $traceStart),
@@ -3498,6 +3523,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'output_tokens' => $totalOutput,
                 'cache_creation_tokens' => $totalCacheCreate ?: null,
                 'cache_read_tokens' => $totalCacheRead ?: null,
+                'service_tier' => $serviceTier,
+                'speed' => $speed,
             ],
         ];
     }
@@ -3623,6 +3650,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
         $totalOutput = 0;
         $totalCacheCreate = 0;
         $totalCacheRead = 0;
+        // Which tier and speed served the calls: both change the price (UsageCost).
+        $serviceTier = null;
+        $speed = null;
         $allCitations = [];
         $refused = false;
         $refusalDetails = null;
@@ -3642,6 +3672,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                             $totalInput += $event->message->usage->inputTokens ?? 0;
                             $totalCacheCreate += $event->message->usage->cacheCreationInputTokens ?? 0;
                             $totalCacheRead += $event->message->usage->cacheReadInputTokens ?? 0;
+                            $serviceTier = $event->message->usage->serviceTier ?? $serviceTier;
+                            $speed = $event->message->usage->speed ?? $speed;
                         }
                         break;
 
@@ -3751,6 +3783,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'output_tokens' => $totalOutput,
                 'cache_creation_tokens' => $totalCacheCreate ?: null,
                 'cache_read_tokens' => $totalCacheRead ?: null,
+                'service_tier' => $serviceTier,
+                'speed' => $speed,
             ]];
             return;
         }
@@ -3765,6 +3799,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'output_tokens' => $totalOutput,
                 'cache_creation_tokens' => $totalCacheCreate ?: null,
                 'cache_read_tokens' => $totalCacheRead ?: null,
+                'service_tier' => $serviceTier,
+                'speed' => $speed,
             ]];
             return;
         }
@@ -3782,6 +3818,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'output_tokens' => $totalOutput,
                 'cache_creation_tokens' => $totalCacheCreate ?: null,
                 'cache_read_tokens' => $totalCacheRead ?: null,
+                'service_tier' => $serviceTier,
+                'speed' => $speed,
             ],
             'citations' => $allCitations,
         ];

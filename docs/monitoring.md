@@ -30,11 +30,13 @@ bounded and avoids exposing individual usage to anyone scraping the endpoint).
 ### Token usage
 
 `nextcloud_aiquila_tokens_used_total`, `nextcloud_aiquila_prompt_cache_tokens_total`, the
-`aiquila_usage` dashboard widget and the [usage export](#exporting-usage) all read
-`aiquila_usage_stats`. Every model call AIquila makes writes one row there, with the
+`aiquila_usage` dashboard widget, the [usage export](#exporting-usage) and the
+[cost estimate](analytics.md) all read `aiquila_usage_stats`. Every model call AIquila makes writes one row there, with the
 input, output and cache tokens the provider reported, the model, and the provider that
 served it (`anthropic`, `bedrock`, `mistral`, …: one model id can be billed by several
-providers). Rows written before the provider was recorded have none. `request_type`
+providers). Rows written before the provider was recorded have none. When the provider
+reports them, the row also keeps the service tier and speed that served the call, which
+the [cost estimate](analytics.md) prices. `request_type`
 names the path that spent them:
 
 | `request_type` | Source |
@@ -94,17 +96,19 @@ occ aiquila:usage:export --group=finance --format=json --from=2026-11-01
 
 **Columns.** Per request: `timestamp` (ISO 8601, UTC), `user`, `provider`, `model`,
 `request_type`, `conversation_id`, `input_tokens`, `output_tokens`,
-`cache_creation_tokens`, `cache_read_tokens`. Aggregated rows replace `timestamp` with
-`period_start` (the period's first day, `YYYY-MM-DD`), drop `conversation_id`, and add
-`requests`, the number of model calls summed. One aggregated row covers one period ×
-user × provider × model × request type.
+`cache_creation_tokens`, `cache_read_tokens`, `service_tier` (`standard`, `priority`,
+`batch`) and `speed` (`standard`, `fast`). The last two change the price of a request;
+see [Usage analytics](analytics.md). Aggregated rows replace `timestamp` with
+`period_start` (the period's first day, `YYYY-MM-DD`), drop `conversation_id`,
+`service_tier` and `speed`, and add `requests`, the number of model calls summed. One
+aggregated row covers one period × user × provider × model × request type.
 
 - `user` appears only in admin exports. Talk replies to guests are recorded with an
   empty user.
 - Periods are UTC. Weeks start on Monday (ISO 8601). A `from` or `to` inside a period
   sums only the part of the period it covers.
 - An empty field (CSV) or `null` (JSON) means the provider did not report that value: no
-  cache tokens, or no provider on an older row. In aggregated rows the cache sums are
+  cache tokens, no service tier or speed, or no provider on an older row. In aggregated rows the cache sums are
   empty only when no row in the period reported them.
 - Rows are grouped by user (sorted by user id), oldest first within each user.
 

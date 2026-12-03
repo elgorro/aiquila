@@ -24,7 +24,7 @@ class UsageExportService {
     public const PAGE_SIZE = 1000;
 
     public const REQUEST_COLUMNS = ['timestamp', 'user', 'provider', 'model', 'request_type', 'conversation_id',
-        'input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens'];
+        'input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens', 'service_tier', 'speed'];
     public const AGGREGATE_COLUMNS = ['period_start', 'user', 'provider', 'model', 'request_type', 'requests',
         'input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens'];
 
@@ -138,6 +138,8 @@ class UsageExportService {
                     'output_tokens' => $row['output_tokens'],
                     'cache_creation_tokens' => $row['cache_creation_tokens'],
                     'cache_read_tokens' => $row['cache_read_tokens'],
+                    'service_tier' => $row['service_tier'],
+                    'speed' => $row['speed'],
                 ];
             }
         } while (count($page) === self::PAGE_SIZE);

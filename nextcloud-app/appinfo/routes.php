@@ -100,6 +100,12 @@ return [
         // Token usage as a CSV / JSON download: the caller's own, or (admin) anyone's.
         ['name' => 'usage_export#export',      'url' => '/api/usage/export',       'verb' => 'GET'],
         ['name' => 'usage_export#adminExport', 'url' => '/api/admin/usage/export', 'verb' => 'GET'],
+        // Estimated cost of that usage, and the model pricing table it comes from.
+        ['name' => 'usage_cost#cost',          'url' => '/api/usage/cost',         'verb' => 'GET'],
+        ['name' => 'usage_cost#adminCost',     'url' => '/api/admin/usage/cost',   'verb' => 'GET'],
+        ['name' => 'usage_cost#pricing',       'url' => '/api/admin/pricing',      'verb' => 'GET'],
+        ['name' => 'usage_cost#setPricing',    'url' => '/api/admin/pricing',      'verb' => 'PUT'],
+        ['name' => 'usage_cost#deletePricing', 'url' => '/api/admin/pricing',      'verb' => 'DELETE'],
 
         // MCP Server Admin API
         ['name' => 'mcp_server#index',   'url' => '/api/admin/mcp-servers',           'verb' => 'GET'],

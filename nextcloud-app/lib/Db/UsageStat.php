@@ -29,6 +29,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setCacheReadTokens(?int $cacheReadTokens)
  * @method string|null getProvider()
  * @method void setProvider(?string $provider)
+ * @method string|null getServiceTier()
+ * @method void setServiceTier(?string $serviceTier)
+ * @method string|null getSpeed()
+ * @method void setSpeed(?string $speed)
  */
 class UsageStat extends Entity {
     use InsertsFullRow;
@@ -44,6 +48,10 @@ class UsageStat extends Entity {
     protected ?int $cacheReadTokens = null;
     /** Provider id (LLMProviderInterface::getId()); null on rows written before it was stored. */
     protected ?string $provider = null;
+    /** Tier that served the request ('standard', 'priority', 'batch'); null when not reported. */
+    protected ?string $serviceTier = null;
+    /** Inference speed ('standard', 'fast'); null when not reported. */
+    protected ?string $speed = null;
 
     public function __construct() {
         $this->addType('userId', 'string');
@@ -56,6 +64,8 @@ class UsageStat extends Entity {
         $this->addType('cacheCreationTokens', 'integer');
         $this->addType('cacheReadTokens', 'integer');
         $this->addType('provider', 'string');
+        $this->addType('serviceTier', 'string');
+        $this->addType('speed', 'string');
         $this->markFieldsForInsert();
     }
 }

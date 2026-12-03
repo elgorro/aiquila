@@ -113,6 +113,51 @@ namespace OCA\AIquila;
  *     label: string,
  *     options: list<string>,
  * }
+ *
+ * @psalm-type AIquilaModelPrice = array{
+ *     model: string,
+ *     source: 'shipped'|'override',
+ *     priced: bool,
+ *     currency: ?string,
+ *     input: ?float,
+ *     output: ?float,
+ *     cache_write: ?float,
+ *     cache_read: ?float,
+ *     fast_multiplier: ?float,
+ * }
+ *
+ * @psalm-type AIquilaModelPricing = array{
+ *     unit: 'per million tokens',
+ *     batch_multiplier: float,
+ *     models: list<AIquilaModelPrice>,
+ * }
+ *
+ * @psalm-type AIquilaUsageCostGroup = array{
+ *     model: string,
+ *     service_tier: ?string,
+ *     speed: ?string,
+ *     input_tokens: int,
+ *     output_tokens: int,
+ *     cache_creation_tokens: int,
+ *     cache_read_tokens: int,
+ *     cost: ?float,
+ *     currency: ?string,
+ * }
+ *
+ * @psalm-type AIquilaCostAmount = array{
+ *     currency: string,
+ *     amount: float,
+ * }
+ *
+ * @psalm-type AIquilaUsageCost = array{
+ *     from: ?int,
+ *     to: ?int,
+ *     costs: list<AIquilaCostAmount>,
+ *     priced_tokens: int,
+ *     unpriced_tokens: int,
+ *     unpriced_models: list<string>,
+ *     groups: list<AIquilaUsageCostGroup>,
+ * }
  */
 class ResponseDefinitions {
 }

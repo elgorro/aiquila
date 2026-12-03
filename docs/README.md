@@ -72,6 +72,7 @@ Complete documentation for the AIquila Nextcloud app and MCP server.
 - **[Cowork Management API](cowork-api.md)** — register, steer and verify scheduled cowork jobs from your own Nextcloud app
 - **[Sequences](sequences.md)** — write tool chains in the settings that an MCP client runs in one call
 - **[Monitoring](monitoring.md)** — OpenMetrics / Prometheus export for usage and task metrics, and CSV / JSON usage exports
+- **[Usage analytics](analytics.md)** — estimated cost from a model pricing table, in the usage widget and the cost API
 - **[Nextcloud compatibility](nextcloud-compatibility.md)** — supported Nextcloud versions and the policy behind the declared window
 
 ## Deployment

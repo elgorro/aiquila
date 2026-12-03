@@ -100,6 +100,7 @@ Built on the [Nextcloud](https://nextcloud.com) open-source community, the [Mode
         <command>OCA\AIquila\Command\TalkBotCommand</command>
         <command>OCA\AIquila\Command\LibraryCommand</command>
         <command>OCA\AIquila\Command\UsageExportCommand</command>
+        <command>OCA\AIquila\Command\PricingCommand</command>
     </commands>
     <openmetrics>
         <exporter>OCA\AIquila\OpenMetrics\TokensUsedExporter</exporter>

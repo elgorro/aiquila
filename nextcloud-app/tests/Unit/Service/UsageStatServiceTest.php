@@ -61,6 +61,19 @@ class UsageStatServiceTest extends TestCase {
         $this->assertSame('anthropic', $row->getProvider());
     }
 
+    /** A batch or fast-mode request is priced differently, so the row keeps both. */
+    public function testRecordsTheServiceTierAndSpeed(): void {
+        $this->service()->record('alice', $this->provider(), [
+            'usage' => ['input_tokens' => 1, 'output_tokens' => 1, 'service_tier' => 'batch', 'speed' => 'fast'],
+        ], UsageStatService::TYPE_COWORKER);
+        $this->service()->record('alice', $this->provider('mistral-large-latest', 'mistral'), [
+            'usage' => ['input_tokens' => 1, 'output_tokens' => 1, 'service_tier' => '', 'speed' => 7],
+        ], UsageStatService::TYPE_TASK);
+
+        $this->assertSame(['batch', 'fast'], [$this->inserted[0]->getServiceTier(), $this->inserted[0]->getSpeed()]);
+        $this->assertSame([null, null], [$this->inserted[1]->getServiceTier(), $this->inserted[1]->getSpeed()]);
+    }
+
     /** The same model id can be billed by several providers; the row says which. */
     public function testRecordsTheProviderThatServedTheCall(): void {
         $this->service()->record('alice', $this->provider('claude-opus-5', 'bedrock'), [
