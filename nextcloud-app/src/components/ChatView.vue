@@ -32,7 +32,7 @@
 			<span class="badge-label">{{ projectName }}</span>
 			<button class="badge-remove" :title="t('aiquila', 'Detach project')" @click="detachProject">✕</button>
 		</div>
-		<div ref="messagesContainer" class="chat-messages">
+		<div ref="messagesContainer" class="chat-messages" @scroll.passive="onMessagesScroll">
 			<div v-if="conversation.messages.length === 0" class="empty-state">
 				<pre class="ascii-art">    ╭─────────╮
     │  ☁  ☁  │
@@ -41,46 +41,50 @@
     ╰─────────╯</pre>
 				<p class="empty-hint">{{ t('aiquila', 'Send a message to start the conversation') }}</p>
 			</div>
-			<MessageBubble v-for="msg in conversation.messages"
-				:key="msg.id"
-				:message="msg"
-				:verbose="verbose"
-				:model="conversation.model" />
-			<MessageBubble v-if="draft.userMessage"
-				:key="'draft-user'"
-				:message="draft.userMessage"
-				:verbose="verbose"
-				:model="conversation.model" />
-			<div v-if="draft.active" class="message-bubble message-assistant">
-				<div class="message-header"><strong>{{ t('aiquila', 'Claude') }}</strong></div>
-				<div v-if="draft.toolEvents.length > 0" class="draft-tool-events">
-					<div v-for="(ev, i) in draft.toolEvents" :key="i" class="draft-tool-line">
-						<span v-if="ev.kind === 'use'">↪ {{ t('aiquila', 'Using tool: {name}', { name: ev.name }) }}</span>
-						<span v-else>← {{ t('aiquila', 'Tool result received') }}</span>
+			<!-- Observed for size changes, so the list follows the reply as it
+				streams in, a thinking block opens or an image finishes loading. -->
+			<div ref="messagesContent">
+				<MessageBubble v-for="msg in conversation.messages"
+					:key="msg.id"
+					:message="msg"
+					:verbose="verbose"
+					:model="conversation.model" />
+				<MessageBubble v-if="draft.userMessage"
+					:key="'draft-user'"
+					:message="draft.userMessage"
+					:verbose="verbose"
+					:model="conversation.model" />
+				<div v-if="draft.active" class="message-bubble message-assistant">
+					<div class="message-header"><strong>{{ t('aiquila', 'Claude') }}</strong></div>
+					<div v-if="draft.toolEvents.length > 0" class="draft-tool-events">
+						<div v-for="(ev, i) in draft.toolEvents" :key="i" class="draft-tool-line">
+							<span v-if="ev.kind === 'use'">↪ {{ t('aiquila', 'Using tool: {name}', { name: ev.name }) }}</span>
+							<span v-else>← {{ t('aiquila', 'Tool result received') }}</span>
+						</div>
 					</div>
+					<details v-if="draft.thinking.text || draft.thinking.active" class="draft-thinking" :open="draft.thinking.active">
+						<summary>
+							{{ draft.thinking.active
+								? t('aiquila', 'Thinking…')
+								: t('aiquila', 'Thought for {seconds} s', { seconds: (draft.thinking.ms / 1000).toFixed(1) }) }}
+						</summary>
+						<div v-if="draft.thinking.text" class="draft-thinking__text">{{ draft.thinking.text }}</div>
+					</details>
+					<div v-if="draft.assistantText" class="message-content" style="white-space: pre-wrap;">{{ draft.assistantText }}</div>
+					<div v-else-if="!draft.thinking.active" class="chat-loading-inline">
+						<NcLoadingIcon :size="20" />
+						<span>{{ t('aiquila', 'Working…') }}</span>
+					</div>
+					<div v-if="draft.error" class="draft-error">{{ draft.error }}</div>
 				</div>
-				<details v-if="draft.thinking.text || draft.thinking.active" class="draft-thinking" :open="draft.thinking.active">
-					<summary>
-						{{ draft.thinking.active
-							? t('aiquila', 'Thinking…')
-							: t('aiquila', 'Thought for {seconds} s', { seconds: (draft.thinking.ms / 1000).toFixed(1) }) }}
-					</summary>
-					<div v-if="draft.thinking.text" class="draft-thinking__text">{{ draft.thinking.text }}</div>
-				</details>
-				<div v-if="draft.assistantText" class="message-content" style="white-space: pre-wrap;">{{ draft.assistantText }}</div>
-				<div v-else-if="!draft.thinking.active" class="chat-loading-inline">
-					<NcLoadingIcon :size="20" />
+				<div v-if="sending && !draft.active" class="chat-loading">
+					<NcLoadingIcon :size="32" />
 					<span>{{ t('aiquila', 'Working…') }}</span>
 				</div>
-				<div v-if="draft.error" class="draft-error">{{ draft.error }}</div>
-			</div>
-			<div v-if="sending && !draft.active" class="chat-loading">
-				<NcLoadingIcon :size="32" />
-				<span>{{ t('aiquila', 'Working…') }}</span>
-			</div>
-			<div v-if="notice" class="chat-notice" :class="{ 'chat-notice-error': noticeIsError }">
-				<span>{{ notice }}</span>
-				<button class="notice-close" @click="notice = null">✕</button>
+				<div v-if="notice" class="chat-notice" :class="{ 'chat-notice-error': noticeIsError }">
+					<span>{{ notice }}</span>
+					<button class="notice-close" @click="notice = null">✕</button>
+				</div>
 			</div>
 		</div>
 		<div v-if="verbose && conversationTokens.total > 0" class="token-summary">
@@ -123,6 +127,9 @@ import ConversationModelPicker from './ConversationModelPicker.vue'
 import { getConversationThinking, sendMessage, sendMessageStream, updateConversation } from '../api.js'
 
 const DOT_PATTERNS = ['·····', '··●··', '·●●●·', '●●●●●', '·●●●·', '··●··']
+
+/** How close to the bottom (px) still counts as "at the bottom" for autoscroll. */
+const STICK_THRESHOLD_PX = 32
 
 /** A fresh streaming draft. */
 function emptyDraft(active = false) {
@@ -173,26 +180,33 @@ export default {
 			noticeIsError: false,
 			draft: emptyDraft(),
 			thinkingState: null,
+			// Follow new content only while the user is at the bottom, so
+			// scrolling up to reread during a stream is not undone.
+			stickToBottom: true,
 		}
 	},
 	watch: {
-		'conversation.messages': {
-			handler() {
-				this.$nextTick(() => this.scrollToBottom())
-			},
-			deep: true,
-		},
 		thinkingInputs: {
 			handler() {
 				this.refreshThinking()
 			},
 			immediate: true,
 		},
-		'conversation.id'() {
-			// Reset verbose on conversation switch (keep user preference via settings default)
-			this.showSearch = false
-			this.searchQuery = ''
-			this.showProjectPicker = false
+		'conversation.id': {
+			handler() {
+				// Reset verbose on conversation switch (keep user preference via settings default)
+				this.showSearch = false
+				this.searchQuery = ''
+				this.showProjectPicker = false
+				// A newly opened conversation starts at its latest message. The
+				// list element only exists while a conversation is shown.
+				this.stickToBottom = true
+				this.$nextTick(() => {
+					this.observeMessages()
+					this.scrollToBottom()
+				})
+			},
+			immediate: true,
 		},
 		showProjectPicker(val) {
 			if (val) {
@@ -272,6 +286,11 @@ export default {
 			}))
 		},
 	},
+	created() {
+		// Not reactive: DOM bookkeeping for observeMessages().
+		this.resizeObserver = null
+		this.observedContent = null
+	},
 	mounted() {
 		this.dotTimer = setInterval(() => {
 			this.dotIndex = (this.dotIndex + 1) % DOT_PATTERNS.length
@@ -283,6 +302,8 @@ export default {
 			clearInterval(this.dotTimer)
 			this.dotTimer = null
 		}
+		this.resizeObserver?.disconnect()
+		this.resizeObserver = null
 	},
 	methods: {
 		t,
@@ -291,6 +312,42 @@ export default {
 			if (container) {
 				container.scrollTop = container.scrollHeight
 			}
+		},
+		/**
+		 * Records whether the user is at the bottom. Runs on every scroll,
+		 * including the ones scrollToBottom() causes, so the flag always
+		 * reflects the position before the next content change.
+		 */
+		onMessagesScroll() {
+			const c = this.$refs.messagesContainer
+			if (c) {
+				this.stickToBottom = c.scrollHeight - c.scrollTop - c.clientHeight <= STICK_THRESHOLD_PX
+			}
+		},
+		/**
+		 * Keeps the list pinned to the bottom while stickToBottom is set.
+		 * Observing the content covers everything that grows it — persisted
+		 * messages, the streaming draft, an opened thinking block, late-loading
+		 * markdown or images — without a deep watcher on each. Observing the
+		 * container covers the viewport shrinking when a bar opens below it.
+		 */
+		observeMessages() {
+			const el = this.$refs.messagesContent || null
+			if (el === this.observedContent) {
+				return
+			}
+			this.resizeObserver?.disconnect()
+			this.observedContent = el
+			if (!el || typeof ResizeObserver === 'undefined') {
+				return
+			}
+			this.resizeObserver ??= new ResizeObserver(() => {
+				if (this.stickToBottom) {
+					this.scrollToBottom()
+				}
+			})
+			this.resizeObserver.observe(el)
+			this.resizeObserver.observe(this.$refs.messagesContainer)
 		},
 		resetDraft() {
 			this.draft = emptyDraft()
@@ -313,6 +370,8 @@ export default {
 		},
 		async onSend({ prompt, files }) {
 			this.sending = true
+			// Sending is a request to see the reply.
+			this.stickToBottom = true
 			const filePaths = files.map(f => f.path)
 			let userMessage = null
 			let assistantMessage = null
