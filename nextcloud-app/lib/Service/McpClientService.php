@@ -29,15 +29,31 @@ class McpClientService {
     private McpEndpointGuard $endpointGuard;
 
     /**
-     * Protocol revisions this client implements, newest first. The first is
-     * offered in `initialize` (MCP lifecycle, "Version Negotiation": the
-     * latest the client supports). 2025-11-25 is not listed: it lets a
+     * The modern revision this client speaks (MCP 2026-07-28, Lifecycle ›
+     * Backward Compatibility: "modern" is 2026-07-28 and later). It has no
+     * handshake and no session: every request carries its version in
+     * `_meta`, and `server/discover` tells a modern server from a legacy one.
+     */
+    public const MODERN_PROTOCOL_VERSION = '2026-07-28';
+    /**
+     * Legacy (handshake) revisions this client implements, newest first. The
+     * first is offered in `initialize` (MCP lifecycle, "Version Negotiation":
+     * the latest the client supports). 2025-11-25 is not listed: it lets a
      * server close an SSE stream mid-request and expects the client to
      * resume it with `Last-Event-ID`, which this client does not do.
      */
     private const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26'];
     /** The revision a server assumes when the header is missing. */
     private const LEGACY_PROTOCOL_VERSION = '2025-03-26';
+    /** MCP 2026-07-28 error codes (Overview › Error Codes). */
+    private const ERROR_HEADER_MISMATCH = -32020;
+    private const ERROR_UNSUPPORTED_PROTOCOL_VERSION = -32022;
+    /** Methods that may answer `resultType: "input_required"` (MRTR). */
+    private const INPUT_REQUIRED_METHODS = ['tools/call', 'prompts/get', 'resources/read'];
+    /** Retries of an `input_required` result that asks for no input, only for its `requestState` back. */
+    private const MAX_INPUT_REQUIRED_RETRIES = 3;
+    public const ERA_MODERN = 'modern';
+    public const ERA_LEGACY = 'legacy';
     private const CLIENT_NAME = 'aiquila-nextcloud';
 
     /** Per-server callback, registered by dynamic client registration. */
@@ -53,8 +69,14 @@ class McpClientService {
     /** @var array<int, bool> Track which servers have been initialized */
     private array $initialized = [];
 
-    /** @var array<int, string> Negotiated protocol version keyed by server ID */
+    /** @var array<int, string> Protocol version in use, keyed by server ID */
     private array $protocolVersions = [];
+
+    /**
+     * @var array<int, string> ERA_MODERN or ERA_LEGACY keyed by server ID,
+     *                         once server/discover has told them apart
+     */
+    private array $eras = [];
 
     public function __construct(
         McpServerMapper $mapper,
@@ -100,8 +122,8 @@ class McpClientService {
 
     /**
      * Build the HTTP headers shared by every POST to an MCP server: content
-     * negotiation, auth (refreshing an expired OAuth token first) and the
-     * session ID once `initialize` has returned one.
+     * negotiation, auth (refreshing an expired OAuth token first) and, on
+     * the legacy leg, the session ID once `initialize` has returned one.
      *
      * @return array<string, string>
      */
@@ -135,6 +157,50 @@ class McpClientService {
     }
 
     /**
+     * The `_meta` envelope MCP 2026-07-28 requires on every request
+     * (Overview › Request Metadata): the protocol version and the client's
+     * capabilities, which are REQUIRED, and its clientInfo, which a client
+     * SHOULD send. This client declares no capabilities: it handles no
+     * elicitation, sampling or roots requests.
+     *
+     * @return array<string, mixed>
+     */
+    private function requestMeta(): array {
+        return [
+            'io.modelcontextprotocol/protocolVersion' => self::MODERN_PROTOCOL_VERSION,
+            'io.modelcontextprotocol/clientCapabilities' => new \stdClass(),
+            'io.modelcontextprotocol/clientInfo' => $this->clientInfo(),
+        ];
+    }
+
+    /**
+     * The request headers MCP 2026-07-28 Streamable HTTP requires on each
+     * POST (Standard Request Headers): `MCP-Protocol-Version`, equal to the
+     * `_meta` version; `Mcp-Method`; and `Mcp-Name` for `tools/call`,
+     * `resources/read` and `prompts/get`.
+     *
+     * @param array<array-key, mixed> $params
+     * @return array<string, string>
+     */
+    private function modernHeaders(string $method, array $params): array {
+        $headers = [
+            'MCP-Protocol-Version' => self::MODERN_PROTOCOL_VERSION,
+            'Mcp-Method' => $method,
+        ];
+        $name = McpRequestHeaders::name($method, $params);
+        if ($name !== null) {
+            $headers['Mcp-Name'] = $name;
+        }
+        return $headers;
+    }
+
+    /** True when requests to the server go out in the 2026-07-28 framing. */
+    private function isModern(McpServer $server, string $method): bool {
+        return $method === 'server/discover'
+            || ($this->eras[$server->getId()] ?? null) === self::ERA_MODERN;
+    }
+
+    /**
      * POST a JSON-RPC message, recovering once from a rejected OAuth token.
      *
      * A 401 means the server no longer accepts the access token (RFC 6750
@@ -146,9 +212,12 @@ class McpClientService {
      * (`insufficient_scope`) is a scope problem, not an invalid token, and
      * is returned as is.
      */
-    private function post(McpServer $server, array $body): ResponseInterface {
+    /**
+     * @param array<string, string> $extraHeaders Headers mirrored from the body (2026-07-28)
+     */
+    private function post(McpServer $server, array $body, array $extraHeaders = []): ResponseInterface {
         $response = $this->httpClient->request('POST', $server->getUrl(), [
-            'headers' => $this->buildHeaders($server),
+            'headers' => $extraHeaders + $this->buildHeaders($server),
             'json' => $body,
         ]);
         if ($response->getStatusCode() !== 401
@@ -159,12 +228,12 @@ class McpClientService {
 
         $this->refreshOAuthToken($server, true);
         $response = $this->httpClient->request('POST', $server->getUrl(), [
-            'headers' => $this->buildHeaders($server),
+            'headers' => $extraHeaders + $this->buildHeaders($server),
             'json' => $body,
         ]);
         if ($response->getStatusCode() === 401) {
             $this->markAuthExpired($server);
-            throw new \RuntimeException('HTTP 401: the MCP server rejected a freshly refreshed access token. Sign in again.');
+            throw new McpAuthException('HTTP 401: the MCP server rejected a freshly refreshed access token. Sign in again.');
         }
         return $response;
     }
@@ -172,24 +241,42 @@ class McpClientService {
     /**
      * Send a JSON-RPC 2.0 request to an MCP server.
      *
-     * MCP 2025-03-26 / 2025-06-18 transports, "Session Management": a server
-     * that ended a session MUST answer requests carrying its ID with 404, and
-     * the client MUST then start a new session with an `initialize` sent
-     * without a session ID. The request is resent once in the new session; a
-     * 404 to that retry, or to a request that carried no session ID, is an
-     * ordinary error.
+     * Legacy leg — MCP 2025-03-26 / 2025-06-18 transports, "Session
+     * Management": a server that ended a session MUST answer requests
+     * carrying its ID with 404, and the client MUST then start a new session
+     * with an `initialize` sent without a session ID. The request is resent
+     * once in the new session; a 404 to that retry, or to a request that
+     * carried no session ID, is an ordinary error.
+     *
+     * Modern leg — MCP 2026-07-28: the `_meta` envelope goes into `params`
+     * and the standard request headers onto the POST; no session ID is sent
+     * or kept. A result's `resultType` is checked (Overview › Result
+     * Responses): absent means `"complete"`, `"input_required"` is passed
+     * back to the caller of a method that may return it, and anything else
+     * is invalid.
+     *
+     * A JSON-RPC error object, whatever the HTTP status, is thrown as an
+     * McpRpcException with its code.
+     *
+     * @param array<string, string> $extraHeaders More headers mirrored from the body (`Mcp-Param-*`)
      */
-    private function jsonRpc(McpServer $server, string $method, array $params = [], bool $mayRestartSession = true): array {
+    private function jsonRpc(McpServer $server, string $method, array $params = [], bool $mayRestartSession = true, array $extraHeaders = []): array {
         $id = random_int(1, 999999);
+        $modern = $this->isModern($server, $method);
 
+        if ($modern) {
+            $meta = is_array($params['_meta'] ?? null) ? $params['_meta'] : [];
+            $params['_meta'] = $meta + $this->requestMeta();
+            $extraHeaders = $this->modernHeaders($method, $params) + $extraHeaders;
+        }
         $body = $this->buildRequestBody($method, $params, $id);
 
         try {
             $hadSession = isset($this->sessions[$server->getId()]);
-            $response = $this->post($server, $body);
+            $response = $this->post($server, $body, $extraHeaders);
 
             $statusCode = $response->getStatusCode();
-            if ($statusCode === 404 && $hadSession) {
+            if (!$modern && $statusCode === 404 && $hadSession) {
                 $this->forgetSession($server);
                 if (!$mayRestartSession || $method === 'initialize') {
                     throw new \RuntimeException('HTTP 404: the MCP server ended the session again right after it was restarted');
@@ -204,35 +291,71 @@ class McpClientService {
             $responseHeaders = $response->getHeaders(false);
 
             // Capture session ID from response headers. It must be kept whether
-            // the server answers as JSON or as an SSE stream.
+            // the server answers as JSON or as an SSE stream. 2026-07-28 has
+            // no sessions: an ID a server sends anyway is not echoed.
             $sessionHeaders = $responseHeaders['mcp-session-id'] ?? [];
-            if (!empty($sessionHeaders)) {
+            if (!$modern && !empty($sessionHeaders)) {
                 $this->sessions[$server->getId()] = $sessionHeaders[0];
             }
 
             // Handle SSE responses — extract the final JSON-RPC result
             $contentType = $responseHeaders['content-type'][0] ?? '';
             if (str_contains($contentType, 'text/event-stream')) {
-                return $this->parseSseResponse($response->getContent(false), $statusCode, $id);
+                $result = $this->parseSseResponse($response->getContent(false), $statusCode, $id);
+            } else {
+                $raw = $response->getContent(false);
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded) && is_array($decoded['error'] ?? null)) {
+                    throw McpRpcException::fromError($decoded['error'], $statusCode >= 400 ? $statusCode : null);
+                }
+                if ($statusCode >= 400) {
+                    // The body need not be JSON (a proxy's or a router's 404 page).
+                    throw new \RuntimeException("HTTP $statusCode: " . $raw);
+                }
+                if (!is_array($decoded)) {
+                    throw new \RuntimeException('Invalid JSON in MCP response');
+                }
+                $result = is_array($decoded['result'] ?? null) ? $decoded['result'] : [];
             }
 
-            if ($statusCode >= 400) {
-                // The body need not be JSON (a proxy's or a router's 404 page).
-                throw new \RuntimeException("HTTP $statusCode: " . $response->getContent(false));
+            if ($modern) {
+                $this->checkResultType($method, $result);
             }
-
-            $result = $response->toArray(false);
-
-            if (isset($result['error'])) {
-                throw new \RuntimeException('JSON-RPC error' . (isset($result['error']['code']) && is_int($result['error']['code']) ? ' ' . $result['error']['code'] : '') . ': ' . ($result['error']['message'] ?? 'unknown'));
+            return $result;
+        } catch (McpRpcException $e) {
+            if ($modern && $method !== 'server/discover' && $e->getRpcCode() === self::ERROR_UNSUPPORTED_PROTOCOL_VERSION) {
+                // The server no longer speaks this revision: probe again next time.
+                $this->forgetEra($server);
             }
-
-            return $result['result'] ?? [];
+            throw $e;
         } catch (\RuntimeException $e) {
             throw $e;
         } catch (\Throwable $e) {
             throw new \RuntimeException('MCP request failed: ' . $e->getMessage(), 0, $e);
         }
+    }
+
+    /**
+     * MCP 2026-07-28, Overview › Result Responses: clients MUST treat an
+     * absent `resultType` as `"complete"` and MUST consider one they do not
+     * recognize invalid. `"input_required"` (MRTR) is only allowed on
+     * `tools/call`, `prompts/get` and `resources/read`.
+     *
+     * @param array<array-key, mixed> $result
+     */
+    private function checkResultType(string $method, array $result): void {
+        $type = $result['resultType'] ?? 'complete';
+        if ($type === 'complete') {
+            return;
+        }
+        if ($type === 'input_required' && in_array($method, self::INPUT_REQUIRED_METHODS, true)) {
+            return;
+        }
+        throw new \RuntimeException(sprintf(
+            'Invalid MCP result for %s: resultType %s',
+            $method,
+            is_string($type) ? '"' . $type . '"' : '(not a string)',
+        ));
     }
 
     /**
@@ -303,7 +426,7 @@ class McpClientService {
                     continue;
                 }
                 if (isset($message['error'])) {
-                    throw new \RuntimeException('JSON-RPC error: ' . ($message['error']['message'] ?? 'unknown'));
+                    throw McpRpcException::fromError(is_array($message['error']) ? $message['error'] : []);
                 }
                 $result = $message['result'] ?? null;
                 return is_array($result) ? $result : [];
@@ -377,8 +500,125 @@ class McpClientService {
         unset($this->sessions[$serverId], $this->initialized[$serverId], $this->protocolVersions[$serverId]);
     }
 
+    /** Forget which revision the server speaks, so the next request probes again. */
+    private function forgetEra(McpServer $server): void {
+        $this->forgetSession($server);
+        unset($this->eras[$server->getId()]);
+    }
+
     /**
-     * Initialize the MCP session handshake.
+     * The era the server was found to speak, ERA_MODERN or ERA_LEGACY, or
+     * null before the first request to it.
+     */
+    public function getEra(McpServer $server): ?string {
+        return $this->eras[$server->getId()] ?? null;
+    }
+
+    /** The protocol revision requests to the server use, or null before the first one. */
+    public function getProtocolVersion(McpServer $server): ?string {
+        return $this->protocolVersions[$server->getId()] ?? null;
+    }
+
+    /**
+     * Find out which protocol revision the server speaks, once per server
+     * and process, and get ready to send it requests.
+     *
+     * MCP 2026-07-28, Lifecycle › Backward Compatibility and Streamable
+     * HTTP: a dual-era client attempts a modern request and falls back to
+     * `initialize` when the answer is not a recognized modern one. The probe
+     * is `server/discover` (Discovery): a `DiscoverResult` whose
+     * `supportedVersions` lists 2026-07-28 makes the server modern. Any
+     * other answer — an error of any code, a non-JSON-RPC body, a result
+     * without that version — falls back to the legacy handshake, which
+     * reports its own error when the server speaks no revision in common.
+     * Only an `UnsupportedProtocolVersion` error (-32022) listing nothing
+     * this client speaks ends the attempt: `initialize` could only fail too.
+     * A rejected refreshed token ends it as well; it says nothing about the
+     * revision.
+     *
+     * The result is kept for the life of the process (the spec's SHOULD
+     * cache per origin; persisting it is a MAY).
+     */
+    public function connect(McpServer $server): void {
+        $serverId = $server->getId();
+        $era = $this->eras[$serverId] ?? null;
+        if ($era === self::ERA_MODERN) {
+            return;
+        }
+        if ($era === self::ERA_LEGACY) {
+            $this->initialize($server);
+            return;
+        }
+
+        if ($this->discover($server)) {
+            $this->eras[$serverId] = self::ERA_MODERN;
+            $this->protocolVersions[$serverId] = self::MODERN_PROTOCOL_VERSION;
+            $this->logger->debug('MCP: server speaks the modern protocol', [
+                'server' => $server->getDisplayName(),
+                'protocol' => self::MODERN_PROTOCOL_VERSION,
+            ]);
+            return;
+        }
+        $this->initialize($server);
+        $this->eras[$serverId] = self::ERA_LEGACY;
+    }
+
+    /**
+     * Send `server/discover` and report whether the server supports
+     * MODERN_PROTOCOL_VERSION.
+     */
+    private function discover(McpServer $server): bool {
+        try {
+            $result = $this->jsonRpc($server, 'server/discover');
+        } catch (McpAuthException $e) {
+            throw $e;
+        } catch (McpRpcException $e) {
+            $this->refuseUnsupportedVersions($server, $e);
+            $this->logger->debug('MCP: server/discover failed, falling back to initialize', [
+                'server' => $server->getDisplayName(),
+                'error' => $e->getMessage(),
+            ]);
+            return false;
+        } catch (\RuntimeException $e) {
+            $this->logger->debug('MCP: server/discover failed, falling back to initialize', [
+                'server' => $server->getDisplayName(),
+                'error' => $e->getMessage(),
+            ]);
+            return false;
+        }
+        $versions = $result['supportedVersions'] ?? null;
+        return is_array($versions) && in_array(self::MODERN_PROTOCOL_VERSION, $versions, true);
+    }
+
+    /**
+     * MCP 2026-07-28, Lifecycle: an `UnsupportedProtocolVersion` error
+     * carries the server's versions in `data.supported`, and the client
+     * SHOULD pick one of them or surface an error. With none in common the
+     * error is surfaced; a legacy version in common is reached through
+     * `initialize`.
+     */
+    private function refuseUnsupportedVersions(McpServer $server, McpRpcException $e): void {
+        if ($e->getRpcCode() !== self::ERROR_UNSUPPORTED_PROTOCOL_VERSION) {
+            return;
+        }
+        $data = $e->getRpcData();
+        $supported = is_array($data) && is_array($data['supported'] ?? null)
+            ? array_values(array_filter($data['supported'], 'is_string'))
+            : [];
+        $ours = [self::MODERN_PROTOCOL_VERSION, ...self::SUPPORTED_PROTOCOL_VERSIONS];
+        if ($supported === [] || array_intersect($supported, $ours) !== []) {
+            return;
+        }
+        throw new \RuntimeException(sprintf(
+            'MCP server "%s" supports protocol versions %s; this client supports %s',
+            $server->getDisplayName(),
+            implode(', ', $supported),
+            implode(', ', $ours),
+        ), 0, $e);
+    }
+
+    /**
+     * Initialize the MCP session handshake (legacy revisions only).
      */
     public function initialize(McpServer $server): void {
         $serverId = $server->getId();
@@ -398,7 +638,7 @@ class McpClientService {
                 'MCP server "%s" negotiated protocol version %s; this client supports %s',
                 $server->getDisplayName(),
                 is_string($version) ? $version : '(none)',
-                implode(', ', self::SUPPORTED_PROTOCOL_VERSIONS),
+                implode(', ', [self::MODERN_PROTOCOL_VERSION, ...self::SUPPORTED_PROTOCOL_VERSIONS]),
             ));
         }
         $this->protocolVersions[$serverId] = $version;
@@ -420,10 +660,15 @@ class McpClientService {
         return [
             'protocolVersion' => self::SUPPORTED_PROTOCOL_VERSIONS[0],
             'capabilities' => new \stdClass(),
-            'clientInfo' => [
-                'name' => self::CLIENT_NAME,
-                'version' => $this->appManager->getAppVersion(Application::APP_ID),
-            ],
+            'clientInfo' => $this->clientInfo(),
+        ];
+    }
+
+    /** @return array{name: string, version: string} */
+    private function clientInfo(): array {
+        return [
+            'name' => self::CLIENT_NAME,
+            'version' => $this->appManager->getAppVersion(Application::APP_ID),
         ];
     }
 
@@ -439,11 +684,16 @@ class McpClientService {
      * cursor too (2026-07-28). A failed later page (-32602 for an invalid
      * cursor) fails the whole list instead of leaving it short.
      *
+     * On the modern leg a tool whose `x-mcp-header` annotations break the
+     * constraints is left out, as Tools › x-mcp-header requires, with a
+     * warning naming the tool and the reason.
+     *
      * @return array Tool definitions
      * @throws \RuntimeException when a page fails, or the server keeps paging
      */
     public function listTools(McpServer $server): array {
-        $this->initialize($server);
+        $this->connect($server);
+        $modern = $this->getEra($server) === self::ERA_MODERN;
         $tools = [];
         $cursor = null;
         $seen = [];
@@ -457,6 +707,17 @@ class McpClientService {
                 throw new \RuntimeException("tools/list page $page: " . $e->getMessage(), 0, $e);
             }
             foreach (is_array($result['tools'] ?? null) ? $result['tools'] : [] as $tool) {
+                if ($modern && is_array($tool)) {
+                    $reason = McpRequestHeaders::invalidReason($tool['inputSchema'] ?? null);
+                    if ($reason !== null) {
+                        $this->logger->warning('MCP: ignoring a tool with an invalid x-mcp-header', [
+                            'server' => $server->getDisplayName(),
+                            'tool' => is_string($tool['name'] ?? null) ? $tool['name'] : null,
+                            'reason' => $reason,
+                        ]);
+                        continue;
+                    }
+                }
                 $tools[] = $tool;
             }
             $next = $result['nextCursor'] ?? null;
@@ -479,31 +740,101 @@ class McpClientService {
      * call goes out as `{}`, not `[]`. With the tool's $inputSchema, nested
      * objects that decoding turned into `[]` are restored too (see JsonShape).
      *
+     * On the modern leg (MCP 2026-07-28):
+     *  - parameters annotated with `x-mcp-header` are mirrored into
+     *    `Mcp-Param-*` headers (Streamable HTTP › Custom Headers from Tool
+     *    Parameters);
+     *  - a `HeaderMismatch` (-32020) makes the client fetch `tools/list` for
+     *    the tool's current `inputSchema` and send the call once more, as the
+     *    spec says it SHOULD;
+     *  - an `input_required` result (MRTR) that asks for input cannot be
+     *    answered, since this client declares no elicitation, sampling or
+     *    roots capability, and is returned as a tool error. One that only
+     *    hands back `requestState` is retried with it a few times.
+     *
      * @param array<array-key, mixed> $args
      * @param array<array-key, mixed>|null $inputSchema the tool's `inputSchema` from `tools/list`
      */
     public function callTool(McpServer $server, string $name, array $args, ?array $inputSchema = null): array {
-        $this->initialize($server);
+        $this->connect($server);
 
         try {
-            $result = $this->jsonRpc($server, 'tools/call', [
+            if ($this->getEra($server) === self::ERA_MODERN) {
+                return $this->callToolModern($server, $name, $args, $inputSchema);
+            }
+            return $this->jsonRpc($server, 'tools/call', [
                 'name' => $name,
                 'arguments' => JsonShape::arguments($args, $inputSchema),
             ]);
-            return $result;
         } catch (\Throwable $e) {
             $this->logger->error('MCP: tool call failed', [
                 'server' => $server->getDisplayName(),
                 'tool' => $name,
                 'error' => $e->getMessage(),
             ]);
-            return [
-                'content' => [
-                    ['type' => 'text', 'text' => 'Tool execution error: ' . $e->getMessage()],
-                ],
-                'isError' => true,
-            ];
+            return self::toolError('Tool execution error: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * @param array<array-key, mixed> $args
+     * @param array<array-key, mixed>|null $inputSchema
+     * @return array<array-key, mixed>
+     */
+    private function callToolModern(McpServer $server, string $name, array $args, ?array $inputSchema): array {
+        $arguments = JsonShape::arguments($args, $inputSchema);
+        $params = ['name' => $name, 'arguments' => $arguments];
+        try {
+            $result = $this->jsonRpc($server, 'tools/call', $params, true, McpRequestHeaders::params($inputSchema, $arguments));
+        } catch (McpRpcException $e) {
+            if ($e->getRpcCode() !== self::ERROR_HEADER_MISMATCH) {
+                throw $e;
+            }
+            $tool = null;
+            foreach ($this->listTools($server) as $candidate) {
+                if (is_array($candidate) && ($candidate['name'] ?? null) === $name) {
+                    $tool = $candidate;
+                    break;
+                }
+            }
+            if ($tool === null) {
+                throw $e;
+            }
+            $this->logger->info('MCP: header mismatch, retrying the tool call with the current schema', [
+                'server' => $server->getDisplayName(),
+                'tool' => $name,
+            ]);
+            $inputSchema = JsonShape::toolInputSchema($tool['inputSchema'] ?? null);
+            $arguments = JsonShape::arguments($args, $inputSchema);
+            $params = ['name' => $name, 'arguments' => $arguments];
+            $result = $this->jsonRpc($server, 'tools/call', $params, true, McpRequestHeaders::params($inputSchema, $arguments));
+        }
+
+        // MRTR (2026-07-28, Patterns › Multi Round-Trip Requests): a retry
+        // echoes requestState exactly and gets a new id (jsonRpc picks one);
+        // inputRequests the client declared no capability for cannot be met.
+        for ($retry = 0; ($result['resultType'] ?? 'complete') === 'input_required'; $retry++) {
+            $state = $result['requestState'] ?? null;
+            if (!empty($result['inputRequests']) || !is_string($state) || $retry >= self::MAX_INPUT_REQUIRED_RETRIES) {
+                $this->logger->warning('MCP: the server asked for input this client cannot provide', [
+                    'server' => $server->getDisplayName(),
+                    'tool' => $name,
+                ]);
+                return self::toolError('The MCP server asked for user input during this tool call, which AIquila cannot provide.');
+            }
+            $result = $this->jsonRpc($server, 'tools/call', $params + ['requestState' => $state], true, McpRequestHeaders::params($inputSchema, $arguments));
+        }
+        return $result;
+    }
+
+    /** @return array{content: list<array{type: string, text: string}>, isError: true} */
+    private static function toolError(string $text): array {
+        return [
+            'content' => [
+                ['type' => 'text', 'text' => $text],
+            ],
+            'isError' => true,
+        ];
     }
 
     /**

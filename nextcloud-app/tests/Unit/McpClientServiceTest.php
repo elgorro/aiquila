@@ -285,6 +285,7 @@ class McpClientServiceTest extends TestCase {
 
         $ref = new \ReflectionProperty(McpClientService::class, 'httpClient');
         $ref->setValue($service, $client);
+        $this->onLegacyLeg($service);
 
         $tools = $service->listTools($server);
 
@@ -344,6 +345,7 @@ class McpClientServiceTest extends TestCase {
 
         $ref = new \ReflectionProperty(McpClientService::class, 'httpClient');
         $ref->setValue($service, $client);
+        $this->onLegacyLeg($service);
 
         $tools = $service->listTools($server);
 
@@ -379,6 +381,7 @@ class McpClientServiceTest extends TestCase {
             );
         });
         (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+        $this->onLegacyLeg($service);
         return $service;
     }
 
@@ -811,7 +814,20 @@ class McpClientServiceTest extends TestCase {
             );
         });
         (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+        $this->onLegacyLeg($service);
         return $service;
+    }
+
+    /**
+     * Put servers 1–20 on the legacy (handshake) leg, as if server/discover
+     * had already failed, for tests about that leg alone. The probe itself
+     * is covered by the 2026-07-28 tests.
+     */
+    private function onLegacyLeg(McpClientService $service): void {
+        (new \ReflectionProperty(McpClientService::class, 'eras'))->setValue(
+            $service,
+            array_fill(1, 20, McpClientService::ERA_LEGACY),
+        );
     }
 
     /**
@@ -1896,6 +1912,7 @@ class McpClientServiceTest extends TestCase {
             return $handler($method, $url, $this->headerValue($options, 'Authorization'));
         });
         (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+        $this->onLegacyLeg($service);
         return [$service, $server];
     }
 
@@ -2101,6 +2118,7 @@ class McpClientServiceTest extends TestCase {
             return new MockResponse($body, ['http_code' => 200, 'response_headers' => ['content-type' => ['text/event-stream']]]);
         });
         (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+        $this->onLegacyLeg($service);
 
         $this->assertSame([['name' => 'right']], $service->listTools($server));
     }
@@ -2115,6 +2133,7 @@ class McpClientServiceTest extends TestCase {
             ['http_code' => 200, 'response_headers' => ['content-type' => ['text/event-stream']]]
         ));
         (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+        $this->onLegacyLeg($service);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessageIsOrContains('No response to request');
@@ -2150,6 +2169,7 @@ class McpClientServiceTest extends TestCase {
             );
         });
         (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+        $this->onLegacyLeg($service);
         try {
             $service->listTools($server);
         } catch (\Throwable $e) {
@@ -2243,6 +2263,7 @@ class McpClientServiceTest extends TestCase {
             );
         });
         (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+        $this->onLegacyLeg($service);
         try {
             $service->listTools($server);
             $toolResult = $service->callTool($server, 't', []);
@@ -2537,5 +2558,438 @@ class McpClientServiceTest extends TestCase {
     #[\PHPUnit\Framework\Attributes\DataProvider('locationProvider')]
     public function testResolveReference(string $base, string $location, string $expected): void {
         $this->assertSame($expected, McpClientService::resolveReference($base, $location));
+    }
+
+    // --- MCP 2026-07-28: the modern leg ---
+
+    /**
+     * A fake MCP server. $handler gets each request's decoded body and its
+     * headers (lower-cased names) and returns [HTTP status, JSON-RPC members]
+     * or [status, members, raw body]; every request is recorded.
+     *
+     * @param \Closure(array<string, mixed>, array<string, string>): array $handler
+     * @param list<array{body: array<string, mixed>, raw: string, headers: array<string, string>}> $captured
+     */
+    private function fakeMcpServer(\Closure $handler, array &$captured, ?LoggerInterface $logger = null): McpClientService {
+        $service = new McpClientService($this->mapper, $logger ?? $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $client = new MockHttpClient(function (string $method, string $url, array $options) use ($handler, &$captured): MockResponse {
+            $headers = [];
+            foreach ($options['headers'] ?? [] as $line) {
+                [$name, $value] = explode(':', (string)$line, 2);
+                $headers[strtolower($name)] = trim($value);
+            }
+            $raw = is_string($options['body'] ?? null) ? $options['body'] : (string)json_encode($options['json'] ?? null);
+            $body = $this->requestBody($options);
+            $captured[] = ['body' => $body, 'raw' => $raw, 'headers' => $headers];
+            $answer = $handler($body, $headers);
+            [$status, $members] = $answer;
+            if ($members === null) {
+                return new MockResponse($answer[2] ?? '', ['http_code' => $status]);
+            }
+            $payload = ['jsonrpc' => '2.0'] + (isset($body['id']) ? ['id' => $body['id']] : []) + $members;
+            return new MockResponse(
+                $answer[2] ?? (string)json_encode($payload),
+                ['http_code' => $status, 'response_headers' => ['content-type' => ['application/json'], 'mcp-session-id' => ['should-not-be-echoed']]]
+            );
+        });
+        (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+        return $service;
+    }
+
+    /** A modern-only server: answers server/discover, rejects initialize, serves $methods. */
+    private function modernOnly(array $methods = []): \Closure {
+        return function (array $body, array $headers) use ($methods): array {
+            $method = $body['method'];
+            if ($method === 'initialize') {
+                // Lifecycle: a modern-only server SHOULD name its versions in the error.
+                return [400, ['error' => ['code' => -32022, 'message' => 'Unsupported protocol version',
+                    'data' => ['supported' => ['2026-07-28'], 'requested' => '2025-06-18']]]];
+            }
+            if ($method === 'server/discover') {
+                return [200, ['result' => ['resultType' => 'complete', 'supportedVersions' => ['2026-07-28'],
+                    'capabilities' => ['tools' => new \stdClass()], 'ttlMs' => 0, 'cacheScope' => 'public']]];
+            }
+            if (isset($methods[$method])) {
+                return $methods[$method]($body, $headers);
+            }
+            return [404, ['error' => ['code' => -32601, 'message' => 'Method not found']]];
+        };
+    }
+
+    /** A legacy server whose transport refuses a request before initialize, as the SDK does. */
+    private function legacyOnly(array $tools = []): \Closure {
+        return function (array $body) use ($tools): array {
+            return match ($body['method']) {
+                'initialize' => [200, ['result' => ['protocolVersion' => '2025-06-18']]],
+                'notifications/initialized' => [202, null],
+                'tools/list' => [200, ['result' => ['tools' => $tools]]],
+                default => [400, ['error' => ['code' => -32000, 'message' => 'Bad Request: Server not initialized']]],
+            };
+        };
+    }
+
+    /**
+     * Acceptance for 2026-07-28: a server that rejects `initialize` is reached
+     * through server/discover and every later request carries the envelope.
+     * Discovery; Overview › Request Metadata; Streamable HTTP › Standard
+     * Request Headers.
+     */
+    public function testServerThatRejectsInitializeListsAndCallsTools(): void {
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/list' => fn () => [200, ['result' => ['resultType' => 'complete', 'tools' => [['name' => 'get_weather', 'inputSchema' => ['type' => 'object']]]]]],
+            'tools/call' => fn () => [200, ['result' => ['resultType' => 'complete', 'content' => [['type' => 'text', 'text' => 'sunny']]]]],
+        ]), $captured);
+        $server = $this->makeServer();
+
+        $this->assertSame(['get_weather'], array_column($service->listTools($server), 'name'));
+        $result = $service->callTool($server, 'get_weather', ['city' => 'Bern']);
+
+        $this->assertSame('sunny', $result['content'][0]['text']);
+        $this->assertFalse($result['isError'] ?? false);
+        $this->assertSame(['server/discover', 'tools/list', 'tools/call'], array_map(fn ($c) => $c['body']['method'], $captured));
+        $this->assertSame(McpClientService::ERA_MODERN, $service->getEra($server));
+        $this->assertSame('2026-07-28', $service->getProtocolVersion($server));
+
+        foreach ($captured as $request) {
+            $meta = $request['body']['params']['_meta'];
+            $this->assertSame('2026-07-28', $meta['io.modelcontextprotocol/protocolVersion']);
+            $this->assertSame(['name' => 'aiquila-nextcloud', 'version' => '9.8.7'], $meta['io.modelcontextprotocol/clientInfo']);
+            $this->assertStringContainsString('"io.modelcontextprotocol\/clientCapabilities":{}', $request['raw']);
+            // MCP-Protocol-Version MUST equal the _meta version; Mcp-Method is required on all requests.
+            $this->assertSame('2026-07-28', $request['headers']['mcp-protocol-version']);
+            $this->assertSame($request['body']['method'], $request['headers']['mcp-method']);
+            // No sessions in 2026-07-28: a session ID the server sends is not echoed.
+            $this->assertArrayNotHasKey('mcp-session-id', $request['headers']);
+        }
+        $this->assertArrayNotHasKey('mcp-name', $captured[1]['headers']);
+        $this->assertSame('get_weather', $captured[2]['headers']['mcp-name']);
+        $this->assertSame(['city' => 'Bern'], $captured[2]['body']['params']['arguments']);
+    }
+
+    /** Lifecycle › Backward Compatibility: the result is cached, the probe runs once. */
+    public function testDiscoveryRunsOncePerServer(): void {
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/list' => fn () => [200, ['result' => ['tools' => []]]],
+        ]), $captured);
+        $server = $this->makeServer();
+
+        $service->listTools($server);
+        $service->listTools($server);
+
+        $this->assertSame(['server/discover', 'tools/list', 'tools/list'], array_map(fn ($c) => $c['body']['method'], $captured));
+    }
+
+    /**
+     * A legacy server answers the probe with an error that is not a modern
+     * one, and the client falls back to the handshake (Streamable HTTP ›
+     * Backward Compatibility). Legacy requests carry no `_meta` envelope.
+     */
+    public function testLegacyServerFallsBackToInitialize(): void {
+        $captured = [];
+        $service = $this->fakeMcpServer($this->legacyOnly([['name' => 'a']]), $captured);
+        $server = $this->makeServer();
+
+        $this->assertSame(['a'], array_column($service->listTools($server), 'name'));
+
+        $this->assertSame(
+            ['server/discover', 'initialize', 'notifications/initialized', 'tools/list'],
+            array_map(fn ($c) => $c['body']['method'], $captured)
+        );
+        $this->assertSame(McpClientService::ERA_LEGACY, $service->getEra($server));
+        $this->assertSame('2025-06-18', $service->getProtocolVersion($server));
+        $this->assertArrayNotHasKey('_meta', $captured[1]['body']['params']);
+        $this->assertArrayNotHasKey('params', $captured[3]['body']);
+        $this->assertArrayNotHasKey('mcp-method', $captured[3]['headers']);
+        $this->assertSame('2025-06-18', $captured[3]['headers']['mcp-protocol-version']);
+        $this->assertSame('should-not-be-echoed', $captured[3]['headers']['mcp-session-id']);
+    }
+
+    /**
+     * Anything but a DiscoverResult naming 2026-07-28 falls back: a non-JSON
+     * 404, method not found, a result for other versions, a 200 that is not
+     * JSON-RPC at all.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('legacyProbeAnswers')]
+    public function testProbeFallsBackOnAnythingButADiscoverResult(array $answer): void {
+        $captured = [];
+        $legacy = $this->legacyOnly();
+        $service = $this->fakeMcpServer(
+            fn (array $body, array $headers) => $body['method'] === 'server/discover' ? $answer : $legacy($body, $headers),
+            $captured
+        );
+        $server = $this->makeServer();
+
+        $service->listTools($server);
+
+        $this->assertSame('initialize', $captured[1]['body']['method']);
+        $this->assertSame(McpClientService::ERA_LEGACY, $service->getEra($server));
+    }
+
+    public static function legacyProbeAnswers(): array {
+        return [
+            'router 404' => [[404, null, 'Cannot POST /mcp']],
+            'method not found' => [[200, ['error' => ['code' => -32601, 'message' => 'Method not found']]]],
+            'other versions' => [[200, ['result' => ['supportedVersions' => ['2025-06-18']]]]],
+            'not JSON-RPC' => [[200, null, '<html>hello</html>']],
+            'unsupported, legacy in common' => [[400, ['error' => ['code' => -32022, 'message' => 'Unsupported',
+                'data' => ['supported' => ['2025-06-18']]]]]],
+        ];
+    }
+
+    /**
+     * Lifecycle: on UnsupportedProtocolVersion the client SHOULD pick a
+     * version from `data.supported` or surface an error. Nothing in common:
+     * no initialize is attempted.
+     */
+    public function testUnsupportedVersionWithNothingInCommonIsReported(): void {
+        $captured = [];
+        $service = $this->fakeMcpServer(fn () => [400, ['error' => ['code' => -32022, 'message' => 'Unsupported protocol version',
+            'data' => ['supported' => ['2027-03-01'], 'requested' => '2026-07-28']]]], $captured);
+
+        try {
+            $service->listTools($this->makeServer());
+            $this->fail('expected an exception');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('supports protocol versions 2027-03-01', $e->getMessage());
+            $this->assertStringContainsString('2026-07-28, 2025-06-18, 2025-03-26', $e->getMessage());
+        }
+        $this->assertCount(1, $captured);
+    }
+
+    /** A later -32022 means the server changed: the next request probes again. */
+    public function testUnsupportedVersionOnALaterRequestProbesAgain(): void {
+        $captured = [];
+        $calls = 0;
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/list' => function () use (&$calls) {
+                return ++$calls === 1
+                    ? [400, ['error' => ['code' => -32022, 'message' => 'Unsupported', 'data' => ['supported' => ['2026-07-28']]]]]
+                    : [200, ['result' => ['tools' => []]]];
+            },
+        ]), $captured);
+        $server = $this->makeServer();
+
+        try {
+            $service->listTools($server);
+            $this->fail('expected an exception');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('HTTP 400: JSON-RPC error -32022', $e->getMessage());
+        }
+        $this->assertNull($service->getEra($server));
+        $service->listTools($server);
+
+        $this->assertSame(
+            ['server/discover', 'tools/list', 'server/discover', 'tools/list'],
+            array_map(fn ($c) => $c['body']['method'], $captured)
+        );
+    }
+
+    /**
+     * Streamable HTTP › Custom Headers from Tool Parameters: annotated
+     * parameters go into Mcp-Param-{Name}, encoded per Value Encoding; a
+     * missing or null value sends no header.
+     */
+    public function testAnnotatedParametersAreMirroredIntoHeaders(): void {
+        $schema = ['type' => 'object', 'properties' => [
+            'region' => ['type' => 'string', 'x-mcp-header' => 'Region'],
+            'greeting' => ['type' => 'string', 'x-mcp-header' => 'Greeting'],
+            'limit' => ['type' => 'integer', 'x-mcp-header' => 'Limit'],
+            'note' => ['type' => ['string', 'null'], 'x-mcp-header' => 'Note'],
+            'absent' => ['type' => 'string', 'x-mcp-header' => 'Absent'],
+            'options' => ['type' => 'object', 'properties' => [
+                'dryRun' => ['type' => 'boolean', 'x-mcp-header' => 'Dry-Run'],
+            ]],
+        ]];
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/list' => fn () => [200, ['result' => ['tools' => [['name' => 'query', 'inputSchema' => $schema]]]]],
+            'tools/call' => fn () => [200, ['result' => ['content' => []]]],
+        ]), $captured);
+        $server = $this->makeServer();
+        $this->mapper->method('findAllEnabled')->willReturn([$server]);
+
+        $tools = $service->getAllTools();
+        $service->executeTool('query', [
+            'region' => 'us-west1',
+            'greeting' => 'Hello, 世界',
+            'limit' => 42,
+            'note' => null,
+            'options' => ['dryRun' => false],
+        ], $tools['mapping']);
+
+        $headers = end($captured)['headers'];
+        $this->assertSame('us-west1', $headers['mcp-param-region']);
+        $this->assertSame('=?base64?SGVsbG8sIOS4lueVjA==?=', $headers['mcp-param-greeting']);
+        $this->assertSame('42', $headers['mcp-param-limit']);
+        $this->assertSame('false', $headers['mcp-param-dry-run']);
+        $this->assertArrayNotHasKey('mcp-param-note', $headers);
+        $this->assertArrayNotHasKey('mcp-param-absent', $headers);
+    }
+
+    /**
+     * Tools › x-mcp-header: a client MUST exclude a tool whose annotations
+     * break the constraints from tools/list, and SHOULD log a warning.
+     */
+    public function testToolsWithInvalidHeaderAnnotationsAreLeftOut(): void {
+        $tool = fn (string $name, array $properties) => ['name' => $name, 'inputSchema' => ['type' => 'object', 'properties' => $properties]];
+        $tools = [
+            $tool('ok', ['a' => ['type' => 'string', 'x-mcp-header' => 'A']]),
+            $tool('number', ['a' => ['type' => 'number', 'x-mcp-header' => 'A']]),
+            $tool('empty', ['a' => ['type' => 'string', 'x-mcp-header' => '']]),
+            $tool('space', ['a' => ['type' => 'string', 'x-mcp-header' => 'Bad Name']]),
+            $tool('duplicate', ['a' => ['type' => 'string', 'x-mcp-header' => 'Same'], 'b' => ['type' => 'string', 'x-mcp-header' => 'same']]),
+            $tool('items', ['a' => ['type' => 'array', 'items' => ['type' => 'string', 'x-mcp-header' => 'A']]]),
+            $tool('anyOf', ['a' => ['anyOf' => [['type' => 'string', 'x-mcp-header' => 'A']]]]),
+            ['name' => 'defs', 'inputSchema' => ['type' => 'object', '$defs' => ['x' => ['type' => 'string', 'x-mcp-header' => 'A']]]],
+        ];
+        $logger = $this->createStub(LoggerInterface::class);
+        $warned = [];
+        $logger->method('warning')->willReturnCallback(function (string $message, array $context) use (&$warned): void {
+            $warned[] = $context['tool'];
+        });
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/list' => fn () => [200, ['result' => ['tools' => $tools]]],
+        ]), $captured, $logger);
+
+        $this->assertSame(['ok'], array_column($service->listTools($this->makeServer()), 'name'));
+        $this->assertSame(['number', 'empty', 'space', 'duplicate', 'items', 'anyOf', 'defs'], $warned);
+    }
+
+    /** The annotation is a Streamable HTTP feature: a legacy server's tools are kept as they are. */
+    public function testLegacyServerToolsAreNotCheckedForHeaderAnnotations(): void {
+        $captured = [];
+        $service = $this->fakeMcpServer($this->legacyOnly([
+            ['name' => 'number', 'inputSchema' => ['type' => 'object', 'properties' => ['a' => ['type' => 'number', 'x-mcp-header' => 'A']]]],
+        ]), $captured);
+
+        $this->assertCount(1, $service->listTools($this->makeServer()));
+    }
+
+    /**
+     * Streamable HTTP: on HeaderMismatch (-32020) the client SHOULD call
+     * tools/list for the tool's current inputSchema and retry.
+     */
+    public function testHeaderMismatchRefetchesTheSchemaAndRetries(): void {
+        $schema = ['type' => 'object', 'properties' => ['region' => ['type' => 'string', 'x-mcp-header' => 'Region']]];
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/list' => fn () => [200, ['result' => ['tools' => [['name' => 'query', 'inputSchema' => $schema]]]]],
+            'tools/call' => fn (array $body, array $headers) => isset($headers['mcp-param-region'])
+                ? [200, ['result' => ['content' => [['type' => 'text', 'text' => 'done']]]]]
+                : [400, ['error' => ['code' => -32020, 'message' => 'Header mismatch: Mcp-Param-Region missing']]],
+        ]), $captured);
+
+        // Called with a stale schema that has no annotation.
+        $result = $service->callTool($this->makeServer(), 'query', ['region' => 'eu'], ['type' => 'object']);
+
+        $this->assertSame('done', $result['content'][0]['text']);
+        $this->assertSame(
+            ['server/discover', 'tools/call', 'tools/list', 'tools/call'],
+            array_map(fn ($c) => $c['body']['method'], $captured)
+        );
+        $this->assertSame('eu', $captured[3]['headers']['mcp-param-region']);
+    }
+
+    /**
+     * MRTR: inputRequests this client declared no capability for cannot be
+     * answered; the call ends as a tool error rather than a protocol failure.
+     */
+    public function testInputRequiredWithInputRequestsIsAToolError(): void {
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/call' => fn () => [200, ['result' => ['resultType' => 'input_required',
+                'inputRequests' => ['login' => ['method' => 'elicitation/create', 'params' => ['message' => 'Name?']]],
+                'requestState' => 'opaque']]],
+        ]), $captured);
+
+        $result = $service->callTool($this->makeServer(), 'deploy', []);
+
+        $this->assertTrue($result['isError']);
+        $this->assertStringContainsString('asked for user input', $result['content'][0]['text']);
+        $this->assertCount(2, $captured);
+    }
+
+    /**
+     * MRTR: without inputRequests the client MAY retry at once; requestState
+     * is echoed exactly and the retry gets a new id.
+     */
+    public function testInputRequiredWithOnlyRequestStateIsRetriedWithIt(): void {
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/call' => fn (array $body) => isset($body['params']['requestState'])
+                ? [200, ['result' => ['resultType' => 'complete', 'content' => [['type' => 'text', 'text' => 'done']]]]]
+                : [200, ['result' => ['resultType' => 'input_required', 'requestState' => 'state-1']]],
+        ]), $captured);
+
+        $result = $service->callTool($this->makeServer(), 'deploy', ['x' => 1]);
+
+        $this->assertSame('done', $result['content'][0]['text']);
+        $this->assertCount(3, $captured);
+        $this->assertSame('state-1', $captured[2]['body']['params']['requestState']);
+        $this->assertSame(['x' => 1], $captured[2]['body']['params']['arguments']);
+        $this->assertNotSame($captured[1]['body']['id'], $captured[2]['body']['id']);
+    }
+
+    /** MRTR retries that keep asking end after a few rounds. */
+    public function testInputRequiredRetriesAreBounded(): void {
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/call' => fn () => [200, ['result' => ['resultType' => 'input_required', 'requestState' => 'again']]],
+        ]), $captured);
+
+        $result = $service->callTool($this->makeServer(), 'deploy', []);
+
+        $this->assertTrue($result['isError']);
+        $this->assertCount(1 + 1 + 3, $captured);
+    }
+
+    /**
+     * Overview › Result Responses: an unrecognized resultType MUST be
+     * considered invalid, and input_required is only allowed on tools/call,
+     * prompts/get and resources/read.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidResultTypes')]
+    public function testInvalidResultTypeOnToolsListFails(string $resultType): void {
+        $captured = [];
+        $service = $this->fakeMcpServer($this->modernOnly([
+            'tools/list' => fn () => [200, ['result' => ['resultType' => $resultType, 'tools' => []]]],
+        ]), $captured);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageIsOrContains('resultType "' . $resultType . '"');
+        $service->listTools($this->makeServer());
+    }
+
+    public static function invalidResultTypes(): array {
+        return ['unknown' => ['partial'], 'input_required on tools/list' => ['input_required']];
+    }
+
+    /** Streamable HTTP › Value Encoding, the spec's own examples. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('headerValues')]
+    public function testHeaderValueEncoding(string $value, string $expected): void {
+        $this->assertSame($expected, \OCA\AIquila\Service\McpRequestHeaders::encodeValue($value));
+    }
+
+    public static function headerValues(): array {
+        return [
+            'plain' => ['us-west1', 'us-west1'],
+            'inner space' => ['Hello World', 'Hello World'],
+            'non-ASCII' => ['Hello, 世界', '=?base64?SGVsbG8sIOS4lueVjA==?='],
+            'padded' => [' padded ', '=?base64?IHBhZGRlZCA=?='],
+            'newline' => ["line1\nline2", '=?base64?bGluZTEKbGluZTI=?='],
+            'sentinel' => ['=?base64?literal?=', '=?base64?PT9iYXNlNjQ/bGl0ZXJhbD89?='],
+        ];
+    }
+
+    /** Mcp-Name comes from params.uri for resources/read and is encoded like any value. */
+    public function testMcpNameSourcesAndEncoding(): void {
+        $headers = \OCA\AIquila\Service\McpRequestHeaders::class;
+        $this->assertSame('file:///a.txt', $headers::name('resources/read', ['uri' => 'file:///a.txt']));
+        $this->assertSame('greet', $headers::name('prompts/get', ['name' => 'greet']));
+        $this->assertSame('=?base64?d8OkcnRl?=', $headers::name('tools/call', ['name' => 'wärte']));
+        $this->assertNull($headers::name('tools/list', []));
     }
 }
