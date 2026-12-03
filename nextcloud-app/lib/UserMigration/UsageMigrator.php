@@ -134,8 +134,16 @@ class UsageMigrator implements IMigrator, ISizeEstimationMigrator {
         $stat->setOutputTokens(self::tokens($row['output_tokens'] ?? 0) ?? 0);
         $stat->setCacheCreationTokens(self::tokens($row['cache_creation_tokens'] ?? null));
         $stat->setCacheReadTokens(self::tokens($row['cache_read_tokens'] ?? null));
+        // Batch and fast-mode rows are priced differently; exports from before
+        // these columns existed have neither.
+        $stat->setServiceTier(self::label($row['service_tier'] ?? null));
+        $stat->setSpeed(self::label($row['speed'] ?? null));
         $stat->setCreatedAt($time);
         return $stat;
+    }
+
+    private static function label(mixed $value): ?string {
+        return is_string($value) && $value !== '' ? mb_substr($value, 0, 16) : null;
     }
 
     private static function tokens(mixed $value): ?int {

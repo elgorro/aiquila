@@ -63,6 +63,8 @@ class UsageExportServiceTest extends TestCase {
             'output_tokens' => 10 + $id,
             'cache_creation_tokens' => $cache,
             'cache_read_tokens' => $cache,
+            'service_tier' => $type === 'coworker' ? 'batch' : null,
+            'speed' => null,
         ];
     }
 
@@ -98,17 +100,17 @@ class UsageExportServiceTest extends TestCase {
             [
                 'timestamp' => '2026-01-01T00:00:00Z', 'provider' => 'anthropic', 'model' => 'claude-opus-5',
                 'request_type' => 'chat', 'conversation_id' => 7, 'input_tokens' => 101, 'output_tokens' => 11,
-                'cache_creation_tokens' => null, 'cache_read_tokens' => null,
+                'cache_creation_tokens' => null, 'cache_read_tokens' => null, 'service_tier' => null, 'speed' => null,
             ],
             [
                 'timestamp' => '2026-01-01T01:01:01Z', 'provider' => null, 'model' => 'mistral-large',
                 'request_type' => 'task', 'conversation_id' => null, 'input_tokens' => 102, 'output_tokens' => 12,
-                'cache_creation_tokens' => 50, 'cache_read_tokens' => 50,
+                'cache_creation_tokens' => 50, 'cache_read_tokens' => 50, 'service_tier' => null, 'speed' => null,
             ],
         ], $rows);
         // The personal export has no user column.
         $this->assertSame(
-            ['timestamp', 'provider', 'model', 'request_type', 'conversation_id', 'input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens'],
+            ['timestamp', 'provider', 'model', 'request_type', 'conversation_id', 'input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens', 'service_tier', 'speed'],
             $this->service()->columns($filter, false),
         );
     }

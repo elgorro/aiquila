@@ -6,6 +6,9 @@ declare(strict_types=1);
 namespace OCA\AIquila\Dashboard;
 
 use OCA\AIquila\Db\UsageStatMapper;
+use OCA\AIquila\Service\Pricing\CostEstimate;
+use OCA\AIquila\Service\Pricing\MoneyFormatter;
+use OCA\AIquila\Service\Pricing\UsageCost;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Dashboard\IAPIWidgetV2;
 use OCP\Dashboard\IButtonWidget;
@@ -18,8 +21,12 @@ use OCP\IUserSession;
 
 /**
  * Dashboard widget summarising token usage for the current user
- * (today / this week / all time), with a link to the usage export in the
- * personal settings.
+ * (today / this week / all time) and what it cost, with a link to the usage
+ * export in the personal settings.
+ *
+ * The cost is an estimate from the model pricing table (UsageCost). Tokens of
+ * a model without a price are counted but left out of the cost, and the item
+ * says so; a period with no priced tokens shows tokens only.
  */
 class UsageWidget extends AbstractAIquilaWidget implements IAPIWidgetV2, IButtonWidget {
     private const DAY = 86400;
@@ -31,6 +38,8 @@ class UsageWidget extends AbstractAIquilaWidget implements IAPIWidgetV2, IButton
         IUserSession $userSession,
         private readonly UsageStatMapper $usageStatMapper,
         private readonly ITimeFactory $timeFactory,
+        private readonly UsageCost $usageCost,
+        private readonly MoneyFormatter $money,
     ) {
         parent::__construct($l10n, $urlGenerator, $userSession);
     }
@@ -49,29 +58,52 @@ class UsageWidget extends AbstractAIquilaWidget implements IAPIWidgetV2, IButton
 
     public function getItemsV2(string $userId, ?string $since = null, int $limit = 7): WidgetItems {
         $now = $this->timeFactory->getTime();
-
-        $today = $this->usageStatMapper->sumTokensByUserSince($userId, $now - self::DAY);
-        $week = $this->usageStatMapper->sumTokensByUserSince($userId, $now - self::WEEK);
-        $total = $this->usageStatMapper->sumTokensByUser($userId);
-
         $link = $this->appUrl();
-        $items = [
-            $this->usageItem($this->l10n->t('Today'), $today['input_tokens'] + $today['output_tokens'], $link, '1'),
-            $this->usageItem($this->l10n->t('This week'), $week['input_tokens'] + $week['output_tokens'], $link, '2'),
-            $this->usageItem($this->l10n->t('All time'), $total['input_tokens'] + $total['output_tokens'], $link, '3'),
+
+        $periods = [
+            ['1', $this->l10n->t('Today'), $now - self::DAY],
+            ['2', $this->l10n->t('This week'), $now - self::WEEK],
+            ['3', $this->l10n->t('All time'), null],
         ];
+        $items = [];
+        foreach ($periods as [$sinceId, $title, $from]) {
+            $rows = $this->usageStatMapper->sumForCost($userId, $from);
+            $tokens = 0;
+            foreach ($rows as $row) {
+                $tokens += $row['input_tokens'] + $row['output_tokens'];
+            }
+            $items[] = new WidgetItem(
+                $title,
+                $this->subtitle($tokens, $this->usageCost->estimate($rows)),
+                $link,
+                $this->getIconUrl(),
+                $sinceId,
+            );
+        }
 
         return new WidgetItems($items, $this->l10n->t('No usage recorded yet'));
     }
 
-    private function usageItem(string $title, int $tokens, string $link, string $sinceId): WidgetItem {
-        return new WidgetItem(
-            $title,
-            $this->l10n->n('%n token', '%n tokens', $tokens),
-            $link,
-            $this->getIconUrl(),
-            $sinceId,
-        );
+    /**
+     * "1,234 tokens · ≈ 0,42 €", with one amount per currency ("≈ 0,42 € + $1.10")
+     * since prices are never converted, a note when some tokens had no price,
+     * and just the token count when none had one.
+     */
+    private function subtitle(int $tokens, CostEstimate $cost): string {
+        $count = $this->l10n->n('%n token', '%n tokens', $tokens);
+        if (!$cost->hasCost()) {
+            return $count;
+        }
+        $amounts = [];
+        foreach ($cost->costs as $currency => $amount) {
+            $amounts[] = $this->money->format($amount, (string)$currency, $this->l10n->getLocaleCode());
+        }
+        $money = implode(' + ', $amounts);
+        return $cost->isPartial()
+            // TRANSLATORS: %1$s is a token count, %2$s an estimated cost such as "0,42 €"
+            ? $this->l10n->t('%1$s · ≈ %2$s (some models unpriced)', [$count, $money])
+            // TRANSLATORS: %1$s is a token count, %2$s an estimated cost such as "0,42 €"
+            : $this->l10n->t('%1$s · ≈ %2$s', [$count, $money]);
     }
 
     /** @return list<WidgetButton> */

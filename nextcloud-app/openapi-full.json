@@ -188,6 +188,22 @@
                     }
                 }
             },
+            "CostAmount": {
+                "type": "object",
+                "required": [
+                    "currency",
+                    "amount"
+                ],
+                "properties": {
+                    "currency": {
+                        "type": "string"
+                    },
+                    "amount": {
+                        "type": "number",
+                        "format": "double"
+                    }
+                }
+            },
             "EffectiveSequence": {
                 "type": "object",
                 "required": [
@@ -278,6 +294,102 @@
                     "id": {
                         "type": "integer",
                         "format": "int64"
+                    }
+                }
+            },
+            "ModelPrice": {
+                "type": "object",
+                "required": [
+                    "model",
+                    "source",
+                    "priced",
+                    "currency",
+                    "input",
+                    "output",
+                    "cache_write",
+                    "cache_read",
+                    "fast_multiplier"
+                ],
+                "properties": {
+                    "model": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "type": "string",
+                        "enum": [
+                            "shipped",
+                            "override"
+                        ]
+                    },
+                    "priced": {
+                        "type": "boolean"
+                    },
+                    "currency": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "input": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    },
+                    "output": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    },
+                    "cache_write": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    },
+                    "cache_read": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    },
+                    "fast_multiplier": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    }
+                }
+            },
+            "ModelPricing": {
+                "type": "object",
+                "required": [
+                    "unit",
+                    "batch_multiplier",
+                    "models"
+                ],
+                "properties": {
+                    "unit": {
+                        "type": "string",
+                        "enum": [
+                            "per million tokens"
+                        ]
+                    },
+                    "batch_multiplier": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "models": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ModelPrice"
+                        }
                     }
                 }
             },
@@ -467,6 +579,120 @@
                         "enum": [
                             "stop",
                             "continue"
+                        ]
+                    }
+                }
+            },
+            "UsageCost": {
+                "type": "object",
+                "required": [
+                    "from",
+                    "to",
+                    "costs",
+                    "priced_tokens",
+                    "unpriced_tokens",
+                    "unpriced_models",
+                    "groups"
+                ],
+                "properties": {
+                    "from": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "format": "int64"
+                    },
+                    "to": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "format": "int64"
+                    },
+                    "costs": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CostAmount"
+                        }
+                    },
+                    "priced_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "unpriced_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "unpriced_models": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "groups": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/UsageCostGroup"
+                        }
+                    }
+                }
+            },
+            "UsageCostGroup": {
+                "type": "object",
+                "required": [
+                    "model",
+                    "service_tier",
+                    "speed",
+                    "input_tokens",
+                    "output_tokens",
+                    "cache_creation_tokens",
+                    "cache_read_tokens",
+                    "cost",
+                    "currency"
+                ],
+                "properties": {
+                    "model": {
+                        "type": "string"
+                    },
+                    "service_tier": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "speed": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "input_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "output_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "cache_creation_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "cache_read_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "cost": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    },
+                    "currency": {
+                        "type": [
+                            "string",
+                            "null"
                         ]
                     }
                 }
@@ -7133,6 +7359,112 @@
                                 "schema": {
                                     "type": "string",
                                     "format": "binary"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "A parameter is invalid",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "error",
+                                        "errorId"
+                                    ],
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "errorId": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/index.php/apps/aiquila/api/usage/cost": {
+            "get": {
+                "operationId": "usage_cost-cost",
+                "summary": "Estimated cost of the caller's own token usage",
+                "description": "Sums per model, service tier and speed, each with its cost and the currency of its price, and the totals: one per currency, since prices are never converted. A model without a price has `cost: null` and its tokens count in `unpriced_tokens`; `costs` is empty when no token had a price.",
+                "tags": [
+                    "usage_cost"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "Start, inclusive: ISO 8601 date (UTC day) or date-time with offset",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "End, exclusive; a bare date includes that whole day",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The estimate",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UsageCost"
                                 }
                             }
                         }
@@ -15193,6 +15525,499 @@
                 }
             }
         },
+        "/index.php/apps/aiquila/api/admin/usage/cost": {
+            "get": {
+                "operationId": "usage_cost-admin-cost",
+                "summary": "Estimated cost of the token usage of every user, or one user",
+                "description": "Same shape as the personal estimate. Without `user` it covers the whole instance, Talk guests included.\nThis endpoint requires admin access",
+                "tags": [
+                    "usage_cost"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "Start, inclusive: ISO 8601 date (UTC day) or date-time with offset",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "End, exclusive; a bare date includes that whole day",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "user",
+                        "in": "query",
+                        "description": "Only this user id",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The estimate",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UsageCost"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "A parameter is invalid",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "error",
+                                        "errorId"
+                                    ],
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "errorId": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Logged in account must be an admin",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/index.php/apps/aiquila/api/admin/pricing": {
+            "get": {
+                "operationId": "usage_cost-pricing",
+                "summary": "Get the model pricing table",
+                "description": "The shipped prices (USD) with the admin's overrides applied, per million tokens in each entry's `currency`. `source` says which an entry comes from; an override can also mark a model unpriced (`priced: false`).\nThis endpoint requires admin access",
+                "tags": [
+                    "usage_cost"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The pricing table",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ModelPricing"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Logged in account must be an admin",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "operationId": "usage_cost-set-pricing",
+                "summary": "Override the price of one model",
+                "description": "Replaces the shipped price for `model`, or prices a model the table does not know. With `priced` false the model becomes unpriced and its tokens show without a cost. Rates are per million tokens in `currency`, which is stored as given and never converted; the cache rates default to the input rate.\nThis endpoint requires admin access",
+                "tags": [
+                    "usage_cost"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": [
+                                    "model"
+                                ],
+                                "properties": {
+                                    "model": {
+                                        "type": "string",
+                                        "description": "Model id, as recorded in the usage table"
+                                    },
+                                    "priced": {
+                                        "type": "boolean",
+                                        "default": true,
+                                        "description": "False marks the model unpriced; the rates are then ignored"
+                                    },
+                                    "input": {
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ],
+                                        "format": "double",
+                                        "default": null,
+                                        "description": "Uncached input rate (required when priced)"
+                                    },
+                                    "output": {
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ],
+                                        "format": "double",
+                                        "default": null,
+                                        "description": "Output rate (required when priced)"
+                                    },
+                                    "cache_write": {
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ],
+                                        "format": "double",
+                                        "default": null,
+                                        "description": "Cache write rate"
+                                    },
+                                    "cache_read": {
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ],
+                                        "format": "double",
+                                        "default": null,
+                                        "description": "Cache read rate"
+                                    },
+                                    "fast_multiplier": {
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ],
+                                        "format": "double",
+                                        "default": null,
+                                        "description": "Price multiplier for fast-mode requests"
+                                    },
+                                    "currency": {
+                                        "type": "string",
+                                        "default": "USD",
+                                        "description": "ISO 4217 code the rates are in, such as USD or EUR"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The pricing table after the change",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ModelPricing"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The model id or a rate is invalid",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "error",
+                                        "errorId"
+                                    ],
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "errorId": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Logged in account must be an admin",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "operationId": "usage_cost-delete-pricing",
+                "summary": "Remove the price override of one model",
+                "description": "The shipped price applies again, or the model becomes unpriced when the table has none.\nThis endpoint requires admin access",
+                "tags": [
+                    "usage_cost"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "model",
+                        "in": "query",
+                        "description": "Model id of the override",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The pricing table after the change",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ModelPricing"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The model has no override",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "error",
+                                        "errorId"
+                                    ],
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "errorId": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Logged in account must be an admin",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/index.php/apps/aiquila/api/admin/mcp-servers": {
             "get": {
                 "operationId": "mcp_server-index",
@@ -16857,6 +17682,10 @@
         {
             "name": "usage_export",
             "description": "Downloads of the token usage in `aiquila_usage_stats`, as CSV or JSON. `/api/usage/export` is the caller's own usage and takes no user: there is no parameter through which a user could name anyone else. `/api/admin/usage/export` covers every user, or one user or group; the framework refuses it to non-admins with 403. The body streams (DownloadStreamResponse), so a year of per-request rows never sits in memory. Parameters are checked before the first byte; once streaming starts the status is 200."
+        },
+        {
+            "name": "usage_cost",
+            "description": "Estimated cost of the token usage in `aiquila_usage_stats`, and the model pricing table it is computed from. `/api/usage/cost` is the caller's own usage. `/api/admin/usage/cost` covers every user or one, and `/api/admin/pricing` reads and overrides the prices; the framework refuses those to non-admins with 403. Costs are estimates from the pricing table (UsageCost), in each price's own currency; a model with no price contributes tokens and no cost. See docs/analytics.md."
         },
         {
             "name": "batch_run",

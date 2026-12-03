@@ -51,50 +51,50 @@ class UsageStatMapper extends ChangeTrackingMapper {
     }
 
     /**
-     * @return array{input_tokens: int, output_tokens: int, cache_creation_tokens: int, cache_read_tokens: int}
+     * Token sums in `[$from, $to)` (null = open), one row per model × service
+     * tier × speed — the three things that set the price UsageCost bills them
+     * at. $userId null sums every user, Talk guests (stored under '') included.
+     *
+     * @return list<array{model: string, service_tier: ?string, speed: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens: int, cache_read_tokens: int}>
      */
-    public function sumTokensByUser(string $userId): array {
+    public function sumForCost(?string $userId, ?int $from = null, ?int $to = null): array {
         $qb = $this->db->getQueryBuilder();
-        $qb->selectAlias($qb->func()->sum('input_tokens'), 'total_input')
+        $qb->select('model', 'service_tier', 'speed')
+            ->selectAlias($qb->func()->sum('input_tokens'), 'total_input')
             ->selectAlias($qb->func()->sum('output_tokens'), 'total_output')
             ->selectAlias($qb->func()->sum('cache_creation_tokens'), 'total_cache_creation')
             ->selectAlias($qb->func()->sum('cache_read_tokens'), 'total_cache_read')
-            ->from($this->getTableName())
-            ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)));
+            ->from($this->getTableName());
+        if ($userId !== null) {
+            $qb->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)));
+        }
+        if ($from !== null) {
+            $qb->andWhere($qb->expr()->gte('created_at', $qb->createNamedParameter($from, IQueryBuilder::PARAM_INT)));
+        }
+        if ($to !== null) {
+            $qb->andWhere($qb->expr()->lt('created_at', $qb->createNamedParameter($to, IQueryBuilder::PARAM_INT)));
+        }
+        $qb->groupBy('model', 'service_tier', 'speed')
+            ->orderBy('model', 'ASC')
+            ->addOrderBy('service_tier', 'ASC')
+            ->addOrderBy('speed', 'ASC');
 
         $result = $qb->executeQuery();
-        $row = $result->fetch();
+        $rows = [];
+        while (($row = $result->fetch()) !== false) {
+            $rows[] = [
+                'model' => (string)($row['model'] ?? ''),
+                'service_tier' => self::nullableString($row['service_tier'] ?? null),
+                'speed' => self::nullableString($row['speed'] ?? null),
+                'input_tokens' => (int)($row['total_input'] ?? 0),
+                'output_tokens' => (int)($row['total_output'] ?? 0),
+                'cache_creation_tokens' => (int)($row['total_cache_creation'] ?? 0),
+                'cache_read_tokens' => (int)($row['total_cache_read'] ?? 0),
+            ];
+        }
         $result->closeCursor();
 
-        return [
-            'input_tokens' => (int)($row['total_input'] ?? 0),
-            'output_tokens' => (int)($row['total_output'] ?? 0),
-            'cache_creation_tokens' => (int)($row['total_cache_creation'] ?? 0),
-            'cache_read_tokens' => (int)($row['total_cache_read'] ?? 0),
-        ];
-    }
-
-    /**
-     * Sum input/output tokens for a user since a given Unix timestamp (inclusive).
-     *
-     * @return array{input_tokens: int, output_tokens: int}
-     */
-    public function sumTokensByUserSince(string $userId, int $since): array {
-        $qb = $this->db->getQueryBuilder();
-        $qb->selectAlias($qb->func()->sum('input_tokens'), 'total_input')
-            ->selectAlias($qb->func()->sum('output_tokens'), 'total_output')
-            ->from($this->getTableName())
-            ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
-            ->andWhere($qb->expr()->gte('created_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)));
-
-        $result = $qb->executeQuery();
-        $row = $result->fetch();
-        $result->closeCursor();
-
-        return [
-            'input_tokens' => (int)($row['total_input'] ?? 0),
-            'output_tokens' => (int)($row['total_output'] ?? 0),
-        ];
+        return $rows;
     }
 
     /**
@@ -163,12 +163,12 @@ class UsageStatMapper extends ChangeTrackingMapper {
      * One page of $userId's rows matching $filter, oldest first, after row id
      * $afterId (keyset pagination: the caller passes the last id it got).
      *
-     * @return list<array{id: int, created_at: int, provider: ?string, model: string, request_type: string, conversation_id: ?int, input_tokens: int, output_tokens: int, cache_creation_tokens: ?int, cache_read_tokens: ?int}>
+     * @return list<array{id: int, created_at: int, provider: ?string, model: string, request_type: string, conversation_id: ?int, input_tokens: int, output_tokens: int, cache_creation_tokens: ?int, cache_read_tokens: ?int, service_tier: ?string, speed: ?string}>
      */
     public function exportRequestPage(string $userId, UsageExportFilter $filter, int $afterId, int $limit): array {
         $qb = $this->db->getQueryBuilder();
         $qb->select('id', 'created_at', 'provider', 'model', 'request_type', 'conversation_id',
-            'input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens')
+            'input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens', 'service_tier', 'speed')
             ->from($this->getTableName())
             ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
             ->andWhere($qb->expr()->gt('id', $qb->createNamedParameter($afterId, IQueryBuilder::PARAM_INT)));
@@ -190,6 +190,8 @@ class UsageStatMapper extends ChangeTrackingMapper {
                 'output_tokens' => (int)$row['output_tokens'],
                 'cache_creation_tokens' => self::nullableInt($row['cache_creation_tokens'] ?? null),
                 'cache_read_tokens' => self::nullableInt($row['cache_read_tokens'] ?? null),
+                'service_tier' => self::nullableString($row['service_tier'] ?? null),
+                'speed' => self::nullableString($row['speed'] ?? null),
             ];
         }
         $result->closeCursor();

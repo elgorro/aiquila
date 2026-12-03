@@ -1734,6 +1734,31 @@ class ClaudeServiceTest extends TestCase {
         $this->assertSame([], $events[2]['citations']);
     }
 
+    /** The usage row prices fast mode and batch differently, so the done event carries both. */
+    public function testChatWithToolsStreamReportsSpeedAndServiceTier(): void {
+        $this->configWithApiKey();
+
+        $usage = (object)['inputTokens' => 5, 'cacheCreationInputTokens' => 0, 'cacheReadInputTokens' => 0,
+            'serviceTier' => 'standard', 'speed' => 'fast'];
+        $this->testable->stubStreamEvents = [
+            TestableClaudeSDKService::streamEvent('message_start', ['message' => (object)['usage' => $usage]]),
+            $this->evText(0),
+            $this->evTextDelta(0, 'Fast.'),
+            $this->evBlockStop(0),
+            $this->evMessageDelta('end_turn', 1),
+        ];
+
+        $events = iterator_to_array(
+            $this->testable->chatWithToolsStream([['role' => 'user', 'content' => 'Hi']], [], fn ($n, $i) => [], null, 'testuser'),
+            false,
+        );
+
+        $done = end($events);
+        $this->assertSame('done', $done['type']);
+        $this->assertSame('fast', $done['usage']['speed']);
+        $this->assertSame('standard', $done['usage']['service_tier']);
+    }
+
     public function testChatWithToolsStreamRunsToolLoopAcrossIterations(): void {
         $this->configWithApiKey();
 

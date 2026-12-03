@@ -42,6 +42,8 @@ final class UsageStatMapperTest extends IntegrationTestCase {
             'conversationId' => 42,
             'cacheCreationTokens' => 7,
             'cacheReadTokens' => 3,
+            'serviceTier' => 'batch',
+            'speed' => 'fast',
         ]);
 
         $rows = $this->mapper->findByUser($this->user);
@@ -56,6 +58,8 @@ final class UsageStatMapperTest extends IntegrationTestCase {
         $this->assertSame(42, $row->getConversationId());
         $this->assertSame(7, $row->getCacheCreationTokens());
         $this->assertSame(3, $row->getCacheReadTokens());
+        $this->assertSame('batch', $row->getServiceTier());
+        $this->assertSame('fast', $row->getSpeed());
         $this->assertSame(self::MONDAY, $row->getCreatedAt());
     }
 
@@ -79,30 +83,49 @@ final class UsageStatMapperTest extends IntegrationTestCase {
         $this->assertSame(1, $this->mapper->countByUser($this->user . '-other'));
     }
 
-    public function testSumTokensByUser(): void {
-        $this->assertSame(
-            ['input_tokens' => 0, 'output_tokens' => 0, 'cache_creation_tokens' => 0, 'cache_read_tokens' => 0],
-            $this->mapper->sumTokensByUser($this->user),
-        );
+    public function testSumForCostGroupsByModelTierAndSpeed(): void {
+        $this->assertSame([], $this->mapper->sumForCost($this->user));
 
         $this->stat(['inputTokens' => 100, 'outputTokens' => 20, 'cacheCreationTokens' => 4]);
         $this->stat(['inputTokens' => 50, 'outputTokens' => 5, 'cacheReadTokens' => 9]);
+        $this->stat(['inputTokens' => 1, 'outputTokens' => 1, 'serviceTier' => 'batch']);
+        $this->stat(['inputTokens' => 2, 'outputTokens' => 2, 'speed' => 'fast']);
+        $this->stat(['userId' => $this->user . '-other', 'inputTokens' => 1000]);
 
+        $rows = $this->mapper->sumForCost($this->user);
+        $this->assertCount(3, $rows);
+        $byKey = [];
+        foreach ($rows as $row) {
+            $byKey[($row['service_tier'] ?? '-') . '|' . ($row['speed'] ?? '-')] = $row;
+        }
         $this->assertSame(
-            ['input_tokens' => 150, 'output_tokens' => 25, 'cache_creation_tokens' => 4, 'cache_read_tokens' => 9],
-            $this->mapper->sumTokensByUser($this->user),
+            ['model' => 'model-a', 'service_tier' => null, 'speed' => null, 'input_tokens' => 150, 'output_tokens' => 25, 'cache_creation_tokens' => 4, 'cache_read_tokens' => 9],
+            $byKey['-|-'],
         );
+        $this->assertSame(1, $byKey['batch|-']['input_tokens']);
+        $this->assertSame(2, $byKey['-|fast']['input_tokens']);
     }
 
-    public function testSumTokensByUserSinceIncludesTheBoundary(): void {
+    public function testSumForCostHonoursAHalfOpenRange(): void {
         $this->stat(['createdAt' => self::MONDAY - 1, 'inputTokens' => 1000]);
         $this->stat(['createdAt' => self::MONDAY, 'inputTokens' => 30, 'outputTokens' => 3]);
         $this->stat(['createdAt' => self::MONDAY + 10, 'inputTokens' => 70, 'outputTokens' => 7]);
+        $this->stat(['createdAt' => self::MONDAY + 20, 'inputTokens' => 5000]);
 
-        $this->assertSame(
-            ['input_tokens' => 100, 'output_tokens' => 10],
-            $this->mapper->sumTokensByUserSince($this->user, self::MONDAY),
-        );
+        $rows = $this->mapper->sumForCost($this->user, self::MONDAY, self::MONDAY + 20);
+        $this->assertCount(1, $rows);
+        $this->assertSame([100, 10], [$rows[0]['input_tokens'], $rows[0]['output_tokens']]);
+    }
+
+    /** Without a user it sums everyone: compare against the rows already in the stack. */
+    public function testSumForCostWithoutAUser(): void {
+        $model = 'model-' . $this->user;
+        $this->stat(['model' => $model, 'inputTokens' => 3]);
+        $this->stat(['model' => $model, 'userId' => $this->user . '-other', 'inputTokens' => 4]);
+
+        $mine = array_values(array_filter($this->mapper->sumForCost(null), static fn (array $r): bool => $r['model'] === $model));
+        $this->assertCount(1, $mine);
+        $this->assertSame(7, $mine[0]['input_tokens']);
     }
 
     public function testSumTokensByModelAndTypeGroups(): void {

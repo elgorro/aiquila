@@ -3,8 +3,8 @@
 Anthropic's prompt cache is a **prefix match**: the cache key is the exact bytes
 of the rendered prompt up to a `cache_control` breakpoint. A breakpoint marks a
 position; a later request that renders the same bytes up to that position reads
-them back at roughly a tenth of the input price instead of paying for them
-again. Any byte that changes ahead of a breakpoint invalidates it.
+them back at a tenth of the input price or less (0.025× to 0.1×, depending on
+the model) instead of paying for them again. Any byte that changes ahead of a breakpoint invalidates it.
 
 Render order is `tools` → `system` → `messages`, and a request may carry at most
 **four** breakpoints. A fifth is a hard `400`.
@@ -212,14 +212,14 @@ occ aiquila:configure --show          # reports the current value
 
 Every response carries the numbers, and AIquila persists them per message:
 
-- `cache_creation_tokens` — written to cache this request (billed at ~1.25×)
-- `cache_read_tokens` — served from cache this request (billed at ~0.1×)
+- `cache_creation_tokens` — written to cache this request (billed at 1.25× input)
+- `cache_read_tokens` — served from cache this request (billed at 0.025×–0.1× input, by model)
 - `input_tokens` — the uncached remainder only
 
 Total prompt size is the sum of all three, not `input_tokens` alone. They are
-shown per message in the chat UI, aggregated by the usage dashboard widget, and
-exported to Prometheus by the OpenMetrics endpoint (see
-[Monitoring](../monitoring.md)).
+shown per message in the chat UI, aggregated and priced by the usage dashboard
+widget (see [Usage analytics](../analytics.md)), and exported to Prometheus by the
+OpenMetrics endpoint (see [Monitoring](../monitoring.md)).
 
 The healthy signature in a multi-turn loop is `cache_read_tokens` covering the
 whole prior prefix and growing turn over turn, with `cache_creation_tokens`

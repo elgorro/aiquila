@@ -174,7 +174,8 @@ class BatchTestableService extends ClaudeSDKService {
             $p = $ref->getProperty($prop);
             $p->setValue($msg, $val);
         }
-        $usage = Usage::with(null, null, null, null, 5, 7, null, null, null, null);
+        // The API reports `service_tier: batch` on every batch result.
+        $usage = Usage::with(null, null, null, null, 5, 7, null, null, 'batch', null);
         $up = $ref->getProperty('usage');
         $up->setValue($msg, $usage);
 
@@ -215,6 +216,9 @@ class ClaudeSDKServiceBatchTest extends TestCase {
         $this->assertSame('a concise summary', $result['response']);
         $this->assertSame(5, $result['usage']['input_tokens']);
         $this->assertSame(7, $result['usage']['output_tokens']);
+        // Carried to the usage row, which prices it at the batch discount.
+        $this->assertSame('batch', $result['usage']['service_tier']);
+        $this->assertNull($result['usage']['speed']);
         $this->assertSame([], $result['citations']);
         $this->assertSame(1, $svc->createCalls);
         $this->assertSame(1, $svc->retrieveCalls);

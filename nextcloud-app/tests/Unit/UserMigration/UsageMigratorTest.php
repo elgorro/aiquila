@@ -31,9 +31,11 @@ class UsageMigratorTest extends TestCase {
         $mapper->method('exportRequestPage')->willReturnCallback(
             static fn (string $userId, UsageExportFilter $f, int $afterId): array => $afterId > 0 || $userId !== 'alice' ? [] : [
                 ['id' => 1, 'created_at' => 1767225600, 'provider' => 'anthropic', 'model' => 'claude-opus-5', 'request_type' => 'chat',
-                    'conversation_id' => 7, 'input_tokens' => 120, 'output_tokens' => 30, 'cache_creation_tokens' => null, 'cache_read_tokens' => 900],
+                    'conversation_id' => 7, 'input_tokens' => 120, 'output_tokens' => 30, 'cache_creation_tokens' => null, 'cache_read_tokens' => 900,
+                    'service_tier' => 'batch', 'speed' => 'fast'],
                 ['id' => 2, 'created_at' => 1767229200, 'provider' => null, 'model' => 'mistral-large', 'request_type' => 'task',
-                    'conversation_id' => null, 'input_tokens' => 5, 'output_tokens' => 6, 'cache_creation_tokens' => null, 'cache_read_tokens' => null],
+                    'conversation_id' => null, 'input_tokens' => 5, 'output_tokens' => 6, 'cache_creation_tokens' => null, 'cache_read_tokens' => null,
+                    'service_tier' => null, 'speed' => null],
             ],
         );
         $mapper->method('insert')->willReturnCallback(function (UsageStat $row): UsageStat {
@@ -98,9 +100,12 @@ class UsageMigratorTest extends TestCase {
         $this->assertSame(30, $first->getOutputTokens());
         $this->assertNull($first->getCacheCreationTokens());
         $this->assertSame(900, $first->getCacheReadTokens());
+        // Tier and speed survive, so the cost estimate stays the same.
+        $this->assertSame(['batch', 'fast'], [$first->getServiceTier(), $first->getSpeed()]);
         // Conversation ids belong to the old instance.
         $this->assertNull($first->getConversationId());
         $this->assertNull($second->getProvider());
+        $this->assertSame([null, null], [$second->getServiceTier(), $second->getSpeed()]);
     }
 
     public function testImportSkipsRowsItDidNotWrite(): void {

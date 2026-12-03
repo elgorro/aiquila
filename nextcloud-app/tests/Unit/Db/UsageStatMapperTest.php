@@ -80,27 +80,33 @@ class UsageStatMapperTest extends MapperTestCase {
         $mapper->findByUser('eve');
     }
 
-    public function testSumTokensByUserReturnsCorrectTotals(): void {
+    public function testSumForCostGroupsByPriceDeterminants(): void {
+        $this->mockQueryBuilder();
         $this->qb->method('executeQuery')->willReturn($this->result);
-        $this->result->method('fetch')
-            ->willReturn(['total_input' => '1500', 'total_output' => '750', 'total_cache_creation' => '100', 'total_cache_read' => '200']);
+        $this->result->method('fetch')->willReturnOnConsecutiveCalls(
+            ['model' => 'claude-opus-5-5', 'service_tier' => 'batch', 'speed' => null, 'total_input' => '1500', 'total_output' => '750', 'total_cache_creation' => '100', 'total_cache_read' => '200'],
+            // Rows from before tier and speed were recorded; SUM over NULL cache columns is NULL.
+            ['model' => 'mistral-large-latest', 'service_tier' => null, 'speed' => '', 'total_input' => '20', 'total_output' => '10', 'total_cache_creation' => null, 'total_cache_read' => null],
+            false,
+        );
         $this->result->method('closeCursor')->willReturn(true);
+        $this->qb->expects($this->once())->method('groupBy')->with('model', 'service_tier', 'speed')->willReturnSelf();
 
-        $mapper = new UsageStatMapper($this->db);
-        $totals = $mapper->sumTokensByUser('eve');
+        $rows = (new UsageStatMapper($this->db))->sumForCost('eve', 100, 200);
 
-        $this->assertEquals(['input_tokens' => 1500, 'output_tokens' => 750, 'cache_creation_tokens' => 100, 'cache_read_tokens' => 200], $totals);
+        $this->assertSame([
+            ['model' => 'claude-opus-5-5', 'service_tier' => 'batch', 'speed' => null, 'input_tokens' => 1500, 'output_tokens' => 750, 'cache_creation_tokens' => 100, 'cache_read_tokens' => 200],
+            ['model' => 'mistral-large-latest', 'service_tier' => null, 'speed' => null, 'input_tokens' => 20, 'output_tokens' => 10, 'cache_creation_tokens' => 0, 'cache_read_tokens' => 0],
+        ], $rows);
     }
 
-    public function testSumTokensByUserReturnsZeroWhenNoRows(): void {
+    public function testSumForCostWithoutAUserCoversEveryone(): void {
+        $this->mockQueryBuilder();
         $this->qb->method('executeQuery')->willReturn($this->result);
         $this->result->method('fetch')->willReturn(false);
-        $this->result->method('closeCursor')->willReturn(true);
+        $this->qb->expects($this->never())->method('andWhere');
 
-        $mapper = new UsageStatMapper($this->db);
-        $totals = $mapper->sumTokensByUser('eve');
-
-        $this->assertEquals(['input_tokens' => 0, 'output_tokens' => 0, 'cache_creation_tokens' => 0, 'cache_read_tokens' => 0], $totals);
+        $this->assertSame([], (new UsageStatMapper($this->db))->sumForCost(null));
     }
 
     public function testSumTokensByModelAndTypeAggregatesRows(): void {
