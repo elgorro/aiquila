@@ -413,13 +413,35 @@ instance, so connect a server only with credentials every user may act under.
 > (mail, calendars, contacts, files) this way. Every user could then read and change the
 > data of whoever signed in.
 
-AIquila speaks MCP revisions `2025-06-18` and `2025-03-26`. It offers the newer one, and
-the server picks one of the two. A server that answers with any other revision is
-reported as an error.
+AIquila speaks MCP revision
+[`2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28) and the older
+handshake revisions `2025-06-18` and `2025-03-26`. The first request to a server is
+`server/discover`:
 
-When a stateful server ends a session (it answers the session's ID with `404`), AIquila
-opens a new session and sends the request once more. A `404` to a request without a
-session, or a second one right after the new session opened, is reported as an error.
+- **The server lists `2026-07-28`.** AIquila uses that revision. There is no handshake
+  and no session: each request carries the version, client capabilities and client info
+  in `_meta`, plus the `MCP-Protocol-Version`, `Mcp-Method` and (for `tools/call`)
+  `Mcp-Name` headers. Tool parameters marked `x-mcp-header` are also sent as
+  `Mcp-Param-*` headers. A tool whose `x-mcp-header` marks break the spec's rules is
+  left out of the tool list, and a warning naming it is logged.
+- **Any other answer.** AIquila falls back to `initialize`. It offers `2025-06-18`, and
+  the server picks one of the two older revisions. A server that answers with any other
+  revision is reported as an error. So is one that rejects `server/discover` as an
+  unsupported version and names none that AIquila speaks.
+
+The answer is kept for the rest of the PHP request. A server that later rejects the
+revision as unsupported is probed again on its next request.
+
+On `2026-07-28` a tool call can come back asking for user input. AIquila declares no
+elicitation, sampling or roots support, so it cannot answer and reports the call as a
+tool error. A call that only asks to be sent again with the server's `requestState` is
+resent, up to three times. A `HeaderMismatch` error makes AIquila fetch the tool list
+again and retry the call once with the tool's current schema.
+
+When a stateful server on an older revision ends a session (it answers the session's ID
+with `404`), AIquila opens a new session and sends the request once more. A `404` to a
+request without a session, or a second one right after the new session opened, is
+reported as an error.
 
 Each entry takes one of three authentication types:
 
