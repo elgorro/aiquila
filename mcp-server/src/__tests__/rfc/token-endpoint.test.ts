@@ -3,7 +3,7 @@
 // The token endpoint: RFC 6749 §4.1.3, §5 and §6, PKCE verification
 // (RFC 7636 §4.6), resource indicators (RFC 8707), refresh token rotation
 // and reuse detection (RFC 9700 §4.14.2), and the OAuth 2.1 profile
-// (draft-ietf-oauth-v2-1-16).
+// (draft-ietf-oauth-v2-1-17).
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import {

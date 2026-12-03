@@ -3,7 +3,7 @@
 // The authorization endpoint and the Nextcloud sign-in behind it: RFC 6749
 // §3.1 and §4.1, PKCE (RFC 7636), the iss response parameter (RFC 9207),
 // native-app redirects (RFC 8252), and the OAuth 2.1 profile
-// (draft-ietf-oauth-v2-1-16). The user signs in through Nextcloud Login Flow v2.
+// (draft-ietf-oauth-v2-1-17). The user signs in through Nextcloud Login Flow v2.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {

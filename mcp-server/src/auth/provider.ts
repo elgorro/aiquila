@@ -543,7 +543,7 @@ export class NextcloudOAuthProvider {
       );
       throw new OAuthError(OAuthErrorCode.InvalidGrant, 'Invalid authorization code');
     }
-    // OAuth 2.1 (draft-ietf-oauth-v2-1-16 §10.2): PKCE, required on every
+    // OAuth 2.1 (draft-ietf-oauth-v2-1-17 §10.2): PKCE, required on every
     // code here, prevents code injection, so the token request no longer
     // needs redirect_uri. An OAuth 2.0 client may still send it, and then it
     // must match the authorization request (RFC 6749 §4.1.3).
@@ -554,7 +554,7 @@ export class NextcloudOAuthProvider {
       );
       throw new OAuthError(OAuthErrorCode.InvalidGrant, 'Redirect URI mismatch');
     }
-    // OAuth 2.1 (draft-ietf-oauth-v2-1-16 §4.1.3, §7.5.3; RFC 6749 §4.1.2): a
+    // OAuth 2.1 (draft-ietf-oauth-v2-1-17 §4.1.3, §7.5.3; RFC 6749 §4.1.2): a
     // code used twice MUST be denied and the tokens issued from it SHOULD be
     // revoked. The router has already checked client and code_verifier, so
     // this replay carries valid parameters and the grant ends.

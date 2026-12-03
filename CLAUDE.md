@@ -207,7 +207,7 @@ Specs this repo leans on:
 | API description | OpenAPI 3.1.0 (not an RFC: [spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0)), JSON Schema 2020-12 |
 
 **OAuth 2.1.** The MCP server's authorization server implements **OAuth 2.1**, currently
-[`draft-ietf-oauth-v2-1-16`](https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/). It
+[`draft-ietf-oauth-v2-1-17`](https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/). It
 consolidates 6749, 7636, 6750, 8252 and 9700, and where it changes 6749 the draft wins. In
 particular: PKCE S256 on every code, no implicit or password grant, exact redirect matching
 (loopback any port), one-time-use refresh tokens with reuse detection, and an optional

@@ -3,7 +3,7 @@
 AIquila's HTTP transport includes a built-in OAuth 2.1 provider so any MCP client that supports OAuth can connect to a remote server without an external identity service. Authentication is **opt-in** — existing stdio setups (local MCP clients) are completely unaffected.
 
 The authorization server follows **OAuth 2.1**
-([`draft-ietf-oauth-v2-1-16`](https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/)), which
+([`draft-ietf-oauth-v2-1-17`](https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/)), which
 the MCP authorization specification builds on:
 
 - authorization code grant with PKCE `S256` only; no implicit or password grant
