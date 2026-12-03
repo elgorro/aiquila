@@ -55,25 +55,27 @@ var (
 	createNCAdminPassword string
 	createNCMCPUser       string
 	// Hetzner Inference — preconfigures the AIquila app's LLM provider
-	createInferenceToken     string
-	createInferenceModel     string
-	createToken              string
-	createAcmeEmail          string
-	createMonitoring         bool
-	createVolumeSize         int
-	createLUKS               bool
-	createStorageBox         int
-	createStorageBoxPassword string
-	createDryRun             bool
-	createNoConfirm          bool
-	createLabels             []string
-	createDNSZone            string
-	createSSHAllowCIDR       string
-	createSSHAllowAny        bool
-	createNetworkName        string
-	createSwap               string
-	createConfig             string
-	createPackages           []string
+	createInferenceToken       string
+	createInferenceModel       string
+	createInferenceCreateToken bool
+	createInferenceCostCap     string
+	createToken                string
+	createAcmeEmail            string
+	createMonitoring           bool
+	createVolumeSize           int
+	createLUKS                 bool
+	createStorageBox           int
+	createStorageBoxPassword   string
+	createDryRun               bool
+	createNoConfirm            bool
+	createLabels               []string
+	createDNSZone              string
+	createSSHAllowCIDR         string
+	createSSHAllowAny          bool
+	createNetworkName          string
+	createSwap                 string
+	createConfig               string
+	createPackages             []string
 
 	// destroy flags
 	destroyName    string
@@ -162,7 +164,11 @@ func buildCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&createInferenceToken, "hetzner-inference-token", "",
 		"Hetzner Inference Token — preconfigures AIquila to use it as LLM provider\n\t\t\t\t(--stack nextcloud/full; or $HETZNER_INFERENCE_TOKEN; usage-based billing;\n\t\t\t\t create one in Hetzner Console: project → Inference → Create Inference Token)")
 	cmd.Flags().StringVar(&createInferenceModel, "hetzner-inference-model", "",
-		"Model id for --hetzner-inference-token, e.g. zai-org/GLM-5.3-Flash for image input\n\t\t\t\t(default: the app's built-in default, Aleph-Alpha/Kolibri-1)")
+		"Model id for the Hetzner Inference provider, e.g. zai-org/GLM-5.3-Flash for image input\n\t\t\t\t(default: the app's built-in default, Aleph-Alpha/Kolibri-1)")
+	cmd.Flags().BoolVar(&createInferenceCreateToken, "hetzner-inference-create-token", false,
+		"Create a usage-based Inference Token <name>-inference through the Hetzner API instead of passing one;\n\t\t\t\t'destroy' deletes it (--stack nextcloud/full)")
+	cmd.Flags().StringVar(&createInferenceCostCap, "hetzner-inference-cost-cap", "",
+		"Monthly consumption cap in EUR excl. VAT for --hetzner-inference-create-token, e.g. 5.00\n\t\t\t\t(default: Hetzner's, €10)")
 	cmd.Flags().StringVar(&createToken, "token", "", "Hetzner API token (default: $HCLOUD_TOKEN)")
 	cmd.Flags().StringVar(&createAcmeEmail, "acme-email", "", "Email for Let's Encrypt cert expiry notices (optional)")
 	cmd.Flags().BoolVar(&createMonitoring, "monitoring", false, "Start monitoring profile (Prometheus + Grafana; --stack mcp only)")
@@ -318,7 +324,13 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 	if createInferenceModel == "" && fileCfg.InferenceModel != "" {
 		createInferenceModel = fileCfg.InferenceModel
 	}
-	if createInferenceToken == "" {
+	if !cmd.Flags().Changed("hetzner-inference-create-token") && fileCfg.InferenceCreateToken {
+		createInferenceCreateToken = true
+	}
+	if createInferenceCostCap == "" && fileCfg.InferenceCostCap != "" {
+		createInferenceCostCap = fileCfg.InferenceCostCap
+	}
+	if createInferenceToken == "" && !createInferenceCreateToken {
 		createInferenceToken = os.Getenv("HETZNER_INFERENCE_TOKEN")
 	}
 
@@ -371,14 +383,26 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 	// The inference token configures the AIquila app, which only exists on a
 	// self-hosted Nextcloud. On --stack mcp the app lives on the external
 	// instance we do not control, so the flag has nothing to act on.
-	if createInferenceToken != "" && createStack == "mcp" {
-		fmt.Fprintln(os.Stderr, "WARNING: --hetzner-inference-token needs a self-hosted Nextcloud (--stack nextcloud/full); ignoring")
+	if createInferenceCreateToken && createInferenceToken != "" {
+		return fmt.Errorf("--hetzner-inference-create-token and --hetzner-inference-token are mutually exclusive")
+	}
+	if err := validateCostCap(createInferenceCostCap); err != nil {
+		return err
+	}
+	if (createInferenceToken != "" || createInferenceCreateToken) && createStack == "mcp" {
+		fmt.Fprintln(os.Stderr, "WARNING: Hetzner Inference needs a self-hosted Nextcloud (--stack nextcloud/full); ignoring")
 		createInferenceToken = ""
 		createInferenceModel = ""
+		createInferenceCreateToken = false
+		createInferenceCostCap = ""
 	}
-	if createInferenceModel != "" && createInferenceToken == "" {
-		fmt.Fprintln(os.Stderr, "WARNING: --hetzner-inference-model requires --hetzner-inference-token; ignoring")
+	if createInferenceModel != "" && createInferenceToken == "" && !createInferenceCreateToken {
+		fmt.Fprintln(os.Stderr, "WARNING: --hetzner-inference-model requires --hetzner-inference-token or --hetzner-inference-create-token; ignoring")
 		createInferenceModel = ""
+	}
+	if createInferenceCostCap != "" && !createInferenceCreateToken {
+		fmt.Fprintln(os.Stderr, "WARNING: --hetzner-inference-cost-cap requires --hetzner-inference-create-token; ignoring")
+		createInferenceCostCap = ""
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("required values missing: %s", strings.Join(missing, ", "))
@@ -526,6 +550,16 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 			if err != nil {
 				return err
 			}
+		}
+
+		// ── 12a. Hetzner Inference Token (if requested) ─────────────────────
+		if createInferenceCreateToken {
+			fmt.Println("\n── Hetzner Inference Token")
+			key, err := createInferenceTokenFor(ctx, client, createName, createInferenceCostCap, labels)
+			if err != nil {
+				return err
+			}
+			createInferenceToken = key
 		}
 
 		// ── 12b. Storage Box ─────────────────────────────────────────────────────
@@ -1376,6 +1410,18 @@ func printDryRun(swapSize string, packages []string, sshSourceDesc string) error
 		acme = "(none — expiry notices disabled)"
 	}
 
+	inferenceDesc := "(none)"
+	switch {
+	case createInferenceCreateToken:
+		capDesc := "Hetzner default"
+		if createInferenceCostCap != "" {
+			capDesc = "€" + createInferenceCostCap + " net"
+		}
+		inferenceDesc = fmt.Sprintf("create token %s (usage-based, monthly cap: %s)", inferenceTokenName(createName), capDesc)
+	case createInferenceToken != "":
+		inferenceDesc = "use the supplied token"
+	}
+
 	fmt.Printf(`
 ==> Dry run — no changes will be made
 
@@ -1389,6 +1435,7 @@ func printDryRun(swapSize string, packages []string, sshSourceDesc string) error
   NC Domain:  %s
   ACME:      %s
   Monitoring: %s
+  Inference: %s
 
   Would run: %s
 
@@ -1404,6 +1451,7 @@ func printDryRun(swapSize string, packages []string, sshSourceDesc string) error
 		createNCDomain,
 		acme,
 		monDesc,
+		inferenceDesc,
 		composeCmd,
 	)
 

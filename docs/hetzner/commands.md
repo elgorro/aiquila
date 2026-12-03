@@ -53,7 +53,9 @@ Provision a new AIquila server end-to-end.
 | `--nc-mcp-user` | `aiquila-mcp` | `full` only: non-admin account the Nextcloud app's MCP connection acts as. Created with an app password during provisioning; an existing account only gets a new app password |
 | `--nc-app-version` | `latest` | AIquila app version to install (e.g. `v1.2.3`) |
 | `--hetzner-inference-token` | — | [Hetzner Inference](../dev/hetzner-provider.md) Inference Token from Hetzner Console (project → Inference); configures AIquila to use it as LLM provider (env: `HETZNER_INFERENCE_TOKEN`) |
-| `--hetzner-inference-model` | app default (`Aleph-Alpha/Kolibri-1`) | Model id for `--hetzner-inference-token`, e.g. `zai-org/GLM-5.3-Flash` for image input |
+| `--hetzner-inference-create-token` | `false` | Create a usage-based Inference Token `<name>-inference` through the Hetzner API instead of passing one; `destroy` deletes it. Mutually exclusive with `--hetzner-inference-token` |
+| `--hetzner-inference-cost-cap` | Hetzner default (€10) | Monthly consumption cap in EUR excl. VAT for `--hetzner-inference-create-token`, e.g. `5.00` |
+| `--hetzner-inference-model` | app default (`Aleph-Alpha/Kolibri-1`) | Model id for the Hetzner Inference provider, e.g. `zai-org/GLM-5.3-Flash` for image input |
 
 **Server options:**
 
@@ -113,7 +115,8 @@ A key that already exists in the Hetzner project under the derived name
 
 ## `destroy` / `delete`
 
-Remove a server and all associated resources (firewall, SSH key, Cloud Volume).
+Remove a server and all associated resources (firewall, SSH key, Cloud Volume, and the
+Inference Token `--hetzner-inference-create-token` made for it).
 Both commands are equivalent.
 
 | Flag | Description |

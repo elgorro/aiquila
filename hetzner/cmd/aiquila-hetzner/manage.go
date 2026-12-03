@@ -289,7 +289,8 @@ func runDelete(_ *cobra.Command, _ []string) error {
 }
 
 // cleanupServer deletes the server plus all resources created by 'create':
-// firewall (<name>-fw), SSH key (<name>-key), and Cloud Volume (<name>-vol).
+// firewall (<name>-fw), SSH key (<name>-key), the Inference Token labelled
+// with the server name, and Cloud Volume (<name>-vol).
 // Resources are deleted in the safest order: server first (auto-detaches the
 // volume), then firewall, SSH key, and finally the volume.
 // If dnsZone is non-empty, DNS A/AAAA records for <name>.<dnsZone> are deleted first.
@@ -320,7 +321,7 @@ func cleanupServer(ctx context.Context, client *hcloud.Client, name, dnsZone str
 		fmt.Printf("  Deleted server %q (id=%d)\n", name, srv.ID)
 	}
 
-	// 2. Firewall, SSH key
+	// 2. Firewall, SSH key, Inference Token
 	for _, res := range []struct{ kind, rname string }{
 		{"firewall", name + "-fw"},
 		{"SSH key", name + "-key"},
@@ -328,6 +329,9 @@ func cleanupServer(ctx context.Context, client *hcloud.Client, name, dnsZone str
 		if err := deleteResource(ctx, client, res.kind, res.rname); err != nil {
 			return err
 		}
+	}
+	if err := deleteInferenceTokens(ctx, client, name); err != nil {
+		return err
 	}
 
 	// 3. Cloud Volume (created by --volume-size; server deletion auto-detaches it)

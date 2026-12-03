@@ -18,7 +18,13 @@ the shortest path to an EU-hosted LLM with no GPU of your own.
 
 Create a token in [Hetzner Console](https://console.hetzner.com/projects): open
 the project → **Inference** → **Create Inference Token**
-([Hetzner docs](https://docs.hetzner.com/ai/inference-api/getting-started/creating-an-inference-token/)).
+([Hetzner docs](https://docs.hetzner.com/ai/inference-api/getting-started/creating-an-inference-token/)),
+or through the Hetzner API with a project API token that has **Read & Write**
+permission ([integrations](https://docs.hetzner.com/ai/inference-api/integrations/)):
+`hcloud inference token create --name … --type usgb --cost-cap 5.00`, or
+`aiquila-hetzner create --hetzner-inference-create-token` (below). The two tokens
+are not interchangeable: the API token manages Inference Tokens, the Inference
+Token authenticates requests to the Inference API.
 
 - Hetzner shows the token only once. To rotate, create a new one and delete the
   old one; both work until then.
@@ -215,6 +221,23 @@ config file (`hetzner_inference_token` / `hetzner_inference_model`). It is passe
 to `occ aiquila:configure` over SSH and redacted from all printed output. On
 `--stack mcp` the flag is ignored with a warning — there is no local Nextcloud to
 configure.
+
+Instead of passing a token, `--hetzner-inference-create-token` has the CLI create
+one with the Hetzner API token it already uses:
+
+```bash
+aiquila-hetzner create --stack nextcloud --nc-domain cloud.example.com \
+  --nc-admin-password '…' \
+  --hetzner-inference-create-token --hetzner-inference-cost-cap 5.00
+```
+
+The token is named `<name>-inference`, has type `usgb` (usage-based, the only
+type Hetzner offers), carries the `--label` labels plus `aiquila-server=<name>`,
+and its key goes straight to `occ aiquila:configure` without being printed.
+Without `--hetzner-inference-cost-cap` Hetzner's default cap applies. `destroy`
+deletes the tokens labelled `aiquila-server=<name>`, so a token created by hand is
+never touched. The create and delete calls use the hcloud-go Inference client,
+which hcloud-go still marks experimental.
 
 ## Troubleshooting
 

@@ -64,6 +64,8 @@ aiquila-hetzner rebuild --config hetzner/examples/deploy-mcp.yaml
 | `nc_mcp_user` | string | `--nc-mcp-user` | Account the Nextcloud app's MCP connection acts as (full; default: `aiquila-mcp`) |
 | `nc_app_version` | string | `--nc-app-version` | AIquila app version (nextcloud/full; default: `latest`) |
 | `hetzner_inference_token` | string | `--hetzner-inference-token` | [Hetzner Inference](../dev/hetzner-provider.md) token (nextcloud/full) |
+| `hetzner_inference_create_token` | bool | `--hetzner-inference-create-token` | Create the Inference Token through the Hetzner API (nextcloud/full) |
+| `hetzner_inference_cost_cap` | string | `--hetzner-inference-cost-cap` | Its monthly cap in EUR excl. VAT, e.g. `5.00` |
 | `hetzner_inference_model` | string | `--hetzner-inference-model` | Model id for the Hetzner Inference provider |
 | `acme_email` | string | `--acme-email` | Let's Encrypt expiry notices |
 | `monitoring` | bool | `--monitoring` | Prometheus + Grafana (mcp stack only) |
@@ -98,7 +100,8 @@ The CLI resolves each value in this order (first non-empty wins):
 
 `HCLOUD_ENDPOINT` points the CLI at another Hetzner Cloud API URL, such as a proxy or a
 mock, as it does for Hetzner's own `hcloud` CLI. Leave it unset to use
-`https://api.hetzner.cloud/v1`.
+`https://api.hetzner.cloud/v1`. `HETZNER_ENDPOINT` does the same for the Hetzner API
+(`https://api.hetzner.com/v1`), which serves Storage Boxes and Inference Tokens.
 
 ### Setting env vars for the current shell session
 

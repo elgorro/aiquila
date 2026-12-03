@@ -24,6 +24,7 @@ func fakeHetzner(t *testing.T) *hcloudtest.API {
 	t.Setenv("HCLOUD_TOKEN", "test-token")
 	api := hcloudtest.New(t)
 	t.Setenv("HCLOUD_ENDPOINT", api.URL())
+	t.Setenv("HETZNER_ENDPOINT", api.URL())
 	old := appLog
 	appLog, _ = openLog("", "test")
 	t.Cleanup(func() { appLog = old })
@@ -240,6 +241,8 @@ func TestDeleteRemovesTheServerAndEverythingNamedAfterIt(t *testing.T) {
 	api.JSON("GET /ssh_keys", map[string]any{"ssh_keys": []any{}})
 	api.JSON("GET /volumes", map[string]any{"volumes": []any{map[string]any{"id": 8, "name": "aiq-vol", "size": 20, "labels": map[string]any{}, "created": "2026-01-01T00:00:00Z", "status": "available", "location": map[string]any{"id": 1, "name": "nbg1"}}}})
 	api.Handle("DELETE /volumes/8", func(hcloudtest.Request) (int, any) { return http.StatusNoContent, nil })
+	api.JSON("GET /inference_tokens", map[string]any{"inference_tokens": []any{inferenceTokenJSON(11, "aiq-inference")}})
+	api.Handle("DELETE /inference_tokens/11", func(hcloudtest.Request) (int, any) { return http.StatusNoContent, nil })
 	api.JSON("GET /zones/example.com", map[string]any{"zone": map[string]any{"id": 5, "name": "example.com"}})
 	api.NotFound("GET /zones/5/rrsets/aiq/A")
 	api.NotFound("GET /zones/5/rrsets/aiq/AAAA")
@@ -250,13 +253,17 @@ func TestDeleteRemovesTheServerAndEverythingNamedAfterIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, route := range []string{"DELETE /servers/1", "DELETE /firewalls/3", "DELETE /volumes/8"} {
+	for _, route := range []string{"DELETE /servers/1", "DELETE /firewalls/3", "DELETE /volumes/8", "DELETE /inference_tokens/11"} {
 		if api.Called(route) != 1 {
 			t.Errorf("%s not called; requests %v", route, api.Requests())
 		}
 	}
 	if q := api.Last("GET /volumes").Query.Get("name"); q != "aiq-vol" {
 		t.Errorf("looked up volume %q", q)
+	}
+	// Only the token 'create' labelled for this server, never one named alike.
+	if q := api.Last("GET /inference_tokens").Query.Get("label_selector"); q != "aiquila-server=aiq" {
+		t.Errorf("inference token label_selector = %q", q)
 	}
 	if !strings.Contains(out, `SSH key "aiq-key" not found — skipping`) {
 		t.Errorf("output = %s", out)
