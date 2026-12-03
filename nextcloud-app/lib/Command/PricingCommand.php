@@ -51,8 +51,10 @@ class PricingCommand extends Base {
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int {
-        $action = (string)$input->getArgument('action');
-        $model = trim((string)($input->getArgument('model') ?? ''));
+        $action = $input->getArgument('action');
+        $action = is_string($action) ? $action : 'list';
+        $model = $input->getArgument('model');
+        $model = is_string($model) ? trim($model) : '';
         if (!in_array($action, self::ACTIONS, true)) {
             $output->writeln('<error>Unknown action "' . $action . '"; use one of: ' . implode(', ', self::ACTIONS) . '</error>');
             return self::INVALID;
@@ -71,7 +73,7 @@ class PricingCommand extends Base {
                         'cache_write' => self::number($input->getOption('cache-write-rate'), 'cache-write-rate'),
                         'cache_read' => self::number($input->getOption('cache-read-rate'), 'cache-read-rate'),
                         'fast_multiplier' => self::number($input->getOption('fast-multiplier'), 'fast-multiplier'),
-                    ], static fn (?float $v): bool => $v !== null) + ['currency' => strtoupper(trim((string)$input->getOption('currency')))]);
+                    ], static fn (?float $v): bool => $v !== null) + ['currency' => self::currency($input->getOption('currency'))]);
                 } catch (\InvalidArgumentException $e) {
                     $output->writeln('<error>' . $e->getMessage() . '</error>');
                     return self::INVALID;
@@ -119,6 +121,10 @@ class PricingCommand extends Base {
         $out->render();
         $output->writeln(sprintf('Per million tokens, in each model\'s currency (never converted). Batch API requests cost %s× these rates.', (string)$table['batch_multiplier']));
         return self::SUCCESS;
+    }
+
+    private static function currency(mixed $value): string {
+        return is_string($value) ? strtoupper(trim($value)) : 'USD';
     }
 
     private static function number(mixed $value, string $name): ?float {
