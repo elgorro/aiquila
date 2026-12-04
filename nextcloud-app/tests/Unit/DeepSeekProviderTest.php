@@ -317,7 +317,101 @@ class DeepSeekProviderTest extends TestCase {
         $this->assertSame('assistant', $assistant['role']);
         $this->assertSame('I should list.', $assistant['reasoning_content']);
         $this->assertSame('Done.', $result['response']);
-        $this->assertStringNotContainsString('I should list.', (string)\OCA\AIquila\Service\ToolTrace::encode($result['tool_trace']), 'never stored');
+        $this->assertSame('I should list.', \OCA\AIquila\Service\ToolTrace::decode(\OCA\AIquila\Service\ToolTrace::encode($result['tool_trace']), true)[0]['reasoning_content'], 'stored with the trace');
+    }
+
+    /** The answer's own reasoning comes back for storage, so later turns can send it. */
+    public function testToolLoopReturnsTheAnswersReasoning(): void {
+        $this->client->method('post')->willReturn($this->jsonResponse(['choices' => [[
+            'message' => ['content' => 'Hi.', 'reasoning_content' => 'Greet back.'],
+            'finish_reason' => 'stop',
+        ]]]));
+        $tools = [['name' => 'list_files', 'description' => 'List', 'input_schema' => ['type' => 'object']]];
+
+        $result = $this->provider->chatWithTools([['role' => 'user', 'content' => 'hi']], $tools, fn() => [], null, 'u');
+
+        $this->assertSame('Greet back.', $result['reasoning_content']);
+    }
+
+    public function testStreamingDoneCarriesTheAnswersReasoning(): void {
+        $this->client->method('post')->willReturn($this->sseResponse(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Greet \"}}]}\n"
+            . "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"back.\"}}]}\n"
+            . "data: {\"choices\":[{\"delta\":{\"content\":\"Hi.\"},\"finish_reason\":\"stop\"}]}\ndata: [DONE]\n"
+        ));
+        $tools = [['name' => 'list_files', 'description' => 'List', 'input_schema' => ['type' => 'object']]];
+
+        $events = iterator_to_array($this->provider->chatWithToolsStream([['role' => 'user', 'content' => 'hi']], $tools, fn() => [], null, 'u'), false);
+        $done = array_values(array_filter($events, fn($e) => $e['type'] === 'done'))[0];
+
+        $this->assertSame('Greet back.', $done['reasoning_content']);
+    }
+
+    /** The body of the one tool request $provider sends for $messages. */
+    private function sentToolBody(DeepSeekProvider $provider, array $messages, array $options = []): array {
+        $captured = null;
+        $this->client->method('post')->willReturnCallback(function (string $url, array $opts) use (&$captured) {
+            $captured = json_decode($opts['body'], true);
+            return $this->jsonResponse(['choices' => [['message' => ['content' => 'ok'], 'finish_reason' => 'stop']]]);
+        });
+        $tools = [['name' => 'list_files', 'description' => 'List', 'input_schema' => ['type' => 'object']]];
+        $provider->chatWithTools($messages, $tools, fn() => [], null, 'u', $options);
+        return $captured;
+    }
+
+    /**
+     * "the reasoning_content must be fully passed back to the API in all
+     * subsequent requests — even for turns where the model did not perform a
+     * tool call" (https://api-docs.deepseek.com/guides/thinking_mode).
+     */
+    public function testEarlierTurnsReasoningIsSentBackWithTools(): void {
+        $body = $this->sentToolBody($this->configured(['effort_deepseek' => 'max']), [
+            ['role' => 'user', 'content' => 'hi'],
+            ['role' => 'assistant', 'content' => 'Hi.', 'reasoning_content' => 'Greet back.'],
+            ['role' => 'user', 'content' => [['type' => 'text', 'text' => 'list']]],
+            ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => 'Listed.']], 'reasoning_content' => 'Done listing.'],
+            ['role' => 'user', 'content' => 'again'],
+        ]);
+
+        $this->assertSame('Greet back.', $body['messages'][1]['reasoning_content']);
+        $this->assertSame('Done listing.', $body['messages'][3]['reasoning_content']);
+        $this->assertArrayNotHasKey('reasoning_content', $body['messages'][0], 'only assistant turns');
+        $this->assertArrayNotHasKey('thinking', $body, 'thinking stays at the default');
+        $this->assertSame('max', $body['reasoning_effort']);
+    }
+
+    /** An earlier assistant turn with no reasoning to send back: thinking off, not a 400. */
+    public function testTurnWithoutReasoningTurnsThinkingOffWithTools(): void {
+        $body = $this->sentToolBody($this->configured(['effort_deepseek' => 'max', 'thinking_deepseek' => 'on']), [
+            ['role' => 'user', 'content' => 'hi'],
+            ['role' => 'assistant', 'content' => 'Hi from another provider.'],
+            ['role' => 'user', 'content' => 'list'],
+        ], ['temperature' => 0.3]);
+
+        $this->assertSame(['type' => 'disabled'], $body['thinking']);
+        $this->assertArrayNotHasKey('reasoning_effort', $body);
+        $this->assertSame(0.3, $body['temperature'], 'sampling params go out with thinking off');
+    }
+
+    /** Without tools DeepSeek ignores earlier reasoning, so nothing changes. */
+    public function testTurnWithoutReasoningKeepsThinkingWithoutTools(): void {
+        $captured = null;
+        $provider = $this->configured(['thinking_deepseek' => 'on']);
+        $this->client->method('post')->willReturnCallback(function (string $url, array $opts) use (&$captured) {
+            $captured = json_decode($opts['body'], true);
+            return $this->jsonResponse(['choices' => [['message' => ['content' => 'ok'], 'finish_reason' => 'stop']]]);
+        });
+
+        $provider->chat([['role' => 'user', 'content' => 'hi'], ['role' => 'assistant', 'content' => 'Hi.'], ['role' => 'user', 'content' => 'more']], null, 'u');
+
+        $this->assertSame(['type' => 'enabled'], $captured['thinking']);
+    }
+
+    public function testHasTurnWithoutReasoning(): void {
+        $this->assertFalse(DeepSeekProvider::hasTurnWithoutReasoning([['role' => 'user', 'content' => 'hi']]));
+        $this->assertFalse(DeepSeekProvider::hasTurnWithoutReasoning([['role' => 'assistant', 'content' => 'a', 'reasoning_content' => 'r']]));
+        $this->assertTrue(DeepSeekProvider::hasTurnWithoutReasoning([['role' => 'assistant', 'content' => 'a', 'reasoning_content' => '']]));
+        $this->assertTrue(DeepSeekProvider::hasTurnWithoutReasoning([['role' => 'assistant', 'content' => 'a']]));
     }
 
     public function testStreamingToolLoopPassesReasoningBack(): void {

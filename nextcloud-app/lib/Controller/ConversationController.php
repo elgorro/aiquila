@@ -24,6 +24,7 @@ use OCA\AIquila\Service\InstructionsService;
 use OCA\AIquila\Service\McpClientService;
 use OCA\AIquila\Service\McpToolsetChanges;
 use OCA\AIquila\Service\NativeMcpService;
+use OCA\AIquila\Service\Provider\AbstractOpenAiCompatibleProvider;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
 use OCA\AIquila\Service\Provider\NoPermittedProviderException;
@@ -669,7 +670,7 @@ class ConversationController extends Controller {
 
         // 3-4. Build messages from the full history, re-attaching every file
         //      sent in this conversation so follow-ups keep their context.
-        ['messages' => $claudeMessages, 'documents' => $documentsIndex] = $this->buildHistory($id, $this->usesFilesApi($conversation));
+        ['messages' => $claudeMessages, 'documents' => $documentsIndex] = $this->buildHistory($id, $this->usesFilesApi($conversation), $this->replaysReasoning($conversation));
 
         // 5. System prompt: instance, user and project layers.
         $systemPrompt = $this->buildSystemPrompt($conversation);
@@ -687,7 +688,7 @@ class ConversationController extends Controller {
             && ($staleId = $this->filesService->extractStaleFileIdFromError(new \RuntimeException((string)$result['error']))) !== null
             && $this->filesService->evictByFileId($staleId)
         ) {
-            ['messages' => $claudeMessages, 'documents' => $documentsIndex] = $this->buildHistory($id, $this->usesFilesApi($conversation));
+            ['messages' => $claudeMessages, 'documents' => $documentsIndex] = $this->buildHistory($id, $this->usesFilesApi($conversation), $this->replaysReasoning($conversation));
             $result = $this->callClaude($claudeMessages, $systemPrompt, $options, $conversation);
         }
         $latencyMs = (int)(microtime(true) * 1000.0) - $startMs;
@@ -725,6 +726,7 @@ class ConversationController extends Controller {
         $assistantMsg->setRole('assistant');
         $assistantMsg->setContent($result['response']);
         $assistantMsg->setToolTrace(ToolTrace::encode($result['tool_trace'] ?? []));
+        $assistantMsg->setReasoningContent(self::reasoningOf($result));
         $assistantMsg->setInputTokens($result['usage']['input_tokens'] ?? null);
         $assistantMsg->setOutputTokens($result['usage']['output_tokens'] ?? null);
         $assistantMsg->setCacheCreationTokens($result['usage']['cache_creation_tokens'] ?? null);
@@ -842,7 +844,7 @@ class ConversationController extends Controller {
         $this->runtimeContext->recordIfChanged($id, $this->requireUserId(), $now);
 
         // 2. Build messages + system prompt (mirrors message()).
-        ['messages' => $claudeMessages, 'documents' => $documentsIndex] = $this->buildHistory($id, $this->usesFilesApi($conversation));
+        ['messages' => $claudeMessages, 'documents' => $documentsIndex] = $this->buildHistory($id, $this->usesFilesApi($conversation), $this->replaysReasoning($conversation));
 
         $systemPrompt = $this->buildSystemPrompt($conversation);
 
@@ -886,6 +888,7 @@ class ConversationController extends Controller {
         $accumulatedThinking = '';
         $finalCitations = [];
         $finalToolTrace = [];
+        $finalReasoning = null;
         $finalUsage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_creation_tokens' => null, 'cache_read_tokens' => null];
         $errorMessage = null;
         $startMs = (int)(microtime(true) * 1000.0);
@@ -937,7 +940,8 @@ class ConversationController extends Controller {
                         $finalUsage = $event['usage'] ?? $finalUsage;
                         // Stored with the answer, not sent to the browser.
                         $finalToolTrace = $event['tool_trace'] ?? [];
-                        unset($event['tool_trace']);
+                        $finalReasoning = self::reasoningOf($event);
+                        unset($event['tool_trace'], $event['reasoning_content']);
                         break;
                     case 'error':
                         $errorMessage = $event['error'] ?? 'Stream error';
@@ -994,6 +998,7 @@ class ConversationController extends Controller {
         }
         if ($errorMessage === null) {
             $assistantMsg->setToolTrace(ToolTrace::encode($finalToolTrace));
+            $assistantMsg->setReasoningContent($finalReasoning);
         }
         if (!empty($finalCitations)) {
             $assistantMsg->setCitations(json_encode($finalCitations) ?: null);
@@ -1081,6 +1086,7 @@ class ConversationController extends Controller {
             $newMsg->setCitations($msg->getCitations());
             $newMsg->setDocuments($msg->getDocuments());
             $newMsg->setToolTrace($msg->getToolTrace());
+            $newMsg->setReasoningContent($msg->getReasoningContent());
             $newMsg->setCreatedAt($msg->getCreatedAt());
             $newMsg = $this->messageMapper->insert($newMsg);
 
@@ -1144,9 +1150,9 @@ class ConversationController extends Controller {
      * images and PDFs resolve to the cached Anthropic file_id, and a file
      * that has since been deleted becomes a "could not be read" note.
      *
-     * @return array{messages: list<array{role: string, content: string|list<array<string, mixed>>}>, documents: list<array{index:int,path:string,title:string,mimeType:string,fileId?:string}>}
+     * @return array{messages: list<array{role: string, content: string|list<array<string, mixed>>, reasoning_content?: string}>, documents: list<array{index:int,path:string,title:string,mimeType:string,fileId?:string}>}
      */
-    private function buildHistory(int $conversationId, bool $useFilesApi = true): array {
+    private function buildHistory(int $conversationId, bool $useFilesApi = true, bool $withReasoning = false): array {
         $messages = [];
         $documents = [];
         foreach ($this->messageMapper->findByConversation($conversationId, true) as $msg) {
@@ -1174,9 +1180,14 @@ class ConversationController extends Controller {
             // The tool calls behind an answer go back in ahead of it, so the
             // model sees what its tools returned and need not call them again.
             if ($msg->getRole() === 'assistant') {
-                array_push($messages, ...ToolTrace::decode($msg->getToolTrace()));
+                array_push($messages, ...ToolTrace::decode($msg->getToolTrace(), $withReasoning));
             }
-            $messages[] = ['role' => $msg->getRole(), 'content' => $content];
+            $entry = ['role' => $msg->getRole(), 'content' => $content];
+            $reasoning = $msg->getReasoningContent();
+            if ($withReasoning && $msg->getRole() === 'assistant' && $reasoning !== null && $reasoning !== '') {
+                $entry['reasoning_content'] = $reasoning;
+            }
+            $messages[] = $entry;
         }
         return ['messages' => $messages, 'documents' => $documents];
     }
@@ -1321,6 +1332,27 @@ class ConversationController extends Controller {
      *
      * @throws NoPermittedProviderException when every provider is blocked
      */
+    /**
+     * Whether the conversation's provider wants earlier assistant turns'
+     * `reasoning_content` back (DeepSeek, with tools). Other providers never
+     * see the key.
+     */
+    private function replaysReasoning(Conversation $conversation): bool {
+        $provider = $this->resolveProvider($conversation);
+        return $provider instanceof AbstractOpenAiCompatibleProvider && $provider->passesBackReasoning();
+    }
+
+    /**
+     * The final answer's `reasoning_content` from a provider result or a
+     * `done` event, for storage; null when there is none.
+     *
+     * @param array<array-key, mixed> $result
+     */
+    private static function reasoningOf(array $result): ?string {
+        $reasoning = $result['reasoning_content'] ?? null;
+        return is_string($reasoning) && $reasoning !== '' ? $reasoning : null;
+    }
+
     private function resolveProvider(Conversation $conversation): LLMProviderInterface {
         return $this->providerFactory->getProviderForUser($this->userId, $conversation->getProvider());
     }

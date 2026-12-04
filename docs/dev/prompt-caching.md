@@ -138,6 +138,17 @@ byte-identical. Both points shape what is stored:
 - **Only `text`, `tool_use` and `tool_result` are kept.** Thinking from a finished
   answer may be left out of later requests, and its signatures would not survive a
   change of model or provider.
+- **DeepSeek's `reasoning_content` is the exception.** A DeepSeek thinking request
+  with tools must carry the reasoning of every earlier assistant turn, including
+  turns without a tool call, or the API answers `400`
+  ([thinking mode guide](https://api-docs.deepseek.com/guides/thinking_mode)). Each
+  tool-call turn keeps it in the trace, and the answer keeps its own in
+  `aiquila_messages.reasoning_content`, uncut. Only a provider that asks for it
+  (`passesBackReasoning()`) gets it back. When an earlier assistant turn has none
+  (another provider answered it, thinking was off, or it was stored without it),
+  the request goes out with thinking off rather than fail. The same applies to the
+  Assistant's chat-with-tools task, whose history comes from Nextcloud and never
+  carries reasoning.
 - **Tool ids become nine alphanumerics.** Mistral accepts nothing else, and the
   other providers accept that form too, so the history replays on whichever
   provider answers next.
