@@ -71,8 +71,8 @@ Complete documentation for the AIquila Nextcloud app and MCP server.
 - **[Internal API Guide](internal-api.md)** — integrate AIquila AI (ask/summarize/analyze) into your own Nextcloud apps
 - **[Cowork Management API](cowork-api.md)** — register, steer and verify scheduled cowork jobs from your own Nextcloud app
 - **[Sequences](sequences.md)** — write tool chains in the settings that an MCP client runs in one call
-- **[Monitoring](monitoring.md)** — OpenMetrics / Prometheus export for usage and task metrics, and CSV / JSON usage exports
-- **[Usage analytics](analytics.md)** — estimated cost from a model pricing table, in the usage widget and the cost API
+- **[Monitoring](monitoring.md)** — OpenMetrics / Prometheus export for usage and task metrics
+- **[Usage analytics](analytics.md)** — what usage AIquila records, who sees it, retention, CSV / JSON exports, cost estimates; no telemetry
 - **[Nextcloud compatibility](nextcloud-compatibility.md)** — supported Nextcloud versions and the policy behind the declared window
 
 ## Deployment

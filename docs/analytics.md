@@ -1,13 +1,188 @@
 # Usage analytics
 
-AIquila records the tokens every model call spends in `aiquila_usage_stats` (see
-[Token usage](monitoring.md#token-usage)). From those rows and a model pricing table it
-estimates what the usage cost. The estimate appears in the `aiquila_usage` dashboard
-widget and in the cost API below.
+AIquila keeps account of the tokens its model calls spend, so users can see their own
+usage and admins can report on it and estimate what it cost. All of it is stored in the
+Nextcloud database and read only by the Nextcloud instance. This page covers what is
+recorded, who can see it, how long it is kept, and what AIquila deliberately does not
+collect.
+
+## What is recorded
+
+### Usage rows
+
+Every model call AIquila makes writes one row to `aiquila_usage_stats`:
+
+| Column | What it holds |
+|---|---|
+| `user_id` | The user the tokens were spent for. Empty for Talk replies to guests |
+| `model` | The model id the provider reported, or the configured one when it reported none |
+| `provider` | The provider that served the call (`anthropic`, `bedrock`, `mistral`, …): one model id can be billed by several providers. Empty on rows written before it was recorded |
+| `request_type` | The path that spent the tokens; see below |
+| `conversation_id` | The chat conversation, for `chat` rows |
+| `input_tokens`, `output_tokens` | Uncached input, and output with thinking included |
+| `cache_creation_tokens`, `cache_read_tokens` | Prompt-cache writes and reads. Empty when the provider does not report them (only Anthropic does) |
+| `service_tier`, `speed` | The tier (`standard`, `priority`, `batch`) and speed (`standard`, `fast`) that served the call, when the provider reports them. Both change the [price](#usage-cost) |
+| `created_at` | When the call finished |
+
+`request_type` is one of:
+
+| `request_type` | Source |
+|---|---|
+| `chat` | The AIquila chat, streamed or not |
+| `api` | The `/api/ask`-style HTTP endpoints and the `IAIquila` PHP API for other apps |
+| `task` | Assistant tasks through TaskProcessing (summary, proofread, translate, …), including the Anthropic Batch summary path |
+| `coworker` | Coworker runs, synchronous and batched |
+| `talk` | The Talk bot |
+| `flow` | The "Process with AIquila" Flow action |
+
+A call that fails or reports no tokens writes nothing. Recording is best-effort: a
+database error is logged as a warning and never fails the request. Admin diagnostics
+(`occ aiquila:benchmark-*`, `occ aiquila:test`) are not counted.
+
+On upgrade, a migration backfills `chat` rows from the per-message token counts already
+in the chat history, once and only while the table is empty. Other request types were
+never stored before, so their history cannot be recovered.
+
+### Per-message token counts
+
+Each assistant message in the chat history (`aiquila_messages`) also keeps the tokens its
+answer spent: `input_tokens`, `output_tokens`, `cache_creation_tokens`,
+`cache_read_tokens`, and `latency_ms`, how long the answer took. The chat shows them under
+each reply. They belong to the conversation and are deleted with it.
+
+### What is not in the usage rows
+
+A usage row holds counts, the model and the fields above. It holds no prompt or answer
+text, no file names or contents, no tool calls or arguments, and no IP address or user
+agent. Conversation text lives only in the chat history, which only its owner can read
+through AIquila.
+
+## Who can see what
+
+| Who | Sees | Where |
+|---|---|---|
+| Every user | Their own usage and estimated cost | The `aiquila_usage` dashboard widget, **Personal settings → AIquila → Usage**, the [usage export](#exporting-usage) and the [cost API](#where-the-estimate-appears) |
+| Every user | Token counts and latency of their own chat replies | Under each reply in the chat |
+| Admins | Every user's usage rows and estimated cost | **Administration settings → AIquila → Usage**, `occ aiquila:usage:export` and the admin [cost API](#where-the-estimate-appears) |
+| Prometheus, from an allowlisted address | Totals across all users, by model and request type. No series is labelled by user | Nextcloud's `/metrics`; see [Monitoring](monitoring.md) |
+
+AIquila has no admin view of another user's conversations or of their per-message
+counts. Anyone with access to the database can of course read both.
+
+A user's own usage rows are also part of Nextcloud's user data export; see
+[Moving to another instance](#moving-to-another-instance).
+
+## Retention
+
+AIquila never expires or rolls up usage rows. They stay, one per model call, until the
+user's account is deleted:
+
+- **Deleting a conversation** removes its messages and their token counts. Its usage
+  rows stay, so totals and cost estimates do not change; their `conversation_id` then
+  points to nothing.
+- **Deleting a user** deletes their usage rows with the rest of their AIquila data. Rows
+  for Talk guests are stored without a user and are not removed this way.
+
+The Prometheus token counters are sums over the table, so deleting a user lowers them,
+and Prometheus treats that as a counter reset.
+
+AIquila has no command to prune old rows. To keep a summary of past usage, export it
+with `--granularity=month` (see [Exporting usage](#exporting-usage)) before removing
+rows from the database yourself.
+
+## No telemetry
+
+AIquila collects no product or usage telemetry. The Nextcloud app and the MCP server
+contain no event tracking, no crash reporting, no update check or other phone-home, and
+no third-party analytics scripts. Usage data never leaves the instance unless an admin
+exports or scrapes it.
+
+The only outbound connections are the ones an admin configures: the model providers
+AIquila calls (which receive the prompts and report the token counts recorded above,
+under that provider's own terms), the MCP servers added in the AIquila settings, and for
+the MCP server, the Nextcloud it acts on.
+
+## Exporting usage
+
+The [metrics](monitoring.md) are aggregates. For accounting, chargeback or audit, the rows
+themselves can be downloaded as CSV or JSON:
+
+| Who | Where | Covers |
+|---|---|---|
+| Any user | **Personal settings → AIquila → Usage**, also linked from the `aiquila_usage` widget | Their own usage |
+| Admins | **Administration settings → AIquila → Usage** | Every user, one user or one group |
+| Admins, scripts | `occ aiquila:usage:export` | Same as the admin page |
+
+Over HTTP, the same exports are `GET /apps/aiquila/api/usage/export` (the caller's own; it
+takes no user parameter) and `GET /apps/aiquila/api/admin/usage/export` (admins only, `403`
+for anyone else). An API client that authenticates with an app password sends
+`OCS-APIRequest: true` to pass Nextcloud's CSRF check. Both endpoints are in the
+[OpenAPI spec](dev/openapi.md). They allow 10 exports per minute per user.
+
+**Parameters** (query string over HTTP, `--option` for occ):
+
+| Parameter | occ | Values |
+|---|---|---|
+| `format` | `--format` | `csv` (default) or `json` |
+| `granularity` | `--granularity` | `request` (default): one row per model call. `day`, `week`, `month`: sums per period |
+| `from` | `--from` | Start, inclusive. `YYYY-MM-DD` (a UTC day) or an ISO 8601 date-time with an offset (`2026-01-01T09:00:00+01:00`) |
+| `to` | `--to` | End, exclusive. A bare date includes that whole day, so `from=2026-01-01&to=2026-01-31` is January |
+| `model` | `--model` | One model id |
+| `provider` | `--provider` | One provider id |
+| `requestType` | `--type` | One of the [`request_type`](#usage-rows) values |
+| `user` | `--user` | Admin only: one user id |
+| `group` | `--group` | Admin only: the members of one group. Not combined with `user` |
+
+`occ aiquila:usage:export` writes to stdout, or to a file with `--output <file>`:
+
+```bash
+occ aiquila:usage:export --granularity=month --from=2026-01-01 --to=2026-12-31 --output=/tmp/usage-2026.csv
+occ aiquila:usage:export --group=finance --format=json --from=2026-11-01
+```
+
+**Columns.** Per request: `timestamp` (ISO 8601, UTC), `user`, `provider`, `model`,
+`request_type`, `conversation_id`, `input_tokens`, `output_tokens`,
+`cache_creation_tokens`, `cache_read_tokens`, `service_tier` (`standard`, `priority`,
+`batch`) and `speed` (`standard`, `fast`). The last two change the price of a request;
+see [Usage cost](#usage-cost). Aggregated rows replace `timestamp` with
+`period_start` (the period's first day, `YYYY-MM-DD`), drop `conversation_id`,
+`service_tier` and `speed`, and add `requests`, the number of model calls summed. One
+aggregated row covers one period × user × provider × model × request type.
+
+- `user` appears only in admin exports. Talk replies to guests are recorded with an
+  empty user.
+- Periods are UTC. Weeks start on Monday (ISO 8601). A `from` or `to` inside a period
+  sums only the part of the period it covers.
+- An empty field (CSV) or `null` (JSON) means the provider did not report that value: no
+  cache tokens, no service tier or speed, or no provider on an older row. In aggregated rows the cache sums are
+  empty only when no row in the period reported them.
+- Rows are grouped by user (sorted by user id), oldest first within each user.
+
+**CSV** follows RFC 4180: a header row, CRLF line endings, and quoting for fields with
+commas, quotes or line breaks. A text field that starts with `=`, `+`, `-`, `@`, a tab or a
+carriage return gets a leading `'`, so a spreadsheet does not read it as a formula. The
+content type is `text/csv; charset=utf-8; header=present`.
+
+**JSON** is one object: the export's parameters (`granularity`, `from`, `to`, `model`,
+`provider`, `request_type`, `generated_at`), then `rows`, an array of objects with the
+CSV column names as keys and integers as numbers.
+
+Exports stream, so a year of per-request rows does not have to fit in PHP's memory. The
+settings pages collect the file in the browser before saving it; for very large or
+scheduled exports, use occ.
+
+### Moving to another instance
+
+A user's own usage is also part of Nextcloud's user data export when the
+[user_migration](https://apps.nextcloud.com/apps/user_migration) app is installed, as
+`aiquila/usage.json` (the per-request JSON export). Importing it on another instance
+restores the rows under the new account, without their conversation ids, which belong
+to the old instance.
 
 ## Usage cost
 
-It is an estimate, not an invoice. The provider's bill is authoritative; see
+From the usage rows and a model pricing table, AIquila estimates what the usage
+cost. It is an estimate, not an invoice. The provider's bill is authoritative; see
 [What the estimate leaves out](#what-the-estimate-leaves-out).
 
 ### How cost is computed
@@ -115,13 +290,13 @@ client that authenticates with an app password sends `OCS-APIRequest: true`.
 | `DELETE /apps/aiquila/api/admin/pricing?model=` | Admins | Remove an override |
 
 The cost endpoints take `from` and `to` with the same format as the
-[usage export](monitoring.md#exporting-usage): a half-open UTC range, where a bare date is
+[usage export](#exporting-usage): a half-open UTC range, where a bare date is
 a whole day. They answer with `costs`, one `{currency, amount}` per currency (empty when
 no token had a price), `priced_tokens`, `unpriced_tokens`, `unpriced_models`, and
 `groups`, one per model × service tier × speed, each with its own `cost` and `currency`. The cost endpoints allow 30 requests per
 minute per user.
 
-The [usage export](monitoring.md#exporting-usage) carries `service_tier` and `speed` on
+The [usage export](#exporting-usage) carries `service_tier` and `speed` on
 per-request rows, so a spreadsheet can apply the same rates.
 
 ### What the estimate leaves out
