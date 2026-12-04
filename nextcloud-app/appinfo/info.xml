@@ -87,6 +87,7 @@ Built on the [Nextcloud](https://nextcloud.com) open-source community, the [Mode
             <step>OCA\AIquila\Migration\RepairMovePlaintextApiKeys</step>
             <step>OCA\AIquila\Migration\RepairHetznerBaseUrl</step>
             <step>OCA\AIquila\Migration\RepairHetznerModels</step>
+            <step>OCA\AIquila\Migration\RepairMistralTranscribeModel</step>
         </post-migration>
     </repair-steps>
     <commands>

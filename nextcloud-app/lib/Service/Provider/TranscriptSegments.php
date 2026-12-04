@@ -17,6 +17,10 @@ namespace OCA\AIquila\Service\Provider;
  * field `speaker_id` (`"speaker_1"`), LocalAI `speaker` (`"0"`, `"1"`, … in
  * order of first appearance). Either is kept as an opaque string under
  * `speaker`; a segment without one has no `speaker` key.
+ *
+ * Diarized segments of different speakers may overlap. Both are kept, ordered
+ * by start time (ties keep the response's order), because a WebVTT file must
+ * list its cues by start time and SubRip players expect the same.
  */
 final class TranscriptSegments {
     /**
@@ -44,6 +48,8 @@ final class TranscriptSegments {
             }
             $parsed[] = $entry;
         }
+        // usort is stable, so equal starts keep their order.
+        usort($parsed, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
         return $parsed;
     }
 }

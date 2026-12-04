@@ -772,7 +772,7 @@ class MistralProviderTest extends TestCase {
 
     public function testTranscribeAudioReportsAMissingTranscript(): void {
         $this->client->method('post')->willReturnCallback(fn (string $u, array $o): IResponse => $this->writeToSink($o, [
-            json_encode(['model' => 'voxtral-mini-latest']),
+            json_encode(['model' => 'voxtral-mini-transcribe-3']),
         ]));
 
         $this->assertSame(['error' => 'Mistral returned no transcript.'], $this->provider->transcribeAudio('raw', 'audio/mpeg', 'a.mp3', 'u'));
