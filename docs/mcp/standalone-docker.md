@@ -54,7 +54,9 @@ For better security, create a Nextcloud app password:
 | Protocol | URL | Notes |
 |----------|-----|-------|
 | HTTPS | `https://localhost:3340/mcp` | Self-signed (dev only — most remote clients reject self-signed certs) |
-| HTTP | `http://localhost:3339/mcp` | Direct, no TLS |
+
+Only Caddy publishes a host port. The MCP server listens on `3339` inside the
+Docker network and is not reachable from the host directly.
 
 ## MCP Client Configuration
 
@@ -66,11 +68,14 @@ For a local MCP client (e.g. Claude Desktop) connecting to the dockerized MCP se
 {
   "mcpServers": {
     "aiquila": {
-      "url": "http://localhost:3339/mcp"
+      "url": "https://localhost:3340/mcp"
     }
   }
 }
 ```
+
+The client has to trust Caddy's self-signed certificate. Caddy's local root CA is in the
+`standalone_caddy_data` volume at `/data/caddy/pki/authorities/local/root.crt`.
 
 ### Remote MCP Clients (OAuth required)
 
@@ -173,7 +178,7 @@ docker compose exec mcp-server node -v
 
 ```bash
 # Test MCP endpoint
-curl -X POST http://localhost:3339/mcp \
+curl -k -X POST https://localhost:3340/mcp \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}},"id":1}'
@@ -223,12 +228,15 @@ Caddy uses self-signed certificates in development. This is expected. For produc
 
 ### Port conflicts
 
-If 3339 or 3340 are in use, edit `docker-compose.yml` to change the host ports (left side of the colon):
+If 3340 is in use, edit the `caddy` service in `docker-compose.yml` to change the host port (left side of the colon):
 
 ```yaml
 ports:
-  - "4339:3339"  # Change 3339 to any free port
+  - "4340:443"  # Change 3340 to any free port
 ```
+
+The test scripts default to `https://localhost:3340`; pass the new base URL as their
+first argument (`./scripts/test-oauth.sh https://localhost:4340`).
 
 ### Reverse proxy (Traefik, nginx, …) — `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`
 
@@ -274,8 +282,8 @@ extra_hosts:
 │          │                          │       │  instance    │
 │  ┌───────▼───────┐   NEXTCLOUD_URL  │       │              │
 │  │  MCP Server   │ ────────────────────────>│  WebDAV      │
-│  │  :3339 (http) │                  │       │  OCS API     │
-│  │  (hot reload) │                  │       │  CalDAV      │
+│  │  :3339 (http, │                  │       │  OCS API     │
+│  │  internal)    │                  │       │  CalDAV      │
 │  └───────────────┘                  │       └──────────────┘
 └─────────────────────────────────────┘
 ```

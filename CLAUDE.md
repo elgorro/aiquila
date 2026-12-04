@@ -551,9 +551,12 @@ refresh rotation → access-token revocation (RFC 7009) → refresh-token reuse 
 # Requires: docker/standalone/.env with TEST_NC_USER + TEST_NC_PASSWORD (an app password, or the
 # password plus TEST_NC_TOTP_SECRET for a 2FA account) + auth vars
 cd docker/standalone
-./scripts/test-oauth.sh               # default: http://localhost:3339
-./scripts/test-oauth.sh https://localhost:3340   # via Caddy (add -k to CURL in the script)
+./scripts/test-oauth.sh                              # default: https://localhost:3340 (Caddy)
+./scripts/test-oauth.sh https://mcp.example.com      # another server
 ```
+
+The standalone stack publishes only Caddy's `https://localhost:3340`, with a self-signed
+certificate; the scripts call `curl -sk`, so they accept it.
 
 Reads credentials from `docker/standalone/.env`, or from the environment when there is none. The script restarts the MCP container first to ensure clean session state (`TEST_OAUTH_RESTART=false` skips that, for a remote server).
 
@@ -563,7 +566,7 @@ Reads credentials from `docker/standalone/.env`, or from the environment when th
 
 ```bash
 cd docker/standalone
-make test-tools        # default: http://localhost:3339
+make test-tools        # default: https://localhost:3340; ./scripts/test-tools.sh <base-url> for another
 ```
 
 Requires a running standalone stack (`make up`) and auth enabled in `.env`.
