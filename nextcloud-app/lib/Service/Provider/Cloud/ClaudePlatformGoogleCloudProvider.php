@@ -99,10 +99,6 @@ class ClaudePlatformGoogleCloudProvider extends AbstractGoogleClaudeProvider {
     }
 
     /**
-     * Access on this platform is the IAM role roles/claude.user (or
-     * claude.admin) on the project, so a 403 names the role to grant.
-     */
-    /**
      * "Model {model} is not available for this organization's inference
      * configuration." The status that comes with it is not documented, so it
      * is matched on the text: as a 400 it would otherwise reach the user as
@@ -124,6 +120,10 @@ class ClaudePlatformGoogleCloudProvider extends AbstractGoogleClaudeProvider {
         )->message;
     }
 
+    /**
+     * Access on this platform is the IAM role roles/claude.user (or
+     * claude.admin) on the project, so a 403 names the role to grant.
+     */
     protected function listingErrorMessage(\Throwable $e): string {
         if ($e instanceof PermissionDeniedException) {
             return 'the Google credentials lack the Claude User role (roles/claude.user) on the project.';
