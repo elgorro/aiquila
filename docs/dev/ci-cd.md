@@ -309,11 +309,17 @@ component's previous tag.
 4. Packages: `dist/`, `package.json`, `README.md`
 5. Creates GitHub release with `aiquila-mcp-vX.X.X.tar.gz`
 6. In parallel (after release):
-   - Pushes Docker image to GHCR (`ghcr.io/elgorro/aiquila-mcp`), pulling `node:26-alpine` afresh so each release ships the latest Node.js patch
+   - Pushes Docker image to GHCR (`ghcr.io/elgorro/aiquila-mcp`, tags `X.X.X` and `latest`), pulling `node:26-alpine` afresh so each release ships the latest Node.js patch
    - Publishes npm package (`aiquila-mcp` on npmjs.com)
-   - Publishes to MCP Registry (`io.github.elgorro/aiquila-mcp`)
+7. **Waits for manual approval** of the `mcp-publish` environment, once both npm and Docker succeeded
+8. Publishes to MCP Registry (`io.github.elgorro/aiquila-mcp`)
+9. Tags the Docker image `stable`
 
 **How to release:** see [Releasing the MCP server and the Nextcloud app](#releasing-the-mcp-server-and-the-nextcloud-app).
+npm and GHCR are published without approval; the MCP Registry publish and the `stable` tag
+wait for it. Open the workflow run in
+[Actions](https://github.com/elgorro/aiquila/actions/workflows/mcp-release.yml), click
+**Review deployments** and approve `mcp-publish`.
 
 ### Nextcloud App Release (`nc-release.yml`)
 
@@ -335,6 +341,9 @@ component's previous tag.
 The nightly is published without approval; the stable release waits for it. Open the
 workflow run in [Actions](https://github.com/elgorro/aiquila/actions/workflows/nc-release.yml),
 click **Review deployments** and approve `nextcloud-appstore`.
+
+A release is complete only when both runs are approved: `mcp-publish` in
+`mcp-release.yml` and `nextcloud-appstore` in `nc-release.yml`.
 
 ### Hetzner CLI Release (`hetzner-release.yml`)
 
@@ -431,45 +440,38 @@ Navigate to: **Repository Settings → Secrets and variables → Actions → New
    # Paste entire content (including BEGIN/END lines) into secret
    ```
 
-2. **`NC_SIGN_CERT`** - Your certificate content (if needed)
-   ```bash
-   cat ~/.nextcloud/certificates/aiquila.crt
-   ```
+The certificate is not a secret: the App Store holds it from the app's registration.
 
 #### For Nextcloud App Store Publishing (Required for auto-publish)
 
-3. **`NEXTCLOUD_APPSTORE_USERNAME`** - Your app store username
-
-4. **`NEXTCLOUD_APPSTORE_TOKEN`** - Your app store API token
+2. **`NEXTCLOUD_APPSTORE_TOKEN`** - Your app store API token
    - Get from: [apps.nextcloud.com](https://apps.nextcloud.com) → Account Settings → API Token
 
 #### For Hetzner Integration Test (Required for E2E tests)
 
-5. **`HCLOUD_TOKEN`** — Hetzner Cloud API token (used to provision/destroy test servers and DNS)
+3. **`HCLOUD_TOKEN`** — Hetzner Cloud API token (used to provision/destroy test servers and DNS)
 
-6. **`ANTHROPIC_API_KEY`** — Anthropic API key (used by the connector test group)
+4. **`ANTHROPIC_API_KEY`** — Anthropic API key (used by the connector test group)
 
-### Setup Manual Approval Gate
+### Setup Manual Approval Gates
 
-To enable manual approval before publishing the **stable** release to the app store
-(nightly publishes automatically without approval):
+Two environments hold a release until a maintainer approves it:
+
+| Environment | Workflow | Job it holds |
+|---|---|---|
+| `mcp-publish` | `mcp-release.yml` | `mcp-registry-publish` (and `tag-stable` after it) |
+| `nextcloud-appstore` | `nc-release.yml` | the stable App Store publish (the nightly goes out without it) |
+
+For each:
 
 1. Go to **Repository Settings → Environments**
-2. Create new environment: `nextcloud-appstore`
-3. Enable "Required reviewers"
-4. Add yourself as a required reviewer
+2. Create the environment
+3. Enable "Required reviewers" and add yourself
+4. Under "Deployment branches and tags", allow `main` only
 5. Save
 
-Now the workflow will publish to the nightly/beta channel automatically, then wait
-for your approval before publishing the stable release.
-
-### Version Requirements
-
-**Keep versions in sync:**
-- MCP Server: Update `mcp-server/package.json`
-- Nextcloud App: Update BOTH:
-  - `nextcloud-app/appinfo/info.xml` (e.g., `<version>0.1.1</version>`)
-  - `nextcloud-app/package.json` (e.g., `"version": "0.1.1"`)
+Versions to bump for a release are listed under
+[Releasing the MCP server and the Nextcloud app](#releasing-the-mcp-server-and-the-nextcloud-app).
 
 ## Local Development
 
@@ -584,7 +586,7 @@ npm run lint:fix && npm run format
 
 ### App Store Publishing Fails
 
-- Verify secrets are set: `NC_SIGN_KEY`, `NEXTCLOUD_APPSTORE_USERNAME`, `NEXTCLOUD_APPSTORE_TOKEN`
+- Verify secrets are set: `NC_SIGN_KEY`, `NEXTCLOUD_APPSTORE_TOKEN`
 - Check signature is valid (download .tar.gz and .sig, verify locally)
 - Ensure app is registered at apps.nextcloud.com
 - Check app store API response in workflow logs
