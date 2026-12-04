@@ -219,6 +219,28 @@ function appsFromNestedCapabilities(capabilities: Record<string, unknown>): stri
  * capability or a navigation entry to them, plus UNDETECTABLE_FOR_USERS.
  * Returns null on failure (triggers fallback to all tools).
  */
+/**
+ * The apps enabled on the instance, as the last admin detection saw them.
+ * `/cloud/apps?filter=enabled` lists the instance's apps, whoever asks, so it
+ * carries nothing about the admin who asked; an anonymous tools/list is
+ * filtered by it. Nextcloud tells an anonymous caller too little to detect
+ * this without credentials (its public capabilities name a handful of apps).
+ */
+let instanceApps: { apps: Set<string>; detectedAt: number } | null = null;
+
+/** When the instance's apps were last detected, or null before the first admin detection. */
+export function instanceAppsDetectedAt(): number | null {
+  return instanceApps?.detectedAt ?? null;
+}
+
+function recordInstanceApps(apps: Set<string>): void {
+  instanceApps = { apps, detectedAt: Date.now() };
+  // The anonymous list is rebuilt from it on the next request, and compared
+  // with the previous one there.
+  const anonymous = cachedToolSets.get(ANONYMOUS_KEY);
+  if (anonymous) anonymous.expiresAt = 0;
+}
+
 async function detectEnabledApps(): Promise<Set<string> | null> {
   try {
     const result = await fetchOCS<{ apps: string[] }>('/ocs/v2.php/cloud/apps', {
@@ -226,6 +248,7 @@ async function detectEnabledApps(): Promise<Set<string> | null> {
     });
     const apps = new Set(result.ocs.data.apps);
     logger.info({ count: apps.size }, '[tools] Detected enabled Nextcloud apps');
+    recordInstanceApps(apps);
     return apps;
   } catch {
     // Not an admin: fall through to what the account itself can see.
@@ -293,6 +316,7 @@ function filterByEnabledApps(enabledApps: Set<string> | null): ToolArray[] {
 // environment account's never expires; a signed-in user's is refreshed after
 // USER_CACHE_TTL_MS, so an app enabled later shows up without a restart.
 export const USER_CACHE_TTL_MS = 10 * 60 * 1000;
+const ANONYMOUS_KEY = 'anonymous';
 const MAX_CACHED_USERS = 500;
 const cachedToolSets = new Map<
   string,
@@ -318,7 +342,7 @@ export function onToolSetChange(listener: (key: string) => void): () => void {
  */
 export function toolSetKey(identity: RequestIdentity | undefined): string {
   if (identity?.kind === 'user') return `user:${identity.user.userId}`;
-  if (identity?.kind === 'anonymous') return 'anonymous';
+  if (identity?.kind === 'anonymous') return ANONYMOUS_KEY;
   return 'env';
 }
 
@@ -344,8 +368,9 @@ function countTools(toolSets: ToolArray[]): number {
  * Returns filtered tool arrays based on MCP_TOOLS env var or auto-detection.
  *
  * Detection runs as the account of the request being served: under OAuth,
- * per signed-in user (cached per user); a request without a token gets every
- * tool, since nothing can be asked of Nextcloud on its behalf.
+ * per signed-in user (cached per user). Nothing can be asked of Nextcloud for
+ * a request without a token, so it gets the tools of the apps enabled on the
+ * instance, as the last admin detection saw them, and every tool before one.
  */
 export async function getFilteredToolSets(): Promise<ToolArray[]> {
   const mcpToolsFilter = parseMcpTools();
@@ -365,8 +390,8 @@ export async function getFilteredToolSets(): Promise<ToolArray[]> {
     toolSets = filterByExplicitList(mcpToolsFilter);
     source = 'MCP_TOOLS';
   } else if (identity?.kind === 'anonymous') {
-    toolSets = filterByEnabledApps(null);
-    source = 'all (not signed in)';
+    toolSets = filterByEnabledApps(instanceApps?.apps ?? null);
+    source = instanceApps ? 'instance apps (not signed in)' : 'all (not signed in)';
   } else {
     const enabledApps = await detectEnabledApps();
     toolSets = filterByEnabledApps(enabledApps);
@@ -404,7 +429,7 @@ export async function getFilteredToolSets(): Promise<ToolArray[]> {
   const toolCount = countTools(toolSets);
   logger.info({ tools: toolCount, source }, '[tools] Tool filtering applied');
 
-  if (toolCount > HIGH_TOOL_COUNT && source !== 'all (not signed in)') {
+  if (toolCount > HIGH_TOOL_COUNT && identity?.kind !== 'anonymous') {
     logger.warn(
       { tools: toolCount, threshold: HIGH_TOOL_COUNT, source },
       `[tools] Registering ${toolCount} tools. Set MCP_TOOLS to a category/tool whitelist to ` +
@@ -450,6 +475,7 @@ export function _expireCache(): void {
 /** Reset cached state — for testing only. */
 export function _resetCache(): void {
   cachedToolSets.clear();
+  instanceApps = null;
   _resetSequenceCache();
   _resetCapabilitiesCache();
 }

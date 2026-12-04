@@ -51,8 +51,15 @@ call fails, and the one after it is answered `401` so the client asks you to sig
 The tool list is detected per user as well: the apps enabled for an admin, or for anyone
 else the apps that publish a capability or a navigation entry to them. A few apps that show
 regular users neither (Text, Translate, Registration, Terms of service, Assistant, the social
-sharing apps) stay listed, and a call reports the app missing if it is. Before you sign in,
-`tools/list` shows every tool. `MCP_TOOLS` overrides detection in every case.
+sharing apps) stay listed, and a call reports the app missing if it is. `MCP_TOOLS`
+overrides detection in every case.
+
+Before you sign in, `tools/list` shows the tools of the apps enabled on the instance, as the
+last admin detection saw them: an admin's sign-in reads the instance's enabled apps, a list
+that is the same whoever asks. A regular user's detection never shapes it. Until an admin
+has used the server since it started, the anonymous list is every tool. It shows no one's
+sequences and nothing else about any user. It does show anyone who can reach `/mcp` which
+apps the instance has enabled. Set `MCP_TOOLS` if that is too much.
 
 ## Lazy authentication
 
@@ -688,7 +695,8 @@ logs which tools it chose and why:
 |----------|---------|
 | `app-detection` | Tools for the apps enabled on Nextcloud, detected as the signed-in account |
 | `MCP_TOOLS` | The explicit list in `MCP_TOOLS` |
-| `all (not signed in)` | An anonymous `tools/list` (see [Lazy authentication](#lazy-authentication)); the list narrows once you sign in |
+| `instance apps (not signed in)` | An anonymous `tools/list` (see [Lazy authentication](#lazy-authentication)), filtered by the apps an admin's detection last found on the instance |
+| `all (not signed in)` | An anonymous `tools/list` before any admin detection; the list narrows once you sign in |
 | `all (fallback)` | App detection failed, so every tool was registered. The preceding warning `Could not detect enabled apps` gives the reason |
 
 A large tool list is unlikely to be the cause, because Claude documents no limit on the
