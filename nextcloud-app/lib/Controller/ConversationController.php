@@ -22,6 +22,7 @@ use OCA\AIquila\Service\FilesService;
 use OCA\AIquila\Service\ImageOptimizer;
 use OCA\AIquila\Service\InstructionsService;
 use OCA\AIquila\Service\McpClientService;
+use OCA\AIquila\Service\McpToolsetChanges;
 use OCA\AIquila\Service\NativeMcpService;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
@@ -893,7 +894,7 @@ class ConversationController extends Controller {
         if (!$useNativeMcp) {
             ['tools' => $tools, 'messages' => $claudeMessages] = $this->toolsForTurn($conversation, $provider, $tools, $claudeMessages, $options);
         } else {
-            $claudeMessages = ToolChanges::describeAll($claudeMessages);
+            ['options' => $options, 'messages' => $claudeMessages] = $this->toolsetsForTurn($conversation, $provider, $nativeMcpServers, $claudeMessages, $options);
         }
         // A request without our tools cannot carry tool_use blocks.
         if ($useNativeMcp || $tools === []) {
@@ -1368,6 +1369,7 @@ class ConversationController extends Controller {
                 ? $this->nativeMcp->buildMistralConnectorTools()
                 : $this->nativeMcp->buildServerDefinitions();
             if (!empty($mcpServers)) {
+                ['options' => $options, 'messages' => $messages] = $this->toolsetsForTurn($conversation, $provider, $mcpServers, $messages, $options);
                 // The connector's tools are Anthropic's, not ours: replay ours as text.
                 return $provider->chatWithNativeMcpCollect(
                     ToolTrace::flatten($messages),
@@ -1428,56 +1430,129 @@ class ConversationController extends Controller {
             && $provider->supportsMidConversationToolChanges($this->userId, $options);
         $byValue = $supported && $provider instanceof ClaudeSDKService && $provider->supportsInlineTools($this->userId, $options);
 
-        // Another turn of the same conversation may write the state between
-        // this one's read and write. Each write is a compare-and-swap, so
-        // the loser reads the winner's state and plans again.
+        $plan = !$supported ? null : static function (?string $stored) use ($tools, $byValue): array {
+            $state = ToolChanges::decodeState($stored);
+            $plan = ToolChanges::plan($state, $tools, $byValue);
+            return [
+                'state' => ToolChanges::encodeState($plan['state']),
+                'blocks' => $plan['blocks'],
+                // A state this planner cannot read (the native connector's)
+                // has change rows of its own: they become text.
+                'reset' => $plan['reset'] || ($stored !== null && $state === null),
+                'send' => $plan['tools'],
+            ];
+        };
+        $turn = $this->planToolChanges($conversation, $plan, $messages);
+        return ['tools' => $turn['send'] ?? $tools, 'messages' => $turn['messages']];
+    }
+
+    /**
+     * The native connector's counterpart of toolsForTurn(): the options and
+     * $messages for a turn that hands $servers to the provider as
+     * `mcp_servers`.
+     *
+     * Where the platform and model take it, the conversation keeps the
+     * toolsets it declared first and offers a server enabled later by a
+     * `tool_addition` (see McpToolsetChanges), stored and replayed like the
+     * local loop's changes. Elsewhere each server gets a toolset, and any
+     * change blocks in the history are described as text.
+     *
+     * @param list<array<string, mixed>> $servers this turn's `mcp_servers`
+     * @return array{options: array, messages: array}
+     */
+    private function toolsetsForTurn(?Conversation $conversation, LLMProviderInterface $provider, array $servers, array $messages, array $options): array {
+        if ($conversation === null) {
+            return ['options' => $options, 'messages' => ToolChanges::describeAll($messages)];
+        }
+        $names = array_map(static fn (array $s): string => (string)($s['name'] ?? ''), $servers);
+        $supported = $provider instanceof ClaudeSDKService
+            && $provider->supportsMcpToolsetChanges($this->userId, $options);
+
+        $plan = !$supported ? null : static function (?string $stored) use ($names): array {
+            $state = McpToolsetChanges::decodeState($stored);
+            $plan = McpToolsetChanges::plan($state, $names);
+            return [
+                'state' => McpToolsetChanges::encodeState($plan['state']),
+                'blocks' => $plan['blocks'],
+                // The local loop's state: its change rows become text.
+                'reset' => $plan['reset'] || ($stored !== null && $state === null),
+                'send' => $plan['toolsets'],
+            ];
+        };
+        $turn = $this->planToolChanges($conversation, $plan, $messages);
+        if ($turn['send'] !== null) {
+            $options['mcp_toolsets'] = $turn['send'];
+        }
+        return ['options' => $options, 'messages' => $turn['messages']];
+    }
+
+    /**
+     * Run one turn's tool-change plan against the conversation's stored
+     * state, and store what it decides: the new state, and its change blocks
+     * as a system row right after the user's message, added to $messages so
+     * this and later turns carry them in place.
+     *
+     * Another turn of the same conversation may write the state between
+     * this one's read and write. Each write is a compare-and-swap, so the
+     * loser reads the winner's state and plans again.
+     *
+     * $plan maps the stored state to the next one, its change blocks, whether
+     * it started over, and what to `send` as `tools`. It is null where the
+     * feature is unavailable: a stored state ends, and every change block in
+     * the history is described as text. `send` comes back null then, and
+     * when other turns kept winning.
+     *
+     * @param (callable(?string): array{state: string, blocks: list<array<string, mixed>>, reset: bool, send: list<array<string, mixed>>})|null $plan
+     * @return array{send: list<array<string, mixed>>|null, messages: array}
+     */
+    private function planToolChanges(Conversation $conversation, ?callable $plan, array $messages): array {
         for ($attempt = 1; $attempt <= self::TOOL_STATE_ATTEMPTS; $attempt++) {
             if ($attempt > 1) {
                 $this->conversationMapper->reloadToolState($conversation);
             }
-            $state = ToolChanges::decodeState($conversation->getToolState());
+            $stored = $conversation->getToolState();
 
-            if (!$supported) {
-                if ($state !== null) {
+            if ($plan === null) {
+                if ($stored !== null) {
                     if (!$this->conversationMapper->swapToolState($conversation, null)) {
                         continue;
                     }
                     $this->retireToolChanges($conversation);
                 }
-                return ['tools' => $tools, 'messages' => ToolChanges::describeAll($messages)];
+                return ['send' => null, 'messages' => ToolChanges::describeAll($messages)];
             }
 
-            $plan = ToolChanges::plan($state, $tools, $byValue);
-            if (!$this->conversationMapper->swapToolState($conversation, ToolChanges::encodeState($plan['state']))) {
+            $planned = $plan($stored);
+            if (!$this->conversationMapper->swapToolState($conversation, $planned['state'])) {
                 continue;
             }
-            if ($plan['reset']) {
-                // A tool was redefined where it cannot be in place, or the
+            if ($planned['reset']) {
+                // The tools changed in a way that cannot be appended, or the
                 // by-value definitions reached their cap: the declared list
                 // starts over and this request rebuilds the cache once. Earlier
                 // changes become text.
-                $this->logger->info('AIquila: conversation tools redefined, starting their state over', ['conversationId' => $conversation->getId()]);
+                $this->logger->info('AIquila: conversation tools changed, starting their state over', ['conversationId' => $conversation->getId()]);
                 $this->retireToolChanges($conversation);
                 $messages = ToolChanges::describeAll($messages);
             }
 
-            if ($plan['blocks'] !== []) {
+            if ($planned['blocks'] !== []) {
                 $row = new MessageEntity();
                 $row->setConversationId($conversation->getId());
                 $row->setRole('system');
                 $row->setContent('');
-                $row->setToolTrace(ToolChanges::encodeBlocks($plan['blocks']));
+                $row->setToolTrace(ToolChanges::encodeBlocks($planned['blocks']));
                 $row->setCreatedAt(time());
                 $this->messageMapper->insert($row);
-                $messages[] = ['role' => 'system', 'content' => $plan['blocks']];
+                $messages[] = ['role' => 'system', 'content' => $planned['blocks']];
             }
-            return ['tools' => $plan['tools'], 'messages' => $messages];
+            return ['send' => $planned['send'], 'messages' => $messages];
         }
 
         // Other turns kept winning. This turn leaves the state to them and
         // goes out as if there were none: always correct, just uncached.
         $this->logger->info('AIquila: conversation tool state kept changing, sending this turn without it', ['conversationId' => $conversation->getId()]);
-        return ['tools' => $tools, 'messages' => ToolChanges::describeAll($messages)];
+        return ['send' => null, 'messages' => ToolChanges::describeAll($messages)];
     }
 
     /**

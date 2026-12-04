@@ -36,6 +36,7 @@ platform lacks, so a request never fails on a missing endpoint:
 | Batch summaries and coworkers | ✓ | ✓ | ✓ | — | — | — | — |
 | Live model list | ✓ | ✓ | ✓ | ✓ | ✓ | — | — |
 | Native MCP connector | ✓ | ✓ | ✓ | — | — | — | — |
+| Native MCP connector on `mcp-client-2026-09-15` | ✓ | — | ✓ | — | — | — | — |
 | Fast mode | ✓ | — | ✓ | — | — | — | — |
 | Files API uploads | ✓ | — | — | — | — | — | — |
 | Service tier, extended batch output | ✓ | — | — | — | — | — | — |

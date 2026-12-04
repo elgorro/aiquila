@@ -157,7 +157,9 @@ final class ToolChanges {
      */
     public static function decodeState(?string $stored): ?array {
         $decoded = $stored !== null && $stored !== '' ? json_decode($stored, true) : null;
-        if (!is_array($decoded) || !is_array($decoded['declared'] ?? null) || !is_array($decoded['available'] ?? null)) {
+        // A state with a `kind` belongs to McpToolsetChanges.
+        if (!is_array($decoded) || isset($decoded['kind'])
+            || !is_array($decoded['declared'] ?? null) || !is_array($decoded['available'] ?? null)) {
             return null;
         }
         $declared = [];
@@ -217,7 +219,11 @@ final class ToolChanges {
      */
     public static function describe(array $block): string {
         if (self::isByValue($block)) {
-            return sprintf('The tool %s changed from here on.', (string)($block['tool']['definition']['name'] ?? 'a tool'));
+            $definition = $block['tool']['definition'] ?? [];
+            if (($definition['type'] ?? null) === 'mcp_toolset') {
+                return sprintf('The tools of the MCP server %s are available from here on.', (string)($definition['mcp_server_name'] ?? ''));
+            }
+            return sprintf('The tool %s changed from here on.', (string)($definition['name'] ?? 'a tool'));
         }
         $name = (string)($block['tool']['name'] ?? 'a tool');
         return ($block['type'] ?? null) === 'tool_removal'

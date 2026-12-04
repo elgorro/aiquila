@@ -123,6 +123,7 @@ abstract class AbstractCloudClaudeProvider extends ClaudeSDKService {
             self::FEATURE_BATCHES => false,
             self::FEATURE_MODELS_API => false,
             self::FEATURE_NATIVE_MCP => false,
+            self::FEATURE_MCP_CLIENT_2026_09_15 => false,
             self::FEATURE_FAST_MODE => false,
             self::FEATURE_EXTENDED_BATCH_OUTPUT => false,
             self::FEATURE_SERVICE_TIER => false,

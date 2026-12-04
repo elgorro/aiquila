@@ -3,6 +3,7 @@
 namespace OCA\AIquila\Tests\Unit;
 
 use OCA\AIquila\Controller\ConversationController;
+use OCA\AIquila\Service\McpToolsetChanges;
 use OCA\AIquila\Service\ToolChanges;
 use OCA\AIquila\Db\Conversation;
 use OCA\AIquila\Db\ConversationMapper;
@@ -53,6 +54,12 @@ class ConversationControllerFileHistoryTest extends TestCase {
     private array $row = ['state' => null, 'version' => 0];
     /** Runs once inside the next swap, before it compares: another turn's write. */
     private ?\Closure $beforeSwap = null;
+    /** Native connector: the names of the servers enabled now, or null for the local loop. */
+    private ?array $nativeServers = null;
+    /** Whether the provider takes toolset changes (mcp-client-2026-09-15 + inline tools). */
+    private bool $toolsetChanges = true;
+    /** The options the native connector last received. */
+    private array $sentOptions = [];
 
     /**
      * @param array<string, array{name: string, mimeType: string, size: int, content: string}> $nextcloudFiles
@@ -119,8 +126,16 @@ class ConversationControllerFileHistoryTest extends TestCase {
         $provider = $claude ? $this->createStub(ClaudeSDKService::class) : $this->createStub(LLMProviderInterface::class);
         if ($claude) {
             $provider->method('supportsMidConversationToolChanges')->willReturn(true);
+            $provider->method('supportsMcpToolsetChanges')->willReturnCallback(fn(): bool => $this->toolsetChanges);
+            $provider->method('chatWithNativeMcpCollect')->willReturnCallback(
+                function (array $messages, array $servers, ?string $system, ?string $userId, array $options): array {
+                    $this->sent = $messages;
+                    $this->sentOptions = $options;
+                    return ['response' => 'ok', 'usage' => [], 'citations' => []];
+                }
+            );
         }
-        $provider->method('supportsNativeMcp')->willReturn(false);
+        $provider->method('supportsNativeMcp')->willReturnCallback(fn(): bool => $this->nativeServers !== null);
         $provider->method('getId')->willReturn('claude');
         $provider->method('chat')->willReturnCallback(
             function (array $messages) use ($citations): array {
@@ -151,7 +166,11 @@ class ConversationControllerFileHistoryTest extends TestCase {
         $mcpClient->method('getAllTools')->willReturnCallback(fn(): array => ['tools' => $this->currentTools ?? $tools, 'mapping' => []]);
 
         $nativeMcp = $this->createStub(NativeMcpService::class);
-        $nativeMcp->method('isEnabledForUser')->willReturn(false);
+        $nativeMcp->method('isEnabledForUser')->willReturnCallback(fn(): bool => $this->nativeServers !== null);
+        $nativeMcp->method('buildServerDefinitions')->willReturnCallback(fn(): array => array_map(
+            static fn(string $name): array => ['type' => 'url', 'name' => $name, 'url' => 'https://' . $name . '.example/mcp'],
+            $this->nativeServers ?? [],
+        ));
 
         $request = $this->createStub(IRequest::class);
         $request->method('getParams')->willReturn([]);
@@ -391,5 +410,95 @@ class ConversationControllerFileHistoryTest extends TestCase {
 
         $this->assertSame($start['version'] + 2, $this->row['version'], 'written once more, after the other turn');
         $this->assertSame(['a', 'b', 'c'], array_column($this->sentTools, 'name'), 'the declared list keeps the other turn\'s tool');
+    }
+
+    private static function toolsetAddition(string $server): array {
+        return ['type' => 'tool_addition', 'tool' => ['type' => 'tool_definition', 'definition' => ['type' => 'mcp_toolset', 'mcp_server_name' => $server]]];
+    }
+
+    /** @return list<MessageEntity> */
+    private function systemRows(): array {
+        return array_values(array_filter($this->messages, static fn($m): bool => $m->getRole() === 'system'));
+    }
+
+    /**
+     * On the native connector, a server enabled mid-conversation leaves the
+     * toolsets declared first as they are: it is offered by a stored
+     * tool_addition carrying its toolset, which later turns replay in place.
+     */
+    public function testANewMcpServerIsOfferedMidConversationWithoutChangingTheToolsets(): void {
+        $controller = $this->makeController([], claude: true);
+        $this->nativeServers = ['files'];
+        $controller->message(1, 'First');
+        $this->assertSame(McpToolsetChanges::toolsets(['files']), $this->sentOptions['mcp_toolsets']);
+
+        $this->nativeServers = ['files', 'calendar'];
+        $controller->message(1, 'Second');
+
+        $this->assertSame(McpToolsetChanges::toolsets(['files']), $this->sentOptions['mcp_toolsets'], 'the declared toolsets are unchanged');
+        $last = end($this->sent);
+        $this->assertSame(['role' => 'system', 'content' => [self::toolsetAddition('calendar')]], $last);
+
+        $controller->message(1, 'Third');
+
+        $system = array_values(array_filter($this->sent, static fn(array $m): bool => $m['role'] === 'system'));
+        $this->assertSame([['role' => 'system', 'content' => [self::toolsetAddition('calendar')]]], $system, 'the stored change replays once');
+        $this->assertSame(McpToolsetChanges::toolsets(['files']), $this->sentOptions['mcp_toolsets']);
+    }
+
+    /**
+     * A server that goes away cannot be withdrawn in place: the toolsets
+     * start over from the servers enabled now, and the earlier addition
+     * becomes text so the history names no server that is gone.
+     */
+    public function testARemovedServerStartsTheToolsetsOver(): void {
+        $controller = $this->makeController([], claude: true);
+        $this->nativeServers = ['files'];
+        $controller->message(1, 'First');
+        $this->nativeServers = ['files', 'calendar'];
+        $controller->message(1, 'Second');
+
+        $this->nativeServers = ['calendar'];
+        $controller->message(1, 'Third');
+
+        $this->assertSame(McpToolsetChanges::toolsets(['calendar']), $this->sentOptions['mcp_toolsets']);
+        $this->assertFalse(ToolChanges::inRequest(['messages' => $this->sent]), 'no change block is replayed');
+        $this->assertNull($this->systemRows()[0]->getToolTrace());
+        $this->assertStringContainsString('MCP server calendar', $this->systemRows()[0]->getContent());
+    }
+
+    /**
+     * Moving from the local loop to the native connector: the local loop's
+     * change rows name tools the connector does not declare, so they become
+     * text and the connector's own state starts.
+     */
+    public function testMovingToTheNativeConnectorRetiresTheLocalLoopsChanges(): void {
+        $controller = $this->makeController([], claude: true);
+        $this->currentTools = [self::namedTool('a')];
+        $controller->message(1, 'First');
+        $this->currentTools = [self::namedTool('a'), self::namedTool('b')];
+        $controller->message(1, 'Second');
+        $this->assertNotNull($this->systemRows()[0]->getToolTrace());
+
+        $this->nativeServers = ['files'];
+        $controller->message(1, 'Third');
+
+        $this->assertNull($this->systemRows()[0]->getToolTrace());
+        $this->assertSame('mcp_toolsets', json_decode((string)$this->row['state'], true)['kind']);
+        $this->assertSame(McpToolsetChanges::toolsets(['files']), $this->sentOptions['mcp_toolsets']);
+    }
+
+    /** Where the platform cannot add a toolset in place, no state is kept and each turn declares today's servers. */
+    public function testWithoutToolsetChangesTheServersAreDeclaredAsTheyAre(): void {
+        $this->toolsetChanges = false;
+        $controller = $this->makeController([], claude: true);
+        $this->nativeServers = ['files'];
+        $controller->message(1, 'First');
+        $this->nativeServers = ['files', 'calendar'];
+        $controller->message(1, 'Second');
+
+        $this->assertArrayNotHasKey('mcp_toolsets', $this->sentOptions, 'chatWithNativeMcp declares one toolset per server');
+        $this->assertNull($this->row['state']);
+        $this->assertSame([], $this->systemRows());
     }
 }

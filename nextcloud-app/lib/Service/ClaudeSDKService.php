@@ -81,6 +81,15 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
     public const FEATURE_MODELS_API = 'models_api';
     /** Native MCP connector (beta `mcp-client-2025-11-20`). */
     public const FEATURE_NATIVE_MCP = 'native_mcp';
+    /**
+     * The native MCP connector's successor header `mcp-client-2026-09-15`,
+     * sent in place of `mcp-client-2025-11-20`, which it includes. With
+     * `inline-tools-2026-09-15` it lets a server be added mid-conversation
+     * (McpToolsetChanges). The Claude API and Claude on Google Cloud
+     * (Anthropic managed); Claude Platform on AWS and Foundry take only the
+     * older header.
+     */
+    public const FEATURE_MCP_CLIENT_2026_09_15 = 'mcp_client_2026_09_15';
     /** Fast mode (beta `fast-mode-2026-02-01`). */
     public const FEATURE_FAST_MODE = 'fast_mode';
     /** Extended batch output (beta `output-300k-2026-03-24`). */
@@ -177,6 +186,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             self::FEATURE_BATCHES => true,
             self::FEATURE_MODELS_API => true,
             self::FEATURE_NATIVE_MCP => true,
+            self::FEATURE_MCP_CLIENT_2026_09_15 => true,
             self::FEATURE_FAST_MODE => true,
             self::FEATURE_EXTENDED_BATCH_OUTPUT => true,
             self::FEATURE_SERVICE_TIER => true,
@@ -225,6 +235,17 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
     public function supportsInlineTools(?string $userId, array $options = []): bool {
         return $this->hasFeature(self::FEATURE_INLINE_TOOLS)
             && $this->supportsMidConversationToolChanges($userId, $options);
+    }
+
+    /**
+     * Whether a native-connector conversation can offer an MCP server that
+     * appears mid-conversation without rebuilding the prompt cache
+     * (McpToolsetChanges): the toolset goes by value in a `tool_addition`.
+     */
+    public function supportsMcpToolsetChanges(?string $userId, array $options = []): bool {
+        return $this->hasFeature(self::FEATURE_NATIVE_MCP)
+            && $this->hasFeature(self::FEATURE_MCP_CLIENT_2026_09_15)
+            && $this->supportsInlineTools($userId, $options);
     }
 
     /** Whether the Message Batches API is available, i.e. the batch paths may be used. */
@@ -3545,19 +3566,11 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
         // Already on the beta endpoint, so service_tier and speed are ordinary
         // named arguments here rather than extra body params.
         $fast = ($params['speed'] ?? null) === 'fast';
-        $betas = [AnthropicBeta::MCP_CLIENT_2025_11_20];
-        if ($fast) {
-            $betas[] = AnthropicBeta::FAST_MODE_2026_02_01;
-        }
-        // Fallback has to be configured on every request path, this one too.
         $fallbacks = $params['fallbacks'] ?? null;
-        if ($fallbacks !== null) {
-            $betas[] = AnthropicBeta::SERVER_SIDE_FALLBACK_2026_07_01;
-        }
+        $betas = $this->nativeMcpBetas($params);
         // The beta OutputConfig takes the task budget as a named field.
         $outputConfig = $params['outputConfig'] ?? null;
         if (isset($params['task_budget'])) {
-            $betas[] = AnthropicBeta::TASK_BUDGETS_2026_03_13;
             $outputConfig = (is_array($outputConfig) ? $outputConfig : []) + [
                 'taskBudget' => ['type' => 'tokens', 'total' => (int)$params['task_budget']],
             ];
@@ -3583,6 +3596,39 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
     }
 
     /**
+     * The beta flags of a native-connector request.
+     *
+     * `mcp-client-2026-09-15` includes everything `mcp-client-2025-11-20`
+     * does and goes in its place where the platform takes it, never both.
+     * A toolset added mid-conversation is a `tool_addition` by value, which
+     * needs `inline-tools-2026-09-15` on this and every later request that
+     * replays it.
+     *
+     * @return list<AnthropicBeta>
+     */
+    protected function nativeMcpBetas(array $params): array {
+        $betas = [$this->hasFeature(self::FEATURE_MCP_CLIENT_2026_09_15)
+            ? AnthropicBeta::MCP_CLIENT_2026_09_15
+            : AnthropicBeta::MCP_CLIENT_2025_11_20];
+        if (ToolChanges::needsInlineTools($params)) {
+            $betas[] = AnthropicBeta::INLINE_TOOLS_2026_09_15;
+        } elseif (ToolChanges::inRequest($params)) {
+            $betas[] = AnthropicBeta::MID_CONVERSATION_TOOL_CHANGES_2026_07_01;
+        }
+        if (($params['speed'] ?? null) === 'fast') {
+            $betas[] = AnthropicBeta::FAST_MODE_2026_02_01;
+        }
+        // Fallback has to be configured on every request path, this one too.
+        if (($params['fallbacks'] ?? null) !== null) {
+            $betas[] = AnthropicBeta::SERVER_SIDE_FALLBACK_2026_07_01;
+        }
+        if (isset($params['task_budget'])) {
+            $betas[] = AnthropicBeta::TASK_BUDGETS_2026_03_13;
+        }
+        return $betas;
+    }
+
+    /**
      * Native MCP connector path. Hands the conversation to Anthropic's beta
      * messages endpoint with `mcp_servers` set; Anthropic calls each server
      * directly over HTTPS and returns mcp_tool_use / mcp_tool_result blocks
@@ -3596,6 +3642,14 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      *   ['type' => 'tool_result', 'tool_use_id' => string, 'output' => string, 'is_error' => bool]
      *   ['type' => 'done',        'usage' => [...], 'citations' => [...]]
      *   ['type' => 'error',       'error' => string, 'usage' => [...]]
+     *
+     * A response that asks a server for its tools starts with an
+     * `mcp_tool_listing` block. It is skipped: the history goes back as text
+     * (ToolTrace::flatten), never as the assistant message the block belongs
+     * to, so each request lists the tools afresh.
+     *
+     * `$options['mcp_toolsets']` is the `tools` a conversation declared
+     * first (McpToolsetChanges); without it, each server gets a toolset.
      *
      * @param list<array<string, mixed>> $mcpServers Server descriptors per BetaRequestMCPServerURLDefinition
      */
@@ -3625,9 +3679,15 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
         if ($system !== null) {
             $options['system'] = $system;
         }
-        // Tools are advertised by the MCP servers themselves under the
-        // beta connector; do not pre-merge user-defined tool schemas.
-        unset($options['tools']);
+        // The servers advertise their own tools. Each server in mcp_servers
+        // is referenced by exactly one mcp_toolset, or the API refuses the
+        // request; a conversation passes the toolsets it declared first
+        // (McpToolsetChanges), anything else gets one per server. The system
+        // prompt's breakpoint already covers them, so they take no slot.
+        $options['tools'] = $options['mcp_toolsets']
+            ?? McpToolsetChanges::toolsets(array_map(static fn (array $s): string => (string)($s['name'] ?? ''), $mcpServers));
+        $options['cache_tools'] = false;
+        unset($options['mcp_toolsets']);
         // Multi-turn: let the API keep a breakpoint on the growing tail.
         $options['auto_cache'] = true;
         // Anthropic runs the MCP loop server-side: still one agentic loop.

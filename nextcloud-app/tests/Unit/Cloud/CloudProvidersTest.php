@@ -2,6 +2,8 @@
 
 namespace OCA\AIquila\Tests\Unit\Cloud;
 
+use Anthropic\Beta\AnthropicBeta;
+
 use Anthropic\Aws\Client as AwsClient;
 use Anthropic\Bedrock\Client as BedrockClient;
 use Anthropic\Bedrock\MantleClient;
@@ -387,6 +389,24 @@ class CloudProvidersTest extends TestCase {
         }
         $this->assertFalse($this->provider(ClaudePlatformAwsProvider::class)->getCapabilities()['fast_mode']);
         $this->assertTrue($this->provider(ClaudePlatformGoogleCloudProvider::class)->getCapabilities()['fast_mode']);
+    }
+
+    /**
+     * mcp-client-2026-09-15 goes in place of mcp-client-2025-11-20 only where
+     * the MCP connector's availability table lists it: Google Cloud
+     * (Anthropic managed), not Claude Platform on AWS.
+     */
+    public function testTheSuccessorMcpHeaderFollowsThePlatformList(): void {
+        $betas = static function (ClaudeSDKService $provider): array {
+            $method = new \ReflectionMethod($provider, 'nativeMcpBetas');
+            return $method->invoke($provider, []);
+        };
+        $this->assertSame([AnthropicBeta::MCP_CLIENT_2026_09_15], $betas($this->provider(ClaudePlatformGoogleCloudProvider::class)));
+        $this->assertSame([AnthropicBeta::MCP_CLIENT_2025_11_20], $betas($this->provider(ClaudePlatformAwsProvider::class)));
+        // Neither adds a toolset mid-conversation: AWS lacks the header, Google Cloud the system messages.
+        foreach ([ClaudePlatformAwsProvider::class, ClaudePlatformGoogleCloudProvider::class] as $class) {
+            $this->assertFalse($this->provider($class)->supportsMcpToolsetChanges('alice', ['model' => ClaudeModels::OPUS_4_8]), $class);
+        }
     }
 
     public function testMidConversationSystemMessagesFollowThePlatformList(): void {
