@@ -33,6 +33,7 @@ import {
   _resetCache,
   _expireCache,
   onToolSetChange,
+  instanceAppsDetectedAt,
   toolSetKey,
   TOOL_REGISTRY,
   HIGH_TOOL_COUNT,
@@ -341,6 +342,69 @@ describe('tool-registry', () => {
       const allToolCount = TOOL_REGISTRY.reduce((sum, e) => sum + e.tools.length, 0);
       expect(flatToolNames(result).length).toBe(allToolCount);
       expect(mockFetchOCS).not.toHaveBeenCalled();
+      expect(instanceAppsDetectedAt()).toBeNull();
+    });
+
+    it("after an admin's detection, a request without a token gets the instance's apps", async () => {
+      mockFetchOCS.mockResolvedValue({ ocs: { data: { apps: ['calendar'] } } });
+      await runAs(asUser('admin'), () => getFilteredToolSets());
+      expect(instanceAppsDetectedAt()).not.toBeNull();
+      mockFetchOCS.mockClear();
+
+      const names = flatToolNames(await runAs({ kind: 'anonymous' }, () => getFilteredToolSets()));
+      expect(names).toContain('list_calendars');
+      expect(names).toContain('list_files'); // core
+      expect(names).not.toContain('list_notes');
+      expect(names.some((n) => n.startsWith('social_'))).toBe(false);
+      expect(mockFetchOCS).not.toHaveBeenCalled();
+    });
+
+    it("a non-admin's detection never shapes the anonymous list", async () => {
+      // Not an admin: /cloud/apps is refused, and the user's own view is used.
+      mockFetchOCS.mockImplementation(async (path: string) => {
+        if (path === '/ocs/v2.php/cloud/apps') throw new Error('OCS 403');
+        if (path === '/ocs/v2.php/core/navigation/apps') return { ocs: { data: [] } };
+        return { ocs: { data: { capabilities: { calendar: {} } } } };
+      });
+      await runAs(asUser('bob'), () => getFilteredToolSets());
+      expect(instanceAppsDetectedAt()).toBeNull();
+
+      const result = await runAs({ kind: 'anonymous' }, () => getFilteredToolSets());
+      const allToolCount = TOOL_REGISTRY.reduce((sum, e) => sum + e.tools.length, 0);
+      expect(flatToolNames(result).length).toBe(allToolCount);
+    });
+
+    it("follows the instance's apps as an admin's re-detection sees them, and reports the change", async () => {
+      const changes: string[] = [];
+      const stop = onToolSetChange((key) => changes.push(key));
+      try {
+        mockFetchOCS.mockResolvedValue({ ocs: { data: { apps: ['calendar'] } } });
+        await runAs(asUser('admin'), () => getFilteredToolSets());
+        const before = flatToolNames(
+          await runAs({ kind: 'anonymous' }, () => getFilteredToolSets())
+        );
+        expect(before).not.toContain('list_notes');
+
+        mockFetchOCS.mockResolvedValue({ ocs: { data: { apps: ['calendar', 'notes'] } } });
+        _expireCache();
+        await runAs(asUser('admin'), () => getFilteredToolSets());
+        const after = flatToolNames(
+          await runAs({ kind: 'anonymous' }, () => getFilteredToolSets())
+        );
+        expect(after).toContain('list_notes');
+        expect(changes).toContain('anonymous');
+      } finally {
+        stop();
+      }
+    });
+
+    it('MCP_TOOLS still decides the anonymous list', async () => {
+      mockFetchOCS.mockResolvedValue({ ocs: { data: { apps: ['calendar'] } } });
+      await runAs(asUser('admin'), () => getFilteredToolSets());
+      process.env.MCP_TOOLS = 'notes';
+      const names = flatToolNames(await runAs({ kind: 'anonymous' }, () => getFilteredToolSets()));
+      expect(names).toContain('list_notes');
+      expect(names).not.toContain('list_calendars');
     });
   });
 
