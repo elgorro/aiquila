@@ -39,6 +39,7 @@ a named reviewer before secrets are exposed.
 | NC app API check _(group: nc_app)_ | <1 min | Settings endpoint + capabilities |
 | MCP-Connector test _(group: connector, off by default)_ | ~2 min | Anthropic API round-trip |
 | TLS + CrowdSec _(group: infra)_ | ~1 min | |
+| Hetzner Inference _(group: inference, off by default)_ | <1 min | One prompt through `occ aiquila:test`; after the destroy, checks no Inference Token is left |
 | Destroy both servers | ~2 min | Always runs (cleanup step) |
 | **Total** | **~22 min** | NC and MCP are provisioned concurrently |
 
@@ -48,7 +49,7 @@ a named reviewer before secrets are exposed.
 
 | Secret | Used for |
 |--------|----------|
-| `HCLOUD_TOKEN` | Server provisioning, DNS, and destroy |
+| `HCLOUD_TOKEN` | Server provisioning, DNS, destroy, and the inference test's Inference Token |
 | `ANTHROPIC_API_KEY` | Only for the connector test and the exploratory agent; neither runs by default |
 
 ---
@@ -75,6 +76,7 @@ a named reviewer before secrets are exposed.
 | `run_nc_app_test` | `true` | NC AIquila app REST smoke test (step 11) |
 | `run_connector_test` | `false` | MCP-Connector round-trip — uses Anthropic API (step 12) |
 | `run_infra_test` | `true` | TLS certificate + CrowdSec checks (steps 13–14) |
+| `run_inference_test` | `false` | Hetzner Inference request + token cleanup (steps 15, 17) |
 
 ---
 
@@ -86,19 +88,21 @@ a named reviewer before secrets are exposed.
 | Hetzner cpx11 (MCP) | ~€0.002/h | < €0.002 |
 | Anthropic API — Claude agent | ~$0.10–$0.50 | varies; dominates |
 | Anthropic API — connector test | ~$0.05–$0.20 | only when `run_connector_test=true` |
+| Hetzner Inference — inference test | a few cents | only when `run_inference_test=true`; token capped at €1/month |
 | **Total** | | **< €0.01 infra; API costs dominate** |
 
-Infrastructure costs are essentially negligible. The Anthropic API call that drives the Claude
-agent is the dominant cost (~$0.10–$0.50 per run). Enabling the connector test adds a further
-~$0.05–$0.20 for the Anthropic API round-trip.
+Infrastructure costs are essentially negligible. The optional API steps dominate: the
+exploratory agent (~$0.10–$0.50) and the connector test (~$0.05–$0.20) call the Anthropic
+API, and the inference test sends one short prompt to Hetzner Inference.
 
 ---
 
 ### Safety net (orphan cleanup)
 
 The workflow's final step runs unconditionally (`if: always()`) and greps for
-`nc-inttest-|mcp-inttest-` server names, destroying any survivors if the agent step crashed
-mid-run. This prevents runaway billing from forgotten servers.
+`nc-inttest-|mcp-inttest-` server names, destroying any survivors if the runner crashed
+mid-run. `destroy` also deletes the Inference Token labelled for the server. This prevents
+runaway billing from forgotten servers and tokens.
 
 ---
 

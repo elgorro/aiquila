@@ -386,15 +386,17 @@ the release. Merging it starts the workflow.
 1. Provisions two Hetzner cloud servers:
    - Nextcloud server (`cpx21`) — Nextcloud with the AIquila app installed
    - MCP server (`cpx11`) — MCP server pointing at the Nextcloud instance
-2. Runs 6 test groups: `oauth`, `tools`, `mcp_protocol`, `nc_app`, `connector` (off by default), `infra`
-3. Always destroys servers on completion (orphan cleanup ensures no leaked resources)
+2. Runs 7 test groups: `oauth`, `tools`, `mcp_protocol`, `nc_app`, `connector` (off by default), `infra`,
+   `inference` (off by default; creates an Inference Token capped at €1 and sends one prompt, a few cents a run)
+3. Always destroys servers on completion (orphan cleanup ensures no leaked resources); the
+   `inference` group then checks that no Inference Token is left
 
 Each step is a deterministic check; the job fails when any step fails, and the job summary
 and the `integration-result` artifact list every step's outcome. See the
 [assertion model](../hetzner/integration-test.md#assertion-model).
 
-**Required secrets:** `HCLOUD_TOKEN`; `ANTHROPIC_API_KEY` for the optional connector test
-and exploratory agent
+**Required secrets:** `HCLOUD_TOKEN` (also creates the inference group's Inference Token);
+`ANTHROPIC_API_KEY` for the optional connector test and exploratory agent
 
 See [`docs/hetzner/ci-flow.md`](../hetzner/ci-flow.md) for the detailed timeline and cost breakdown.
 
@@ -464,7 +466,7 @@ The certificate is not a secret: the App Store holds it from the app's registrat
 
 #### For Hetzner Integration Test (Required for E2E tests)
 
-3. **`HCLOUD_TOKEN`** — Hetzner Cloud API token (used to provision/destroy test servers and DNS)
+3. **`HCLOUD_TOKEN`** — Hetzner project API token with Read & Write (provisions and destroys test servers, DNS records and the inference test's Inference Token)
 
 4. **`ANTHROPIC_API_KEY`** — Anthropic API key (used by the connector test group)
 

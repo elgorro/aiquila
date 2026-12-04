@@ -40,6 +40,10 @@ on:
         description: 'Run MCP-Connector test (uses Anthropic API)'
         type: boolean
         default: false
+      run_inference_test:
+        description: 'Run Hetzner Inference test (creates an Inference Token capped at 1 EUR; costs a few cents)'
+        type: boolean
+        default: false
       run_infra_test:
         description: 'Run infrastructure checks (TLS, CrowdSec)'
         type: boolean
@@ -65,6 +69,7 @@ jobs:
       RUN_MCP_PROTOCOL_TEST: ${{ inputs.run_mcp_protocol_test }}
       RUN_NC_APP_TEST: ${{ inputs.run_nc_app_test }}
       RUN_CONNECTOR_TEST: ${{ inputs.run_connector_test }}
+      RUN_INFERENCE_TEST: ${{ inputs.run_inference_test }}
       RUN_INFRA_TEST: ${{ inputs.run_infra_test }}
       RUN_AGENT_EXPLORE: ${{ inputs.run_agent_explore }}
       INTEGRATION_RESULT_FILE: ${{ github.workspace }}/integration-result.json

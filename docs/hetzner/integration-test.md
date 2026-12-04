@@ -67,8 +67,9 @@ parsed and never changes the exit code.
 
 ## Test groups
 
-The checks are split into six independently togglable groups. Five are **on by default**; the
-connector test (which calls the Anthropic API) is **off by default**.
+The checks are split into seven independently togglable groups. Five are **on by default**; the
+connector test (which calls the Anthropic API) and the inference test (which calls Hetzner
+Inference) are **off by default**.
 
 | Group | Env var | Default | Steps |
 |-------|---------|---------|-------|
@@ -78,8 +79,9 @@ connector test (which calls the Anthropic API) is **off by default**.
 | `nc_app` | `RUN_NC_APP_TEST` | `true` | 11 — AIquila app REST endpoint check |
 | `connector` | `RUN_CONNECTOR_TEST` | `false` | 12 — MCP-Connector round-trip (Anthropic API) |
 | `infra` | `RUN_INFRA_TEST` | `true` | 13–14 — TLS certificate + CrowdSec container |
+| `inference` | `RUN_INFERENCE_TEST` | `false` | 15, 17 — Hetzner Inference request + token cleanup |
 
-A disabled group's steps are recorded as `skip`. Steps 1–7 and 15 always run.
+A disabled group's steps are recorded as `skip`. Steps 1–7 and 16 always run.
 
 ---
 
@@ -101,17 +103,32 @@ A disabled group's steps are recorded as `skip`. Steps 1–7 and 15 always run.
 | 12 | **[connector]** `mcp-server/scripts/test-mcp-connector.ts` | exit 0 |
 | 13 | **[infra]** `GET https://<MCP_DOMAIN>/mcp` with TLS verification on | the certificate verifies and the status is 4xx |
 | 14 | **[infra]** SSH to the MCP server, `docker ps` | `aiq-crowdsec` is running |
-| 15 | Destroy both servers and their DNS records | both `destroy` calls exit 0 |
+| 15 | **[inference]** SSH to the Nextcloud server, `occ aiquila:test --provider hetzner` | exit 0 and a non-empty response |
+| 16 | Destroy both servers and their DNS records | both `destroy` calls exit 0 |
+| 17 | **[inference]** `GET /v1/inference_tokens?label_selector=aiquila-server=<nc server>` on the Hetzner API | no token listed |
 
-Step 15 runs whatever happened before it. The workflow's safety-net step (`if: always()`)
+Step 16 runs whatever happened before it. The workflow's safety-net step (`if: always()`)
 also calls `aiquila-hetzner list` and destroys any lingering `nc-inttest-*` /
 `mcp-inttest-*` servers, in case the runner crashes mid-run.
 
 The scripts in steps 8–10 sign in as `admin` with the generated password through Login
 Flow v2. With no `docker/standalone/.env` they read `TEST_NC_USER` / `TEST_NC_PASSWORD`
 from the environment, and `TEST_OAUTH_RESTART=false` stops `test-oauth.sh` from restarting
-a local container. Step 14 uses the key `create` generated (`~/.ssh/aiquila_ed25519`, or
+a local container. Steps 14 and 15 use the key `create` generated (`~/.ssh/aiquila_ed25519`, or
 `SSH_KEY_PATH`).
+
+### Hetzner Inference
+
+With the `inference` group on, step 3 adds `--hetzner-inference-create-token
+--hetzner-inference-cost-cap 1.00`: `create` makes an Inference Token labelled
+`aiquila-server=<nc server>` with the project API token in `HCLOUD_TOKEN` and configures the
+AIquila app with it, so no further secret is needed. `HCLOUD_TOKEN` needs **Read & Write**
+permission. Step 15 sends one prompt to the app's default model through
+`occ aiquila:test`, which goes through the same provider code a chat does. Step 17 runs even
+when the destroy step failed. It fails if a labelled token is still listed, and deletes it,
+so a leaked token does not keep billing. `INFERENCE_COST_CAP` changes the cap; €1 is the
+lowest Hetzner accepts. See [Hetzner provider](../dev/hetzner-provider.md) for tokens and
+limits.
 
 ---
 
@@ -141,6 +158,7 @@ Actions → Hetzner Integration Test → Run workflow
 | `run_nc_app_test` | `true` | NC AIquila app REST smoke test |
 | `run_connector_test` | `false` | MCP-Connector (requires Anthropic API; adds cost) |
 | `run_infra_test` | `true` | TLS certificate + CrowdSec checks |
+| `run_inference_test` | `false` | Hetzner Inference request and token cleanup (adds cost) |
 | `run_agent_explore` | `false` | Exploratory Claude agent after the checks (informational; adds cost) |
 
 ---
@@ -149,7 +167,7 @@ Actions → Hetzner Integration Test → Run workflow
 
 | Secret | Description |
 |--------|-------------|
-| `HCLOUD_TOKEN` | Hetzner Cloud API token (also used for DNS) |
+| `HCLOUD_TOKEN` | Hetzner project API token, Read & Write (servers, DNS, and the Inference Token of the inference test) |
 | `ANTHROPIC_API_KEY` | Only for the connector test and the exploratory agent; neither runs by default |
 
 ---
@@ -167,6 +185,7 @@ export MCP_SERVER_TYPE=cpx11  # optional, default cpx11
 
 # Override group defaults if needed
 export RUN_CONNECTOR_TEST=true   # off by default
+export RUN_INFERENCE_TEST=true   # off by default
 export RUN_INFRA_TEST=false      # skip for quick dev runs
 
 cd hetzner/scripts
@@ -188,3 +207,4 @@ says otherwise.
 | Hetzner cpx11 (MCP, ~25 min) | < €0.002 |
 | Anthropic API — connector test | ~$0.05–$0.20 if `run_connector_test=true` |
 | Anthropic API — exploratory agent | ~$0.10–$0.50 if `run_agent_explore=true` |
+| Hetzner Inference — inference test | a few cents for one short prompt if `run_inference_test=true`; the token is capped at €1 per month |
