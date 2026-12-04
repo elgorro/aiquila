@@ -9,6 +9,7 @@ import { reportToolFailure } from './nc-context.js';
 import { pinnedSequenceTools } from './sequences/tools.js';
 import type { Tool } from './tools/types.js';
 import { recordToolCall, SEQUENCE_TOOL_LABEL } from './metrics.js';
+import { discoverCacheHint, toolsListCacheHint } from './cache-hints.js';
 
 const SERVER_NAME = 'aiquila';
 const _require = createRequire(import.meta.url);
@@ -75,6 +76,11 @@ function register(server: McpServer, tool: Tool, metricName = tool.name): void {
 export async function createServer(options: CreateServerOptions = {}): Promise<McpServer> {
   const toolSets = await getFilteredToolSets();
   const toolNames = new Set(toolSets.flat().map((tool) => tool.name));
+  // Applied to 2026-07-28 results only; 2025-era responses carry no hints.
+  const cacheHints = {
+    'tools/list': toolsListCacheHint(toolNames),
+    'server/discover': discoverCacheHint(),
+  };
 
   const server = new McpServer(
     {
@@ -91,6 +97,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<M
         // Resources › Capabilities).
         ...(servesResources(toolNames) ? { resources: { listChanged: false } } : {}),
       },
+      cacheHints,
     }
   );
 
