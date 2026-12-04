@@ -73,6 +73,7 @@ var (
 	rebuildMonitoring bool
 	rebuildSSHKey     string
 	rebuildToken      string
+	rebuildRotate     bool
 )
 
 func buildRebuildCmd() *cobra.Command {
@@ -82,6 +83,12 @@ func buildRebuildCmd() *cobra.Command {
 		Long: `rebuild re-uploads all configuration files and restarts the Docker stack
 on an already-running server. It does not touch Hetzner infrastructure
 (no server, firewall, volume, or network changes).
+
+The .env on the server is kept: every value and comment in it stays, the
+values from --domain, --nc-url, --nc-user, --nc-password and --acme-email
+replace the ones there, and only missing keys are added. Secrets are kept,
+so signed-in users stay signed in. --rotate-secrets replaces MCP_AUTH_SECRET
+(every user signs in again) and MCP_REGISTRATION_TOKEN.
 
 Credentials can be supplied via --config (YAML or JSON file), flags, or
 environment variables. Priority order: explicit flag > config file > env var > profile.`,
@@ -98,6 +105,7 @@ environment variables. Priority order: explicit flag > config file > env var > p
 	cmd.Flags().BoolVar(&rebuildMonitoring, "monitoring", false, "Enable monitoring profile (Prometheus + Grafana)")
 	cmd.Flags().StringVar(&rebuildSSHKey, "ssh-key", "", "Path to private SSH key for server access")
 	cmd.Flags().StringVar(&rebuildToken, "token", "", "Hetzner API token (default: $HCLOUD_TOKEN)")
+	cmd.Flags().BoolVar(&rebuildRotate, "rotate-secrets", false, "Replace MCP_AUTH_SECRET and MCP_REGISTRATION_TOKEN; every user signs in again")
 
 	return cmd
 }
@@ -209,17 +217,18 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 
 	// ── 8. Generate .env ──────────────────────────────────────────────────
 	fmt.Println("\n── Generating configuration")
-	env, err := config.Generate(ncURL, ncUser, ncPassword, domain, acmeEmail)
+	fresh, err := config.Generate(ncURL, ncUser, ncPassword, domain, acmeEmail)
 	if err != nil {
 		return err
 	}
-	// Keep the credential key: app passwords in the state volume are sealed with it.
-	if existing, err := provision.RunCommand(sshClient, "cat /opt/aiquila/.env 2>/dev/null || true"); err == nil {
-		if key := config.ExistingCredentialKey(existing); key != "" {
-			env.CredentialKey = key
-			fmt.Println("  Kept the existing MCP_CREDENTIAL_KEY")
-		}
+	existing, err := provision.RunCommand(sshClient, "cat /opt/aiquila/.env 2>/dev/null || true")
+	if err != nil {
+		// Writing a fresh .env would sign every user out and leave the stored
+		// app passwords unreadable, so don't guess.
+		return fmt.Errorf("read the existing /opt/aiquila/.env: %w", err)
 	}
+	env := mergeRebuildEnv(fresh, existing, rebuildRotate)
+	printSecretChanges(env)
 
 	// ── 9. Upload files via SFTP ──────────────────────────────────────────
 	fmt.Println("\n── Uploading files to /opt/aiquila")
@@ -231,9 +240,9 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 
 	uploads := []struct{ path, content string }{
 		{"/opt/aiquila/docker-compose.yml", templates.MCPDockerCompose},
-		{"/opt/aiquila/traefik.yml", strings.ReplaceAll(templates.MCPTraefik, "${ACME_EMAIL}", env.AcmeEmail)},
+		{"/opt/aiquila/traefik.yml", strings.ReplaceAll(templates.MCPTraefik, "${ACME_EMAIL}", env.acmeEmail)},
 		{"/opt/aiquila/crowdsec/acquis.yml", templates.MCPCrowdSecAcquis},
-		{"/opt/aiquila/.env", env.Render()},
+		{"/opt/aiquila/.env", env.content},
 	}
 	if monitoring {
 		uploads = append(uploads, struct{ path, content string }{

@@ -352,7 +352,7 @@ func TestDeployStopsWhenThePullFails(t *testing.T) {
 	}
 }
 
-func TestRebuildKeepsTheCredentialKeyAndLocksDownTheEnvFile(t *testing.T) {
+func TestRebuildKeepsTheSecretsAndLocksDownTheEnvFile(t *testing.T) {
 	api := fakeHetzner(t)
 	servers(api, serverJSON(1, "aiq", "running"))
 	ssh, key := fakeSSH(t)
@@ -380,6 +380,9 @@ func TestRebuildKeepsTheCredentialKeyAndLocksDownTheEnvFile(t *testing.T) {
 	if !strings.Contains(env, "MCP_CREDENTIAL_KEY="+oldKey+"\n") {
 		t.Error("rebuild replaced MCP_CREDENTIAL_KEY; the stored app passwords could no longer be decrypted")
 	}
+	if !strings.Contains(env, "MCP_AUTH_SECRET=x\n") {
+		t.Error("rebuild replaced MCP_AUTH_SECRET; every user would have to sign in again")
+	}
 	if !strings.Contains(env, "MCP_DOMAIN=mcp.example.com\n") {
 		t.Errorf(".env =\n%s", env)
 	}
@@ -395,6 +398,41 @@ func TestRebuildKeepsTheCredentialKeyAndLocksDownTheEnvFile(t *testing.T) {
 	cmds := ssh.Commands()
 	if last := cmds[len(cmds)-1]; last != "cd /opt/aiquila && docker compose pull && docker compose up -d --remove-orphans 2>&1" {
 		t.Errorf("last command = %q", last)
+	}
+}
+
+func TestRebuildRotateSecretsSignsUsersOut(t *testing.T) {
+	api := fakeHetzner(t)
+	servers(api, serverJSON(1, "aiq", "running"))
+	ssh, key := fakeSSH(t)
+	oldKey := strings.Repeat("cd", 64)
+	ssh.Handle = func(cmd string) sshtest.Result {
+		if strings.HasPrefix(cmd, "cat /opt/aiquila/.env") {
+			return sshtest.Result{Output: "MCP_AUTH_SECRET=x\nMCP_CREDENTIAL_KEY=" + oldKey + "\n"}
+		}
+		return sshtest.Result{}
+	}
+	cmd := buildRebuildCmd()
+	if err := cmd.Flags().Set("rotate-secrets", "true"); err != nil {
+		t.Fatal(err)
+	}
+	rebuildName, rebuildDomain, rebuildNCURL, rebuildSSHKey = "aiq", "mcp.example.com", "https://cloud.example.com", key
+	rebuildConfig, rebuildToken, rebuildNCUser, rebuildNCPassword, rebuildAcmeEmail = "", "", "", "", ""
+	t.Cleanup(func() { rebuildName, rebuildDomain, rebuildNCURL, rebuildSSHKey, rebuildRotate = "", "", "", "", false })
+
+	out, err := stdout(t, func() error { return runRebuild(cmd, nil) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _ := ssh.ReadFile("/opt/aiquila/.env")
+	if strings.Contains(env, "MCP_AUTH_SECRET=x\n") || !strings.Contains(env, "MCP_CREDENTIAL_KEY="+oldKey+"\n") {
+		t.Errorf(".env =\n%s", env)
+	}
+	if !strings.Contains(out, "every user signs in again") {
+		t.Errorf("output does not warn that users are signed out:\n%s", out)
+	}
+	if strings.Contains(out, oldKey) {
+		t.Error("output shows a secret value")
 	}
 }
 

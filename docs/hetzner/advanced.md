@@ -326,22 +326,32 @@ This workflow is appropriate for: `LOG_LEVEL`, Nextcloud credentials (`NEXTCLOUD
 
 ### What `rebuild` does to the .env
 
-`rebuild` calls `config.Generate*()` internally, which **generates new random values**
-for every auto-generated field. Running `rebuild` will:
+`rebuild` reads the server's `.env` and writes it back with changes only where it has to:
 
-- Invalidate all existing OAuth tokens (new `MCP_AUTH_SECRET`)
-- Rotate the dynamic registration token (`MCP_REGISTRATION_TOKEN`)
-- Rotate the CrowdSec bouncer key (`CROWDSEC_BOUNCER_KEY`)
-- Regenerate the Grafana admin password (`GRAFANA_PASSWORD`)
-- Regenerate the PostgreSQL password (`POSTGRES_PASSWORD`) on Nextcloud/full stacks
+- Every value and comment already there stays, including keys the CLI never writes
+  (`LOG_LEVEL=debug`, `MCP_TOOLS`, the OpenBao variables, …).
+- `NEXTCLOUD_URL`, `NEXTCLOUD_USER`, `NEXTCLOUD_PASSWORD`, `MCP_DOMAIN`, `MCP_AUTH_ISSUER` and
+  `ACME_EMAIL` come from the rebuild's flags, config file or profile. An input left empty
+  keeps the server's value.
+- A key the file lacks is added, with a generated value for a secret.
+- The generated secrets are kept: `MCP_AUTH_SECRET`, `MCP_CREDENTIAL_KEY`,
+  `MCP_REGISTRATION_TOKEN`, `CROWDSEC_BOUNCER_KEY` and `GRAFANA_PASSWORD`. Signed-in users
+  stay signed in. An empty `MCP_REGISTRATION_TOKEN` stays empty, so open registration stays
+  open.
 
-It keeps `MCP_CREDENTIAL_KEY` from the existing `.env`: the state volume holds app passwords
-sealed with it, and a new key would leave every one unreadable. Users still sign in again,
-because the new `MCP_AUTH_SECRET` ends their sessions.
+The output names the secrets it kept, rotated and generated, and the keys it added. It
+never shows a value. Without a `.env` on the server, `rebuild` writes a freshly generated
+one, as `create` does.
 
-Use `rebuild` when you want a clean slate or when you need to rotate all secrets at
-once. **Do not use `rebuild` just to change `LOG_LEVEL`** — edit `.env` directly
-and restart instead.
+`--rotate-secrets` replaces `MCP_AUTH_SECRET` and `MCP_REGISTRATION_TOKEN`. The new
+`MCP_AUTH_SECRET` ends every session, so every user signs in again, and clients that
+register with the old token need the new one. It never rotates the others:
+
+- `MCP_CREDENTIAL_KEY` seals the app passwords in the state volume. A new key would leave
+  every one unreadable, and undeletable in Nextcloud.
+- `CROWDSEC_BOUNCER_KEY` and `GRAFANA_PASSWORD` are stored in the `crowdsec_db` and
+  `grafana_data` volumes when the stack first starts. A new value in `.env` alone would no
+  longer match. To change them, follow the steps below.
 
 ### Variables requiring extra care
 
@@ -358,6 +368,13 @@ Some variables cannot be changed by simply editing `.env` and restarting:
   After changing the value in `.env`, re-register the bouncer:
   ```bash
   docker compose exec crowdsec cscli bouncers add traefik-bouncer --key <new-key>
+  ```
+
+- **`GRAFANA_PASSWORD`** — Grafana applies it only when it creates the admin account on
+  first start; after that the password lives in the `grafana_data` volume. Change both:
+  ```bash
+  docker compose exec grafana grafana cli admin reset-admin-password <new-password>
+  # then set GRAFANA_PASSWORD=<new-password> in .env
   ```
 
 - **`NC_MCP_PASSWORD`** (full stack only) — this is a Nextcloud app password. Changing
