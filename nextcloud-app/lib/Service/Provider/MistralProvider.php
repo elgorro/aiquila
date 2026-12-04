@@ -50,14 +50,36 @@ class MistralProvider implements LLMProviderInterface, ModelCatalogInterface {
      */
     private const AUDIO_TRANSCRIBE_CEILING = 3 * 3600;
 
-    public const DEFAULT_TRANSCRIBE_MODEL = 'voxtral-mini-latest';
+    /**
+     * Voxtral Mini Transcribe 3 by its major-version alias: it follows 3.x
+     * updates but not a Voxtral 4, which may change the request the way 3
+     * dropped word timestamps. `voxtral-mini-transcribe-latest` would follow
+     * one, and `voxtral-mini-latest` still names the deprecated Transcribe 2.
+     */
+    public const DEFAULT_TRANSCRIBE_MODEL = 'voxtral-mini-transcribe-3';
+
+    /**
+     * Transcription model ids Mistral has deprecated or retired, all of them
+     * Voxtral Mini Transcribe before 3. RepairMistralTranscribeModel removes a
+     * stored one, which puts the instance on DEFAULT_TRANSCRIBE_MODEL.
+     */
+    public const DEPRECATED_TRANSCRIBE_MODELS = [
+        'voxtral-mini-latest',
+        'voxtral-mini-2602',
+        'voxtral-mini-transcribe-26-02',
+        'voxtral-mini-2507',
+    ];
     /**
      * A transcription stream that ended without `transcription.done`. Worded
      * so TaskFailure files it as too large: splitting the recording is what
      * reliably helps.
      */
     public const TRANSCRIPTION_CUT_OFF = 'Mistral ended the transcript before the end of the recording: the recording is too long for the capacity Mistral has right now.';
-    /** Voxtral's documented limit on `context_bias` entries. */
+    /**
+     * Cap on `context_bias` entries. Voxtral 2 refused more than 100; Voxtral 3
+     * sets no count and refuses only terms that, with the audio, overflow the
+     * context window. The cap stays for a model still on Voxtral 2.
+     */
     public const CONTEXT_BIAS_MAX = 100;
     public const DEFAULT_TTS_MODEL = 'voxtral-mini-tts-2603';
 

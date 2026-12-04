@@ -173,7 +173,7 @@ the chat model:
 
 | Setting | Default | Used for |
 |---|---|---|
-| `mistral_transcribe_model` | `voxtral-mini-latest` | `core:audio2text`, subtitles, and the listening half of voice chat and audio translation |
+| `mistral_transcribe_model` | `voxtral-mini-transcribe-3` | `core:audio2text`, subtitles, and the listening half of voice chat and audio translation |
 | `mistral_tts_model` | `voxtral-mini-tts-2603` | `core:text2speech`, and the speaking half of voice chat and audio translation |
 | `mistral_tts_voice` | `gb_jane_neutral` (British English) | The voice: a preset, or the id of a voice saved in the Mistral workspace. The Assistant task's `voice` input overrides it |
 | `mistral_image_model` | `mistral-medium-latest` | The conversation model that drives image generation |
@@ -181,6 +181,18 @@ the chat model:
 All four are admin-scope. Audio calls do not use the shared `api_timeout`, because
 transcribing an hour of speech routinely outlasts 30 seconds. Speech gets 300s for the
 whole call. Transcription has no fixed cap and is ended only by a stall instead. See below.
+
+The transcription default is Voxtral Mini Transcribe 3 by its major-version alias,
+`voxtral-mini-transcribe-3`. It follows updates within Voxtral 3 but not a move to
+a new major version, which can change what a request may ask for: Voxtral 3 dropped
+word timestamps, for example. `voxtral-mini-transcribe-latest` would follow such a
+move, and `voxtral-mini-latest` still names Voxtral Mini Transcribe 2, which Mistral
+has deprecated (see the
+[migration guide](https://docs.mistral.ai/studio/audio/migrate-from-voxtral-2)).
+Saving the admin form stores the model even when it was left at its default, so
+the `RepairMistralTranscribeModel` repair step removes a stored id listed in
+`MistralProvider::DEPRECATED_TRANSCRIBE_MODELS` on upgrade, which puts the
+instance back on the default. Any other stored id is kept.
 
 ### Transcription
 
@@ -207,6 +219,7 @@ each named in both the `event:` field and the payload's `type`:
 |---|---|
 | `transcription.text.delta` | `text`. Without timestamps the transcript arrives here. With them, a single empty delta is sent |
 | `transcription.segment` | `text`, `start`, `end`, `speaker_id`, one event per segment, only when timestamps were asked for |
+| `transcription.language` | `audio_language`. Ignored |
 | `transcription.done` | the same fields as an unstreamed response: `text`, `segments` (filled when timestamps were asked for), `language`, `usage` |
 
 The code prefers the segments on `transcription.done` and falls back to the
@@ -253,15 +266,21 @@ MP3 and about 350 MB as 16 kHz mono WAV. In practice capacity, described above,
 limits a long recording before size does.
 
 Subtitles ask for `timestamp_granularities=segment` and read the timed
-`segments[]` back. `language` is sent alongside it when the task gives one;
+`segments[]` back. `segment` is the only granularity Voxtral 3 offers; `word`
+gets a `400`. `language` is sent alongside it when the task gives one;
 Mistral accepts the two together, and with `diarize` as well.
 
 Speaker labels (`diarize`) send `diarize=true` and always add
 `timestamp_granularities=segment`, which Mistral requires with it. Each segment
 then carries a `speaker_id` such as `speaker_1`, read back as `speaker`.
+Segments of different speakers can overlap when two people talk at once. Both
+are kept, ordered by start time, because a WebVTT file must list its cues in
+that order.
 Vocabulary (`context_bias`) goes out as one repeated `context_bias` form field
-per term, at most 100. Mistral counts the terms against the model's context
-window together with the audio, and tunes biasing for English.
+per term, and a term may be a phrase with spaces. Voxtral 2 refused more than
+100 terms, so the app sends at most 100. Voxtral 3 sets no count: it counts the
+terms against the context window together with the audio and answers `400`
+when they overflow it. Mistral tunes biasing for English.
 
 ### Speech
 
