@@ -37,6 +37,7 @@ in `client/` (see [Client Layer](#3-client-layer-client)).
 mcp-server/src/
 ├── index.ts             # Transport selector ($MCP_TRANSPORT)
 ├── server.ts            # McpServer factory + tool registration
+├── cache-hints.ts       # ttlMs / cacheScope for tools/list and server/discover (2026-07-28)
 ├── nc-context.ts        # Per-request Nextcloud identity (AsyncLocalStorage)
 ├── logger.ts            # pino → stderr
 ├── transports/
@@ -137,6 +138,17 @@ Key points:
   - The stateless 2025-era leg has no stream to notify on, so it advertises `tools.listChanged: false`. Those clients see changes on their next `tools/list`
   - The anonymous list (lazy auth, no token) is filtered by the instance's enabled apps from the last admin detection (`/ocs/v2.php/cloud/apps?filter=enabled`, an instance-wide list), and is every tool before one. A non-admin's detection is per-user and never feeds it. Each admin re-detection rebuilds it
   - Tool lists are keyed per account (`toolSetKey`) even with `MCP_TOOLS` set, because each user's sequences are their own. With `MCP_TOOLS` set, or for the environment account (stdio, no OAuth, `MCP_INTERNAL_TOKEN`), app detection does not change the list; sequences still can
+- **Caching hints** (`src/cache-hints.ts`; MCP `2026-07-28`, Caching). `2026-07-28` results of `tools/list` and `server/discover` carry `ttlMs` and `cacheScope`, chosen per caller because each request gets its own server instance. 2025-era responses carry neither:
+
+  | Result | `cacheScope` | `ttlMs` |
+  |---|---|---|
+  | `server/discover` | `public` (configuration and version only) | 1 hour |
+  | `tools/list`, `MCP_TOOLS` set without `sequences` | `public` (the same for every caller) | 1 hour |
+  | `tools/list`, signed-in user | `private` | Time left on the user's 10-minute app-detection cache, at most 30 seconds (the sequence revalidation interval) when sequences are listed |
+  | `tools/list`, anonymous | `private`, so a client does not reuse it after sign-in | 10 minutes, the interval of the admin detection it follows |
+  | `tools/list`, environment account (stdio, no OAuth) | `private` | 1 hour, or 30 seconds with sequences |
+
+  `listChanged` still invalidates a fresh list on `subscriptions/listen` streams, as the Caching section allows. `cacheScope` is a hint only: every `tools/call` is authorized per request
 - No client affinity is required, so distributed clients (e.g. Claude.ai, Cursor) can connect from multiple IPs
 - **Rate limit** (MCP `2026-07-28`, Tools › Security Considerations: servers MUST rate limit tool invocations), in `src/transports/rate-limit.ts`. Two fixed one-minute windows, in memory per process:
   - **Tool calls**: `MCP_RATE_LIMIT` (default 300) `tools/call` messages per signed-in Nextcloud user, checked after the bearer token is verified. Each `tools/call` in a legacy JSON-RPC batch counts; other methods do not. All clients of one user share the budget, and other users are unaffected. `MCP_INTERNAL_TOKEN` calls share one budget, as they act as one account. Without OAuth, the key is the client address

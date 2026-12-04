@@ -354,6 +354,20 @@ function fingerprint(toolSets: ToolArray[]): string {
 }
 
 /**
+ * When the cached tool list under `key` is next re-detected, in epoch ms:
+ * Infinity for a list that never expires (environment account, MCP_TOOLS,
+ * anonymous), undefined when nothing is cached.
+ */
+export function toolSetExpiresAt(key: string): number | undefined {
+  return cachedToolSets.get(key)?.expiresAt;
+}
+
+/** Whether MCP_TOOLS fixes the tool list instead of app detection. */
+export function hasExplicitToolList(): boolean {
+  return parseMcpTools() !== null;
+}
+
+/**
  * Tool count above which we warn. Not a protocol limit — no MCP client documents one —
  * but very large tool lists are worth flagging, and reaching this number usually means
  * app-detection fell back to registering everything.
