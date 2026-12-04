@@ -101,12 +101,15 @@ class AIquilaServiceTest extends TestCase {
         $this->assertSame(['error' => 'Internal error: connection reset'], $this->service()->ask('hi', '', 'admin'));
     }
 
-    public function testSummarizeDelegatesTheContent(): void {
+    public function testSummarizeDelegatesTheContentAndRecordsUsage(): void {
+        $result = ['response' => 'A short summary.', 'usage' => ['input_tokens' => 900, 'output_tokens' => 40]];
         $this->claude->expects($this->once())->method('summarize')
             ->with('long README', 'admin')
-            ->willReturn(['response' => 'A short summary.']);
+            ->willReturn($result);
+        $this->usage->expects($this->once())->method('record')
+            ->with('admin', $this->claude, $result, UsageStatService::TYPE_API);
 
-        $this->assertSame(['response' => 'A short summary.'], $this->service()->summarize('long README', 'admin'));
+        $this->assertSame($result, $this->service()->summarize('long README', 'admin'));
     }
 
     public function testSummarizeTurnsExceptionsIntoAnError(): void {
