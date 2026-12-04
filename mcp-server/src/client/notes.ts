@@ -12,7 +12,8 @@ export interface Note {
   title: string;
   category: string;
   favorite: boolean;
-  modified: number;
+  /** Unix seconds. Absent on some notes. */
+  modified?: number;
 }
 
 /**
