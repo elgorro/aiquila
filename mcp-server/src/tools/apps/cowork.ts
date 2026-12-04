@@ -63,6 +63,12 @@ interface CoworkerRun {
   itemsProcessed: number;
   /** Items that failed; absent on older AIquila apps. */
   itemsFailed?: number;
+  /**
+   * Items passed over without asking the model (too large, not UTF-8, empty,
+   * not a text type, or gone); neither processed nor failed. Absent on older
+   * AIquila apps.
+   */
+  itemsSkipped?: number;
   summary?: string | null;
   error?: string | null;
   startedAt: number;
@@ -153,7 +159,8 @@ const RUN_ORIGINS: Record<string, string> = {
 /** "7/10", or "7/10, 3 failed" when items failed. */
 function formatCounts(r: CoworkerRun): string {
   const failed = r.itemsFailed ? `, ${r.itemsFailed} failed` : '';
-  return `${r.itemsProcessed}/${r.itemsTotal}${failed}`;
+  const skipped = r.itemsSkipped ? `, ${r.itemsSkipped} skipped` : '';
+  return `${r.itemsProcessed}/${r.itemsTotal}${failed}${skipped}`;
 }
 
 function formatRun(r: CoworkerRun): string {

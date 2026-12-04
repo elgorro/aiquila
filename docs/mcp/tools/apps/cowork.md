@@ -183,7 +183,9 @@ Needs an AIquila app version that supports run cancellation; older versions answ
 - `limit` (number, optional): maximum runs, default 20
 
 **Returns:** one line per run: ID, status (`running`, `pending`, `success`, `error`,
-`cancelled`), items that succeeded out of the total and how many failed, start time, duration, what started it (scheduled, run
+`cancelled`), items that succeeded out of the total, how many failed and how many were
+skipped (passed over without asking the model: too large, not UTF-8, empty, not a text
+type, or gone; shown when the AIquila app reports it), start time, duration, what started it (scheduled, run
 by hand, file change, trigger URL), and the first line of the summary or the error.
 
 ### get_coworker_run
