@@ -6,9 +6,10 @@
 			scope, options and current value, so adding a provider needs no
 			change here — which is the whole point of the schema.
 		-->
-		<NcCheckboxRadioSwitch v-if="field.type === 'checkbox'"
-			:model-value="!!modelValue"
-			@update:model-value="emit">
+		<NcCheckboxRadioSwitch
+			v-if="field.type === 'checkbox'"
+			:modelValue="!!modelValue"
+			@update:modelValue="emit">
 			{{ field.title }}
 		</NcCheckboxRadioSwitch>
 
@@ -33,17 +34,18 @@
 				this branch owns its own async search, unlike the plain select
 				whose options arrive with the schema.
 			-->
-			<NcSelect v-if="field.type === 'multiselect'"
-				:model-value="selectedPrincipals"
-				:input-id="inputId"
+			<NcSelect
+				v-if="field.type === 'multiselect'"
+				:modelValue="selectedPrincipals"
+				:inputId="inputId"
 				:options="principalOptions"
 				:placeholder="field.placeholder || t('aiquila', 'Search users and groups…')"
 				:loading="principalsLoading"
 				:multiple="true"
-				:close-on-select="false"
+				:keepOpen="true"
 				label="label"
 				@search="onPrincipalSearch"
-				@update:model-value="emitPrincipals" />
+				@update:modelValue="emitPrincipals" />
 
 			<!--
 				Model fields from a provider that reports capabilities carry
@@ -51,17 +53,19 @@
 				with the reason as a tooltip, and `taggable` lets an admin type
 				an id the list does not know yet.
 			-->
-			<NcSelect v-else-if="field.type === 'select'"
-				:model-value="modelValue || null"
-				:input-id="inputId"
+			<NcSelect
+				v-else-if="field.type === 'select'"
+				:modelValue="modelValue || null"
+				:inputId="inputId"
 				:options="field.options || []"
 				:placeholder="selectPlaceholder"
 				:clearable="clearable"
 				:selectable="isSelectable"
 				:taggable="!!field.taggable"
-				@update:model-value="emit">
+				@update:modelValue="emit">
 				<template v-if="field.option_details" #option="{ label }">
-					<span class="schema-field__option"
+					<span
+						class="schema-field__option"
 						:class="{ 'schema-field__option--disabled': !isSelectable(label) }"
 						:title="optionDetail(label)?.message || ''">
 						{{ optionText(label) }}
@@ -70,12 +74,13 @@
 				</template>
 			</NcSelect>
 
-			<NcPasswordField v-else-if="field.type === 'password'"
-				:model-value="modelValue || ''"
+			<NcPasswordField
+				v-else-if="field.type === 'password'"
+				:modelValue="modelValue || ''"
 				:label="field.title"
-				:label-visible="false"
+				:labelVisible="false"
 				:placeholder="passwordPlaceholder"
-				@update:model-value="emit" />
+				@update:modelValue="emit" />
 
 			<!--
 				Multi-line secret (the local provider's extra request headers).
@@ -83,23 +88,25 @@
 				server, so the placeholder is what tells the admin whether one
 				is already stored.
 			-->
-			<NcTextArea v-else-if="field.type === 'textarea'"
+			<NcTextArea
+				v-else-if="field.type === 'textarea'"
 				:id="inputId"
-				:model-value="stringValue"
+				:modelValue="stringValue"
 				:label="field.title"
-				:label-visible="false"
+				:labelVisible="false"
 				:rows="4"
 				:placeholder="textareaPlaceholder"
-				@update:model-value="emit" />
+				@update:modelValue="emit" />
 
-			<NcTextField v-else
+			<NcTextField
+				v-else
 				:id="inputId"
-				:model-value="stringValue"
+				:modelValue="stringValue"
 				:label="field.title"
-				:label-visible="false"
+				:labelVisible="false"
 				:type="field.type === 'number' ? 'number' : 'text'"
 				:placeholder="textPlaceholder"
-				@update:model-value="emit" />
+				@update:modelValue="emit" />
 		</template>
 
 		<p v-if="field.description" class="schema-field__hint">
@@ -122,13 +129,13 @@
 
 <script>
 import { translate as t } from '@nextcloud/l10n'
-import { searchPrincipals } from '../../settings-api.js'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import { searchPrincipals } from '../../settings-api.js'
 
 export default {
 	name: 'SchemaField',
@@ -140,32 +147,38 @@ export default {
 		NcTextArea,
 		NcTextField,
 	},
+
 	props: {
 		/** A field descriptor from the provider settings schema. */
 		field: {
 			type: Object,
 			required: true,
 		},
+
 		modelValue: {
-			type: [String, Number, Boolean, Array, null],
+			type: [Boolean, String, Number, Array, null],
 			default: '',
 		},
+
 		/** Provider id, used only to keep input ids unique across cards. */
 		providerId: {
 			type: String,
 			required: true,
 		},
+
 		/** Personal page: an empty value means "inherit the instance default". */
 		userScope: {
 			type: Boolean,
 			default: false,
 		},
+
 		/** Action fields only: the parent's request is in flight. */
 		actionRunning: {
 			type: Boolean,
 			default: false,
 		},
 	},
+
 	emits: ['update:modelValue', 'action'],
 	data() {
 		return {
@@ -177,10 +190,12 @@ export default {
 			searchTimer: null,
 		}
 	},
+
 	computed: {
 		inputId() {
 			return `aiquila-${this.providerId}-${this.field.id}`
 		},
+
 		/**
 		 * NcSelect works in option objects; the field's value is a list of ids.
 		 * An id whose display name we have not seen yet renders as the id, which
@@ -190,25 +205,31 @@ export default {
 			const ids = Array.isArray(this.modelValue) ? this.modelValue : []
 			return ids.map((id) => ({ id, label: this.principalLabels[id] || id }))
 		},
+
 		stringValue() {
 			return this.modelValue === null || this.modelValue === undefined ? '' : String(this.modelValue)
 		},
+
 		/** Clearing a user field is how you go back to inheriting. */
 		clearable() {
 			return this.userScope
 		},
+
 		inheritedHint() {
 			const inherited = this.field.inherited
 			return inherited === '' || inherited === null || inherited === undefined
 				? t('aiquila', '(instance default)')
 				: t('aiquila', '(instance default: {value})', { value: String(inherited) })
 		},
+
 		selectPlaceholder() {
 			return this.userScope ? this.inheritedHint : (this.field.placeholder || '')
 		},
+
 		textPlaceholder() {
 			return this.userScope ? this.inheritedHint : (this.field.placeholder || '')
 		},
+
 		textareaPlaceholder() {
 			if (this.field.sensitive) {
 				return this.field.hasValue
@@ -217,6 +238,7 @@ export default {
 			}
 			return this.field.placeholder || ''
 		},
+
 		passwordPlaceholder() {
 			if (this.field.hasValue) {
 				return this.userScope
@@ -231,37 +253,47 @@ export default {
 				: t('aiquila', 'Enter an API key…')
 		},
 	},
+
+	beforeUnmount() {
+		clearTimeout(this.searchTimer)
+	},
+
 	methods: {
 		t,
 		/** Compatibility of one model option, or null when none is known. */
 		optionDetail(id) {
 			return this.field.option_details?.[id] || null
 		},
+
 		/** Incompatible and retired models cannot be picked; everything else can. */
 		isSelectable(option) {
 			const id = typeof option === 'object' && option !== null ? option.label : option
 			return this.optionDetail(id)?.selectable !== false
 		},
+
 		/** The display name with the id, when the backend reports one. */
 		optionText(id) {
 			const label = this.optionDetail(id)?.label
 			return label && label !== id ? `${label} (${id})` : id
 		},
+
 		optionBadge(id) {
 			switch (this.optionDetail(id)?.status) {
-			case 'incompatible': return t('aiquila', 'can\'t chat')
-			case 'retired': return t('aiquila', 'retired')
-			case 'deprecated': return t('aiquila', 'deprecated')
-			case 'no_tools': return t('aiquila', 'no tools')
-			case 'unverified': return t('aiquila', 'not verified')
-			case 'unavailable': return t('aiquila', 'use another ID')
-			case 'missing': return t('aiquila', 'not listed')
-			default: return ''
+				case 'incompatible': return t('aiquila', 'can\'t chat')
+				case 'retired': return t('aiquila', 'retired')
+				case 'deprecated': return t('aiquila', 'deprecated')
+				case 'no_tools': return t('aiquila', 'no tools')
+				case 'unverified': return t('aiquila', 'not verified')
+				case 'unavailable': return t('aiquila', 'use another ID')
+				case 'missing': return t('aiquila', 'not listed')
+				default: return ''
 			}
 		},
+
 		emit(value) {
 			this.$emit('update:modelValue', value)
 		},
+
 		/** Destructive actions ask first; the schema decides which those are. */
 		runAction() {
 			if (this.field.confirm && !window.confirm(this.field.description || this.field.title)) {
@@ -269,6 +301,7 @@ export default {
 			}
 			this.$emit('action', this.field.id)
 		},
+
 		/** Emit ids, not option objects — that is what the API stores. */
 		emitPrincipals(options) {
 			const list = (options || []).map((option) => {
@@ -280,6 +313,7 @@ export default {
 			})
 			this.$emit('update:modelValue', list)
 		},
+
 		/**
 		 * Debounced so a burst of keystrokes makes one request. The field's
 		 * `principal_type` decides which half of the answer is offered, so a
@@ -289,6 +323,7 @@ export default {
 			clearTimeout(this.searchTimer)
 			this.searchTimer = setTimeout(() => this.loadPrincipals(query), 300)
 		},
+
 		async loadPrincipals(query) {
 			this.principalsLoading = true
 			try {
@@ -298,15 +333,12 @@ export default {
 				this.principalOptions.forEach((option) => {
 					this.principalLabels[option.id] = option.label || option.id
 				})
-			} catch (e) {
+			} catch {
 				this.principalOptions = []
 			} finally {
 				this.principalsLoading = false
 			}
 		},
-	},
-	beforeUnmount() {
-		clearTimeout(this.searchTimer)
 	},
 }
 </script>

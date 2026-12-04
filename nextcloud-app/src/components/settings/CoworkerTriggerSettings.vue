@@ -11,16 +11,18 @@
 				<p class="hint">
 					{{ t('aiquila', 'Leave both lists empty to allow everyone. Otherwise only the users listed and the members of the groups listed can set up triggers, and existing triggers of anyone else stop firing.') }}
 				</p>
-				<SchemaField v-model="policy.users"
+				<SchemaField
+					v-model="policy.users"
 					:field="usersField"
-					provider-id="coworker-triggers" />
-				<SchemaField v-model="policy.groups"
+					providerId="coworker-triggers" />
+				<SchemaField
+					v-model="policy.groups"
 					:field="groupsField"
-					provider-id="coworker-triggers" />
+					providerId="coworker-triggers" />
 			</template>
 
 			<div class="actions">
-				<NcButton type="primary" :disabled="saving" @click="save">
+				<NcButton variant="primary" :disabled="saving" @click="save">
 					{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 				</NcButton>
 			</div>
@@ -52,25 +54,29 @@ export default {
 			policy: { enabled: false, users: [], groups: [] },
 		}
 	},
+
 	computed: {
 		usersField() {
 			return { id: 'users', type: 'multiselect', principal_type: 'user', title: t('aiquila', 'Allowed users') }
 		},
+
 		groupsField() {
 			return { id: 'groups', type: 'multiselect', principal_type: 'group', title: t('aiquila', 'Allowed groups') }
 		},
 	},
+
 	async mounted() {
 		try {
 			const { data } = await getCoworkerTriggerPolicyAdmin()
 			this.policy = { enabled: !!data.enabled, users: data.users || [], groups: data.groups || [] }
-		} catch (e) {
+		} catch {
 			this.message = t('aiquila', 'Could not load the trigger settings')
 			this.messageType = 'error'
 		} finally {
 			this.loading = false
 		}
 	},
+
 	methods: {
 		t,
 		async save() {
@@ -81,7 +87,7 @@ export default {
 				this.policy = { enabled: !!data.enabled, users: data.users || [], groups: data.groups || [] }
 				this.message = t('aiquila', 'Saved')
 				this.messageType = 'success'
-			} catch (e) {
+			} catch {
 				this.message = t('aiquila', 'Could not save the trigger settings')
 				this.messageType = 'error'
 			} finally {

@@ -3,21 +3,29 @@
 	<div class="batch-runs">
 		<div class="batch-runs-header">
 			<h3>{{ t('aiquila', 'Runs from Files') }}</h3>
-			<button class="link" @click="refresh">{{ t('aiquila', 'Refresh') }}</button>
+			<button class="link" @click="refresh">
+				{{ t('aiquila', 'Refresh') }}
+			</button>
 		</div>
 		<p class="muted">
 			{{ t('aiquila', 'Started with “Process with AIquila…” on files and folders in Files.') }}
 		</p>
-		<p v-if="loading && runs.length === 0" class="muted">{{ t('aiquila', 'Loading…') }}</p>
-		<p v-else-if="runs.length === 0" class="muted">{{ t('aiquila', 'No runs yet.') }}</p>
+		<p v-if="loading && runs.length === 0" class="muted">
+			{{ t('aiquila', 'Loading…') }}
+		</p>
+		<p v-else-if="runs.length === 0" class="muted">
+			{{ t('aiquila', 'No runs yet.') }}
+		</p>
 		<ul v-else class="runs">
-			<li v-for="run in runs"
+			<li
+				v-for="run in runs"
 				:id="`batch-run-${run.id}`"
 				:key="run.id"
 				class="run-entry"
 				:class="{ focused: run.id === focusRunId }">
 				<div class="run">
-					<button class="toggle"
+					<button
+						class="toggle"
 						:aria-expanded="expanded === run.id ? 'true' : 'false'"
 						:aria-controls="`batch-run-detail-${run.id}`"
 						@click="toggle(run)">
@@ -31,7 +39,8 @@
 					<span class="when">{{ formatTime(run.startedAt) }}</span>
 					<span v-if="run.error" class="err" :title="run.error">{{ run.error }}</span>
 					<span v-else-if="run.summary" class="summary" :title="run.summary">{{ firstLine(run.summary) }}</span>
-					<button v-if="isActive(run)"
+					<button
+						v-if="isActive(run)"
 						class="link stop"
 						:disabled="cancelling === run.id"
 						@click="cancel(run)">
@@ -45,21 +54,34 @@
 					<p v-else-if="run.status === 'pending'" class="muted">
 						{{ t('aiquila', 'Submitted as a batch. Results arrive within 24 hours.') }}
 					</p>
-					<p v-if="run.summary" class="detail-text">{{ run.summary }}</p>
+					<p v-if="run.summary" class="detail-text">
+						{{ run.summary }}
+					</p>
 					<template v-if="run.outputs.length > 0">
-						<p class="detail-heading">{{ n('aiquila', '%n result', '%n results', run.outputs.length) }}</p>
+						<p class="detail-heading">
+							{{ n('aiquila', '%n result', '%n results', run.outputs.length) }}
+						</p>
 						<ul class="outputs">
 							<li v-for="path in run.outputs" :key="path">
 								<a :href="filesLink(path)" :title="path">{{ path }}</a>
 							</li>
 						</ul>
 					</template>
-					<p v-if="logState(run.id) === 'loading'" class="muted">{{ t('aiquila', 'Loading log…') }}</p>
-					<p v-else-if="logState(run.id) === 'error'" class="muted">{{ t('aiquila', 'The log could not be loaded.') }}</p>
+					<p v-if="logState(run.id) === 'loading'" class="muted">
+						{{ t('aiquila', 'Loading log…') }}
+					</p>
+					<p v-else-if="logState(run.id) === 'error'" class="muted">
+						{{ t('aiquila', 'The log could not be loaded.') }}
+					</p>
 					<ol v-else class="log">
-						<li v-for="(entry, i) in logOf(run.id)" :key="i" class="log-entry" :class="entry.level">
+						<li
+							v-for="(entry, i) in logOf(run.id)"
+							:key="i"
+							class="log-entry"
+							:class="entry.level">
 							<time class="log-ts" :datetime="isoTime(entry.ts)">{{ formatTime(entry.ts) }}</time>
-							<a v-if="entry.item && entry.item.startsWith('/')"
+							<a
+								v-if="entry.item && entry.item.startsWith('/')"
 								class="log-item"
 								:href="filesLink(entry.item)"
 								:title="entry.item">{{ entry.item }}</a>
@@ -74,7 +96,7 @@
 </template>
 
 <script>
-import { translate as t, translatePlural as n } from '@nextcloud/l10n'
+import { translatePlural as n, translate as t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 import { cancelBatchRun, getBatchRun, listBatchRuns } from '../api.js'
 
@@ -87,6 +109,7 @@ export default {
 		/** A run to open and scroll to, e.g. from the toast after starting one. */
 		focusRunId: { type: Number, default: null },
 	},
+
 	data() {
 		return {
 			runs: [],
@@ -98,22 +121,29 @@ export default {
 			timer: null,
 		}
 	},
+
 	watch: {
 		focusRunId() {
 			this.openFocused()
 		},
 	},
+
 	async mounted() {
 		await this.refresh()
 		await this.openFocused()
 	},
+
 	beforeUnmount() {
 		clearTimeout(this.timer)
 	},
-	methods: { t, n,
+
+	methods: {
+		t,
+		n,
 		operationLabel(op) {
 			return { summarize: t('aiquila', 'Summarize'), translate: t('aiquila', 'Translate') }[op] || op
 		},
+
 		statusLabel(status) {
 			return {
 				queued: t('aiquila', 'Queued'),
@@ -124,17 +154,21 @@ export default {
 				cancelled: t('aiquila', 'Cancelled'),
 			}[status] || status
 		},
+
 		isActive(run) {
 			return run.pollIntervalSeconds !== null
 		},
+
 		logState(id) {
 			return this.logs[id]?.state ?? 'loading'
 		},
+
 		logOf(id) {
 			return this.logs[id]?.log ?? []
 		},
+
 		async openFocused() {
-			if (this.focusRunId === null || !this.runs.some(r => r.id === this.focusRunId)) {
+			if (this.focusRunId === null || !this.runs.some((r) => r.id === this.focusRunId)) {
 				return
 			}
 			this.expanded = this.focusRunId
@@ -142,6 +176,7 @@ export default {
 			await this.$nextTick()
 			document.getElementById(`batch-run-${this.focusRunId}`)?.scrollIntoView({ block: 'center' })
 		},
+
 		async toggle(run) {
 			if (this.expanded === run.id) {
 				this.expanded = null
@@ -150,65 +185,73 @@ export default {
 			this.expanded = run.id
 			await this.loadDetail(run.id)
 		},
+
 		async loadDetail(id) {
 			this.logs = { ...this.logs, [id]: { state: 'loading', log: this.logOf(id) } }
 			try {
 				const { data } = await getBatchRun(id)
 				this.logs = { ...this.logs, [id]: { state: 'ready', log: data.log } }
-				this.runs = this.runs.map(r => (r.id === id ? { ...data, log: undefined } : r))
-			} catch (e) {
+				this.runs = this.runs.map((r) => (r.id === id ? { ...data, log: undefined } : r))
+			} catch {
 				this.logs = { ...this.logs, [id]: { state: 'error', log: [] } }
 			}
 		},
+
 		async cancel(run) {
 			this.cancelling = run.id
 			try {
 				await cancelBatchRun(run.id)
-			} catch (e) {
+			} catch {
 				// 409: it ended meanwhile. The refresh shows how.
 			} finally {
 				this.cancelling = null
 				await this.refresh()
 			}
 		},
+
 		async refresh() {
 			clearTimeout(this.timer)
 			this.loading = true
 			try {
 				const { data } = await listBatchRuns()
 				this.runs = data
-			} catch (e) {
+			} catch {
 				this.runs = []
 			} finally {
 				this.loading = false
 			}
-			if (this.expanded !== null && this.runs.some(r => r.id === this.expanded)) {
+			if (this.expanded !== null && this.runs.some((r) => r.id === this.expanded)) {
 				await this.loadDetail(this.expanded)
 			}
 			this.schedule()
 		},
+
 		// Refresh while a run is open, at the slowest interval the open runs
 		// suggest that still shows a running one moving.
 		schedule() {
-			const intervals = this.runs.map(r => r.pollIntervalSeconds).filter(s => s !== null)
+			const intervals = this.runs.map((r) => r.pollIntervalSeconds).filter((s) => s !== null)
 			if (intervals.length === 0) {
 				return
 			}
 			const seconds = Math.max(MIN_POLL_SECONDS, Math.min(...intervals))
 			this.timer = setTimeout(() => this.refresh(), seconds * 1000)
 		},
+
 		filesLink(path) {
 			const slash = path.lastIndexOf('/')
 			const dir = slash <= 0 ? '/' : path.slice(0, slash)
 			const params = new URLSearchParams({ dir, openfile: path.slice(slash + 1) })
 			return generateUrl(`/apps/files/?${params.toString()}`)
 		},
+
 		formatTime(epoch) {
 			return epoch ? new Date(epoch * 1000).toLocaleString() : ''
 		},
+
 		isoTime(epoch) {
 			return epoch ? new Date(epoch * 1000).toISOString() : ''
 		},
+
 		firstLine(text) {
 			return (text || '').split('\n')[0]
 		},

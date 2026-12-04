@@ -19,17 +19,18 @@
 
 			<template v-if="admin">
 				<h3>{{ t('aiquila', 'Policy') }}</h3>
-				<NcCheckboxRadioSwitch :model-value="policy.allowPersonal" @update:model-value="v => savePolicy({ allowPersonal: v })">
+				<NcCheckboxRadioSwitch :modelValue="policy.allowPersonal" @update:modelValue="v => savePolicy({ allowPersonal: v })">
 					{{ t('aiquila', 'Users may write their own sequences') }}
 				</NcCheckboxRadioSwitch>
 				<div class="seq-list__policy">
-					<NcTextField v-for="field in policyFields"
+					<NcTextField
+						v-for="field in policyFields"
 						:key="field.key"
-						:model-value="String(policyDraft[field.key] ?? policy[field.key])"
+						:modelValue="String(policyDraft[field.key] ?? policy[field.key])"
 						type="number"
 						:label="field.label"
-						@update:model-value="v => policyDraft[field.key] = v" />
-					<NcButton type="secondary" :disabled="!policyDirty" @click="savePolicy(policyNumbers())">
+						@update:modelValue="v => policyDraft[field.key] = v" />
+					<NcButton variant="secondary" :disabled="!policyDirty" @click="savePolicy(policyNumbers())">
 						{{ t('aiquila', 'Save limits') }}
 					</NcButton>
 				</div>
@@ -45,11 +46,12 @@
 							{{ t('aiquila', 'Switched off by your administrator') }}
 						</span>
 					</div>
-					<NcCheckboxRadioSwitch :model-value="admin ? b.adminEnabled : b.enabled"
+					<NcCheckboxRadioSwitch
+						:modelValue="admin ? b.adminEnabled : b.enabled"
 						:disabled="!admin && !b.adminEnabled"
 						type="switch"
 						:aria-label="b.title"
-						@update:model-value="v => setBuiltin(b, v)" />
+						@update:modelValue="v => setBuiltin(b, v)" />
 				</li>
 			</ul>
 
@@ -65,33 +67,34 @@
 						<span v-if="!s.enabled" class="seq-list__description">{{ t('aiquila', 'Disabled') }}</span>
 					</div>
 					<template v-if="admin">
-						<NcButton type="tertiary" :aria-label="t('aiquila', 'Edit')" @click="startEdit(s)">
+						<NcButton variant="tertiary" :aria-label="t('aiquila', 'Edit')" @click="startEdit(s)">
 							<template #icon>
 								<PencilOutlineIcon :size="20" />
 							</template>
 						</NcButton>
-						<NcButton type="tertiary" :aria-label="t('aiquila', 'Delete')" @click="remove(s)">
+						<NcButton variant="tertiary" :aria-label="t('aiquila', 'Delete')" @click="remove(s)">
 							<template #icon>
 								<DeleteIcon :size="20" />
 							</template>
 						</NcButton>
 					</template>
-					<NcButton v-else-if="policy.allowPersonal" type="tertiary" @click="duplicate(s)">
+					<NcButton v-else-if="policy.allowPersonal" variant="tertiary" @click="duplicate(s)">
 						{{ t('aiquila', 'Duplicate to mine') }}
 					</NcButton>
 				</li>
 			</ul>
-			<SequenceEditor v-if="admin && editing"
+			<SequenceEditor
+				v-if="admin && editing"
 				:key="editKey"
 				:sequence="editing.sequence"
 				:catalog="catalog"
 				scope="instance"
-				:max-steps="policy.maxSteps"
+				:maxSteps="policy.maxSteps"
 				:saving="saving"
 				:error="saveError"
 				@save="save"
 				@cancel="cancel" />
-			<NcButton v-if="admin && !editing" type="secondary" @click="startEdit(null)">
+			<NcButton v-if="admin && !editing" variant="secondary" @click="startEdit(null)">
 				<template #icon>
 					<PlusIcon :size="20" />
 				</template>
@@ -114,30 +117,32 @@
 								<span v-if="s.description" class="seq-list__description">{{ s.description }}</span>
 								<span v-if="!s.enabled" class="seq-list__description">{{ t('aiquila', 'Disabled') }}</span>
 							</div>
-							<NcButton type="tertiary" :aria-label="t('aiquila', 'Edit')" @click="startEdit(s)">
+							<NcButton variant="tertiary" :aria-label="t('aiquila', 'Edit')" @click="startEdit(s)">
 								<template #icon>
 									<PencilOutlineIcon :size="20" />
 								</template>
 							</NcButton>
-							<NcButton type="tertiary" :aria-label="t('aiquila', 'Delete')" @click="remove(s)">
+							<NcButton variant="tertiary" :aria-label="t('aiquila', 'Delete')" @click="remove(s)">
 								<template #icon>
 									<DeleteIcon :size="20" />
 								</template>
 							</NcButton>
 						</li>
 					</ul>
-					<SequenceEditor v-if="editing"
+					<SequenceEditor
+						v-if="editing"
 						:key="editKey"
 						:sequence="editing.sequence"
 						:catalog="catalog"
 						scope="user"
-						:max-steps="policy.maxSteps"
+						:maxSteps="policy.maxSteps"
 						:saving="saving"
 						:error="saveError"
 						@save="save"
 						@cancel="cancel" />
-					<NcButton v-else
-						type="secondary"
+					<NcButton
+						v-else
+						variant="secondary"
 						:disabled="mine.length >= policy.maxPerUser"
 						@click="startEdit(null)">
 						<template #icon>
@@ -161,7 +166,6 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import DeleteIcon from 'vue-material-design-icons/Delete.vue'
 import PencilOutlineIcon from 'vue-material-design-icons/PencilOutline.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
-
 import SequenceEditor from './SequenceEditor.vue'
 import { sequencesApi } from '../../settings-api.js'
 
@@ -184,6 +188,7 @@ export default {
 		PlusIcon,
 		SequenceEditor,
 	},
+
 	props: {
 		/** 'user' (personal page) or 'admin' */
 		scope: {
@@ -191,6 +196,7 @@ export default {
 			default: 'user',
 		},
 	},
+
 	data() {
 		return {
 			api: sequencesApi(this.scope),
@@ -208,16 +214,20 @@ export default {
 			saveError: '',
 		}
 	},
+
 	computed: {
 		admin() {
 			return this.scope === 'admin'
 		},
+
 		organization() {
-			return this.sequences.filter(s => s.scope === 'instance')
+			return this.sequences.filter((s) => s.scope === 'instance')
 		},
+
 		mine() {
-			return this.sequences.filter(s => s.scope === 'user')
+			return this.sequences.filter((s) => s.scope === 'user')
 		},
+
 		policyFields() {
 			return [
 				{ key: 'maxPerUser', label: t('aiquila', 'Sequences per user') },
@@ -225,13 +235,16 @@ export default {
 				{ key: 'maxPinned', label: t('aiquila', 'Personal sequences shown as their own tool') },
 			]
 		},
+
 		policyDirty() {
 			return Object.keys(this.policyDraft).length > 0
 		},
 	},
+
 	async mounted() {
 		await this.load()
 	},
+
 	methods: {
 		t,
 		async load() {
@@ -248,23 +261,28 @@ export default {
 				this.loading = false
 			}
 		},
+
 		async refresh() {
 			const { data } = await this.api.list()
 			this.sequences = data.sequences
 			this.builtins = data.builtins
 			this.policy = data.policy
 		},
+
 		startEdit(sequence) {
 			this.saveError = ''
 			this.editKey = ++editKey
 			this.editing = { sequence }
 		},
+
 		duplicate(sequence) {
 			this.startEdit({ ...sequence, id: null, slug: sequence.slug.replace(/^my[_-]/, '') })
 		},
+
 		cancel() {
 			this.editing = null
 		},
+
 		async save(payload) {
 			this.saving = true
 			this.saveError = ''
@@ -283,15 +301,17 @@ export default {
 				this.saving = false
 			}
 		},
+
 		async remove(sequence) {
 			this.error = ''
 			try {
 				await this.api.remove(sequence.id)
-				this.sequences = this.sequences.filter(s => s.id !== sequence.id)
+				this.sequences = this.sequences.filter((s) => s.id !== sequence.id)
 			} catch (err) {
 				this.error = message(err)
 			}
 		},
+
 		async setBuiltin(builtin, enabled) {
 			this.error = ''
 			try {
@@ -301,9 +321,11 @@ export default {
 				this.error = message(err)
 			}
 		},
+
 		policyNumbers() {
 			return Object.fromEntries(Object.entries(this.policyDraft).map(([k, v]) => [k, parseInt(v, 10)]))
 		},
+
 		async savePolicy(changes) {
 			this.error = ''
 			try {

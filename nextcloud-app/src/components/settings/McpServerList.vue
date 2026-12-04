@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
 	<div class="mcp-servers">
-		<NcEmptyContent v-if="!loading && servers.length === 0"
+		<NcEmptyContent
+			v-if="!loading && servers.length === 0"
 			:name="t('aiquila', 'No MCP servers configured')"
 			:description="t('aiquila', 'Add an MCP server to give the model tools that reach beyond this Nextcloud instance.')" />
 
@@ -26,56 +27,62 @@
 			</NcNoteCard>
 
 			<div class="mcp-server__actions">
-				<NcButton type="secondary" :disabled="testing === server.id" @click="test(server)">
+				<NcButton variant="secondary" :disabled="testing === server.id" @click="test(server)">
 					{{ testing === server.id ? t('aiquila', 'Testing…') : t('aiquila', 'Test connection') }}
 				</NcButton>
-				<NcButton type="tertiary" @click="edit(server)">
+				<NcButton variant="tertiary" @click="edit(server)">
 					{{ t('aiquila', 'Edit') }}
 				</NcButton>
-				<NcButton type="tertiary" @click="toggle(server)">
+				<NcButton variant="tertiary" @click="toggle(server)">
 					{{ server.is_enabled ? t('aiquila', 'Disable') : t('aiquila', 'Enable') }}
 				</NcButton>
-				<NcButton type="tertiary" @click="remove(server)">
+				<NcButton variant="tertiary" @click="remove(server)">
 					{{ t('aiquila', 'Delete') }}
 				</NcButton>
 			</div>
 		</div>
 
-		<NcButton type="primary" @click="add">
+		<NcButton variant="primary" @click="add">
 			{{ t('aiquila', 'Add MCP server') }}
 		</NcButton>
 
-		<NcDialog v-if="form"
+		<NcDialog
+			v-if="form"
 			:name="form.id ? t('aiquila', 'Edit MCP server') : t('aiquila', 'Add MCP server')"
 			:open="true"
 			size="normal"
 			@update:open="form = null">
 			<div class="mcp-form">
-				<NcTextField v-model="form.displayName"
+				<NcTextField
+					v-model="form.displayName"
 					:label="t('aiquila', 'Display name')"
 					placeholder="My MCP Server" />
 
-				<NcTextField v-model="form.url"
+				<NcTextField
+					v-model="form.url"
 					:label="t('aiquila', 'Server URL')"
 					placeholder="http://localhost:3339/mcp" />
 
 				<div>
 					<label class="mcp-form__label" for="mcp-auth-type">{{ t('aiquila', 'Authentication') }}</label>
-					<NcSelect v-model="form.authType"
-						input-id="mcp-auth-type"
+					<NcSelect
+						v-model="form.authType"
+						inputId="mcp-auth-type"
 						:options="authTypes"
 						:reduce="o => o.id"
 						label="label"
 						:clearable="false" />
 				</div>
 
-				<NcPasswordField v-if="form.authType === 'bearer'"
+				<NcPasswordField
+					v-if="form.authType === 'bearer'"
 					v-model="form.authToken"
 					:label="t('aiquila', 'Bearer token')" />
 
 				<div v-if="form.authType === 'oauth2'" class="mcp-form">
 					<div>
-						<NcTextField v-model="form.staticClientId"
+						<NcTextField
+							v-model="form.staticClientId"
 							:label="t('aiquila', 'Client ID (optional)')" />
 						<p class="mcp-form__hint">
 							{{ t('aiquila', 'For an authorization server without automatic registration: register an OAuth client there with the redirect URI below, then enter its client ID. Leave empty to register automatically.') }}
@@ -85,7 +92,8 @@
 						</p>
 					</div>
 					<div v-if="form.staticClientId">
-						<NcPasswordField v-model="form.staticClientSecret"
+						<NcPasswordField
+							v-model="form.staticClientSecret"
 							:label="t('aiquila', 'Client secret (optional)')"
 							@input="form.staticClientSecretDirty = true" />
 						<p class="mcp-form__hint">
@@ -95,7 +103,8 @@
 						</p>
 					</div>
 					<div v-else>
-						<NcPasswordField v-model="form.registrationToken"
+						<NcPasswordField
+							v-model="form.registrationToken"
 							:label="t('aiquila', 'Registration token (optional)')"
 							@input="form.registrationTokenDirty = true" />
 						<p class="mcp-form__hint">
@@ -104,10 +113,12 @@
 								: t('aiquila', 'Only needed if the MCP server gates dynamic client registration (MCP_REGISTRATION_TOKEN). Leave empty for open registration.') }}
 						</p>
 					</div>
-					<NcButton type="secondary" @click="authorize">
+					<NcButton variant="secondary" @click="authorize">
 						{{ t('aiquila', 'Authenticate') }}
 					</NcButton>
-					<p v-if="oauthStatus" class="mcp-form__hint">{{ oauthStatus }}</p>
+					<p v-if="oauthStatus" class="mcp-form__hint">
+						{{ oauthStatus }}
+					</p>
 				</div>
 
 				<NcNoteCard v-if="formError" type="error">
@@ -116,10 +127,10 @@
 			</div>
 
 			<template #actions>
-				<NcButton type="tertiary" @click="form = null">
+				<NcButton variant="tertiary" @click="form = null">
 					{{ t('aiquila', 'Cancel') }}
 				</NcButton>
-				<NcButton type="primary" :disabled="saving" @click="save">
+				<NcButton variant="primary" :disabled="saving" @click="save">
 					{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 				</NcButton>
 			</template>
@@ -137,7 +148,6 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-
 import {
 	authorizeMcpServer,
 	createMcpServer,
@@ -158,6 +168,7 @@ export default {
 		NcSelect,
 		NcTextField,
 	},
+
 	data() {
 		return {
 			servers: [],
@@ -170,6 +181,7 @@ export default {
 			results: {},
 		}
 	},
+
 	computed: {
 		authTypes() {
 			return [
@@ -178,20 +190,24 @@ export default {
 				{ id: 'oauth2', label: t('aiquila', 'OAuth 2.0') },
 			]
 		},
+
 		// The fixed callback a pre-registered client redirects to. Known before
 		// the server is saved, so the admin can register the client first.
 		redirectUri() {
 			return window.location.origin + generateUrl('/apps/aiquila/api/admin/mcp-servers/oauth/callback')
 		},
 	},
+
 	mounted() {
 		this.load()
 		// The authorize flow finishes in a popup, which posts back here.
 		window.addEventListener('message', this.onOauthMessage)
 	},
+
 	beforeUnmount() {
 		window.removeEventListener('message', this.onOauthMessage)
 	},
+
 	methods: {
 		t,
 		async load() {
@@ -203,6 +219,7 @@ export default {
 				this.loading = false
 			}
 		},
+
 		metaLine(server) {
 			const parts = [
 				server.auth_type,
@@ -219,6 +236,7 @@ export default {
 			}
 			return parts.join(' · ')
 		},
+
 		clientTypeLabel(type) {
 			return {
 				static: t('aiquila', 'pre-registered client'),
@@ -226,6 +244,7 @@ export default {
 				dcr: t('aiquila', 'registered automatically'),
 			}[type] || type
 		},
+
 		oauthLabel(status) {
 			if (status === 'authenticated') {
 				return t('aiquila', 'OAuth: OK')
@@ -234,6 +253,7 @@ export default {
 				? t('aiquila', 'OAuth: expired')
 				: t('aiquila', 'OAuth: not authenticated')
 		},
+
 		add() {
 			this.form = {
 				id: null,
@@ -252,6 +272,7 @@ export default {
 			this.formError = ''
 			this.oauthStatus = ''
 		},
+
 		edit(server) {
 			this.form = {
 				id: server.id,
@@ -272,6 +293,7 @@ export default {
 				? this.oauthLabel(server.oauth_status)
 				: ''
 		},
+
 		async save() {
 			this.saving = true
 			this.formError = ''
@@ -307,6 +329,7 @@ export default {
 				this.saving = false
 			}
 		},
+
 		async test(server) {
 			this.testing = server.id
 			try {
@@ -328,14 +351,17 @@ export default {
 				this.testing = null
 			}
 		},
+
 		async toggle(server) {
 			await updateMcpServer(server.id, { isEnabled: !server.is_enabled })
 			await this.load()
 		},
+
 		async remove(server) {
 			await deleteMcpServer(server.id)
 			await this.load()
 		},
+
 		async authorize() {
 			if (!this.form.id) {
 				// The flow needs a server row to hang the token on.
@@ -357,6 +383,7 @@ export default {
 				this.oauthStatus = err.response?.data?.error || err.message
 			}
 		},
+
 		onOauthMessage(event) {
 			// Same-origin only: the callback page is served by this instance.
 			if (event.origin !== window.location.origin) {

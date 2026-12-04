@@ -8,19 +8,22 @@
 		output. The server checks the whole sequence again on save.
 	-->
 	<form class="seq-editor" @submit.prevent="submit">
-		<NcTextField v-model="form.title"
+		<NcTextField
+			v-model="form.title"
 			:label="t('aiquila', 'Title')"
 			:maxlength="255"
 			required />
-		<NcTextField v-model="form.slug"
+		<NcTextField
+			v-model="form.slug"
 			:label="t('aiquila', 'Tool name')"
-			:helper-text="t('aiquila', 'Lowercase letters, digits, _ and -. The model sees it as {name}.', { name: toolName })"
+			:helperText="t('aiquila', 'Lowercase letters, digits, _ and -. The model sees it as {name}.', { name: toolName })"
 			:maxlength="48"
 			required />
 		<label class="seq-editor__label" :for="ids.description">
 			{{ t('aiquila', 'Description (the text the model reads)') }}
 		</label>
-		<textarea :id="ids.description"
+		<textarea
+			:id="ids.description"
 			v-model="form.description"
 			class="seq-editor__textarea"
 			rows="3"
@@ -65,7 +68,7 @@
 					<td><input v-model="input.description" :aria-label="t('aiquila', 'Description')" maxlength="500"></td>
 					<td><input v-model="input.defaultText" :aria-label="t('aiquila', 'Default')"></td>
 					<td>
-						<NcButton type="tertiary" :aria-label="t('aiquila', 'Remove input')" @click="form.inputs.splice(i, 1)">
+						<NcButton variant="tertiary" :aria-label="t('aiquila', 'Remove input')" @click="form.inputs.splice(i, 1)">
 							<template #icon>
 								<DeleteIcon :size="20" />
 							</template>
@@ -74,7 +77,7 @@
 				</tr>
 			</tbody>
 		</table>
-		<NcButton type="secondary" class="seq-editor__add" @click="addInput">
+		<NcButton variant="secondary" class="seq-editor__add" @click="addInput">
 			<template #icon>
 				<PlusIcon :size="20" />
 			</template>
@@ -85,20 +88,22 @@
 		<ol class="seq-editor__steps">
 			<li v-for="(step, i) in form.steps" :key="step.key" class="seq-editor__step">
 				<div class="seq-editor__step-head">
-					<input v-model="step.id"
+					<input
+						v-model="step.id"
 						class="seq-editor__step-id"
 						:aria-label="t('aiquila', 'Step id')"
 						:placeholder="`step${i + 1}`"
 						maxlength="32">
-					<NcSelect class="seq-editor__tool"
-						:model-value="step.tool"
+					<NcSelect
+						class="seq-editor__tool"
+						:modelValue="step.tool"
 						:options="toolOptions"
 						:reduce="o => o.value"
 						label="label"
 						:clearable="false"
-						:input-label="t('aiquila', 'Tool')"
+						:inputLabel="t('aiquila', 'Tool')"
 						:placeholder="t('aiquila', 'Pick a tool')"
-						@update:model-value="tool => setTool(step, tool)" />
+						@update:modelValue="tool => setTool(step, tool)" />
 					<select v-model="step.onFailure" :aria-label="t('aiquila', 'On failure')">
 						<option value="stop">
 							{{ t('aiquila', 'On failure: stop') }}
@@ -107,34 +112,44 @@
 							{{ t('aiquila', 'On failure: continue') }}
 						</option>
 					</select>
-					<NcButton type="tertiary" :disabled="i === 0" :aria-label="t('aiquila', 'Move up')" @click="move(i, -1)">
+					<NcButton
+						variant="tertiary"
+						:disabled="i === 0"
+						:aria-label="t('aiquila', 'Move up')"
+						@click="move(i, -1)">
 						<template #icon>
 							<ArrowUpIcon :size="20" />
 						</template>
 					</NcButton>
-					<NcButton type="tertiary" :disabled="i === form.steps.length - 1" :aria-label="t('aiquila', 'Move down')" @click="move(i, 1)">
+					<NcButton
+						variant="tertiary"
+						:disabled="i === form.steps.length - 1"
+						:aria-label="t('aiquila', 'Move down')"
+						@click="move(i, 1)">
 						<template #icon>
 							<ArrowDownIcon :size="20" />
 						</template>
 					</NcButton>
-					<NcButton type="tertiary" :aria-label="t('aiquila', 'Remove step')" @click="form.steps.splice(i, 1)">
+					<NcButton variant="tertiary" :aria-label="t('aiquila', 'Remove step')" @click="form.steps.splice(i, 1)">
 						<template #icon>
 							<DeleteIcon :size="20" />
 						</template>
 					</NcButton>
 				</div>
 				<div v-for="arg in argumentsOf(step)" :key="arg.name" class="seq-editor__arg">
-					<NcTextField v-model="step.args[arg.name]"
+					<NcTextField
+						v-model="step.args[arg.name]"
 						:label="arg.name + (arg.required ? ' *' : '')"
-						:helper-text="arg.help"
+						:helperText="arg.help"
 						:placeholder="arg.placeholder" />
-					<NcActions :aria-label="t('aiquila', 'Insert variable')" :force-menu="true">
+					<NcActions :aria-label="t('aiquila', 'Insert variable')" :forceMenu="true">
 						<template #icon>
 							<CodeBracesIcon :size="20" />
 						</template>
-						<NcActionButton v-for="v in variablesFor(i)"
+						<NcActionButton
+							v-for="v in variablesFor(i)"
 							:key="v"
-							:close-after-click="true"
+							:closeAfterClick="true"
 							@click="insert(step, arg.name, v)">
 							{{ placeholder(v) }}
 						</NcActionButton>
@@ -142,7 +157,11 @@
 				</div>
 			</li>
 		</ol>
-		<NcButton type="secondary" class="seq-editor__add" :disabled="form.steps.length >= maxSteps" @click="addStep">
+		<NcButton
+			variant="secondary"
+			class="seq-editor__add"
+			:disabled="form.steps.length >= maxSteps"
+			@click="addStep">
 			<template #icon>
 				<PlusIcon :size="20" />
 			</template>
@@ -153,10 +172,10 @@
 			{{ error }}
 		</NcNoteCard>
 		<div class="seq-editor__actions">
-			<NcButton type="primary" native-type="submit" :disabled="saving || !canSave">
+			<NcButton variant="primary" type="submit" :disabled="saving || !canSave">
 				{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 			</NcButton>
-			<NcButton type="tertiary" @click="$emit('cancel')">
+			<NcButton variant="tertiary" @click="$emit('cancel')">
 				{{ t('aiquila', 'Cancel') }}
 			</NcButton>
 		</div>
@@ -233,35 +252,42 @@ export default {
 		DeleteIcon,
 		PlusIcon,
 	},
+
 	props: {
 		/** The sequence to edit, or null for a new one. */
 		sequence: {
 			type: Object,
 			default: null,
 		},
+
 		/** From GET /api/sequences/catalog. */
 		catalog: {
 			type: Object,
 			required: true,
 		},
+
 		/** 'user' (seq_my_*) or 'instance' (seq_*). */
 		scope: {
 			type: String,
 			default: 'user',
 		},
+
 		maxSteps: {
 			type: Number,
 			default: 20,
 		},
+
 		saving: {
 			type: Boolean,
 			default: false,
 		},
+
 		error: {
 			type: String,
 			default: '',
 		},
 	},
+
 	emits: ['save', 'cancel'],
 	data() {
 		uid += 1
@@ -275,7 +301,7 @@ export default {
 				description: s?.description || '',
 				pinned: s ? !!s.pinned : false,
 				enabled: s ? s.enabled !== false : true,
-				inputs: (def.inputs || []).map(i => ({
+				inputs: (def.inputs || []).map((i) => ({
 					key: ++uid,
 					name: i.name,
 					type: i.type,
@@ -283,7 +309,8 @@ export default {
 					description: i.description || '',
 					defaultText: asText(i.default),
 				})),
-				steps: (def.steps || []).map(st => ({
+
+				steps: (def.steps || []).map((st) => ({
 					key: ++uid,
 					id: st.id || '',
 					tool: st.tool,
@@ -293,61 +320,73 @@ export default {
 			},
 		}
 	},
+
 	computed: {
 		toolsByName() {
-			return Object.fromEntries((this.catalog.tools || []).map(tool => [tool.name, tool]))
+			return Object.fromEntries((this.catalog.tools || []).map((tool) => [tool.name, tool]))
 		},
+
 		toolOptions() {
-			return (this.catalog.tools || []).map(tool => ({
+			return (this.catalog.tools || []).map((tool) => ({
 				value: tool.name,
 				label: `${tool.category} › ${tool.title} (${tool.name})`,
 			}))
 		},
+
 		inputTypes() {
 			return this.catalog.inputTypes || ['string', 'integer', 'number', 'boolean', 'array']
 		},
+
 		toolName() {
 			const slug = this.form.slug || '…'
 			return this.scope === 'instance' ? `seq_${slug}` : `seq_my_${slug}`
 		},
+
 		/** Read-only only if every step is; destructive if any is. */
 		kind() {
-			const hints = this.form.steps.map(st => this.toolsByName[st.tool]?.annotations)
-			if (hints.length > 0 && hints.every(h => h?.readOnlyHint)) {
+			const hints = this.form.steps.map((st) => this.toolsByName[st.tool]?.annotations)
+			if (hints.length > 0 && hints.every((h) => h?.readOnlyHint)) {
 				return { id: 'readonly', label: t('aiquila', 'Read-only') }
 			}
-			if (hints.some(h => !h || (!h.readOnlyHint && h.destructiveHint))) {
+			if (hints.some((h) => !h || (!h.readOnlyHint && h.destructiveHint))) {
 				return { id: 'destructive', label: t('aiquila', 'Destructive') }
 			}
 			return { id: 'changes', label: t('aiquila', 'Changes data') }
 		},
+
 		inputsHint() {
 			return t('aiquila', 'Values the caller passes in. Use them in a step as {example}.', { example: this.placeholder('inputs.name') })
 		},
+
 		canSave() {
 			return this.form.title.trim() !== '' && this.form.slug.trim() !== ''
-				&& this.form.steps.length > 0 && this.form.steps.every(st => st.tool)
+				&& this.form.steps.length > 0 && this.form.steps.every((st) => st.tool)
 		},
 	},
+
 	methods: {
 		t,
 		addInput() {
 			this.form.inputs.push({ key: ++uid, name: '', type: 'string', required: false, description: '', defaultText: '' })
 		},
+
 		addStep() {
 			this.form.steps.push({ key: ++uid, id: '', tool: '', onFailure: 'stop', args: {} })
 		},
+
 		setTool(step, tool) {
 			step.tool = tool
 			// Keep the values of arguments the new tool also has.
 			const props = this.toolsByName[tool]?.inputSchema?.properties || {}
 			step.args = Object.fromEntries(Object.entries(step.args).filter(([k]) => k in props))
 		},
+
 		move(i, delta) {
 			const steps = this.form.steps
 			const [step] = steps.splice(i, 1)
 			steps.splice(i + delta, 0, step)
 		},
+
 		argumentsOf(step) {
 			const schema = this.toolsByName[step.tool]?.inputSchema
 			if (!schema) {
@@ -361,9 +400,10 @@ export default {
 				placeholder: p.enum ? p.enum.join(' | ') : [].concat(p.type || []).join(' | '),
 			}))
 		},
+
 		/** The variables a step may use: inputs, dates, earlier steps. */
 		variablesFor(index) {
-			const vars = this.form.inputs.filter(i => i.name).map(i => `inputs.${i.name}`)
+			const vars = this.form.inputs.filter((i) => i.name).map((i) => `inputs.${i.name}`)
 			vars.push('today', 'today+1d', 'today+7d', 'now', 'now+1h')
 			this.form.steps.slice(0, index).forEach((st, n) => {
 				const id = st.id || `step${n + 1}`
@@ -374,15 +414,18 @@ export default {
 			})
 			return vars
 		},
+
 		/** Written out here: a literal pair of braces in the template would end the interpolation. */
 		placeholder(variable) {
-			return '{' + '{' + variable + '}' + '}'
+			return '{{' + variable + '}}'
 		},
+
 		insert(step, name, variable) {
 			step.args[name] = (step.args[name] || '') + this.placeholder(variable)
 		},
+
 		submit() {
-			const inputs = this.form.inputs.map(i => {
+			const inputs = this.form.inputs.map((i) => {
 				const out = { name: i.name.trim(), type: i.type, required: !!i.required, description: i.description }
 				const value = fromText(i.defaultText, { type: i.type })
 				if (value !== undefined) {
@@ -390,7 +433,7 @@ export default {
 				}
 				return out
 			})
-			const steps = this.form.steps.map(st => {
+			const steps = this.form.steps.map((st) => {
 				const props = this.toolsByName[st.tool]?.inputSchema?.properties || {}
 				const args = {}
 				for (const [k, text] of Object.entries(st.args)) {

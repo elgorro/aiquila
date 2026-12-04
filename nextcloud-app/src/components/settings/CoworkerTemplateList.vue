@@ -18,7 +18,8 @@
 					<span class="cw-templates__title">{{ tpl.title }}</span>
 					<span class="cw-templates__meta">{{ tpl.task_type }} · {{ tpl.cron_schedule }} · {{ tpl.input_path }}</span>
 				</div>
-				<NcButton type="tertiary"
+				<NcButton
+					variant="tertiary"
 					:aria-label="t('aiquila', 'Delete')"
 					:title="t('aiquila', 'Delete')"
 					@click="remove(tpl)">
@@ -36,8 +37,7 @@ import { translate as t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import DeleteIcon from 'vue-material-design-icons/Delete.vue'
-
-import { listCoworkerTemplatesAdmin, deleteCoworkerTemplate } from '../../settings-api.js'
+import { deleteCoworkerTemplate, listCoworkerTemplatesAdmin } from '../../settings-api.js'
 
 export default {
 	name: 'CoworkerTemplateList',
@@ -45,6 +45,7 @@ export default {
 	data() {
 		return { templates: [], loading: true, error: '' }
 	},
+
 	async mounted() {
 		try {
 			const { data } = await listCoworkerTemplatesAdmin()
@@ -55,13 +56,14 @@ export default {
 			this.loading = false
 		}
 	},
+
 	methods: {
 		t,
 		async remove(tpl) {
 			this.error = ''
 			try {
 				await deleteCoworkerTemplate(tpl.id)
-				this.templates = this.templates.filter(x => x.id !== tpl.id)
+				this.templates = this.templates.filter((x) => x.id !== tpl.id)
 			} catch (err) {
 				this.error = err.response?.data?.error || err.message
 			}

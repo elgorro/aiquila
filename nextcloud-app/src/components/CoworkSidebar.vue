@@ -5,8 +5,12 @@
 			<span class="header-icon">⚡</span>
 			<span class="header-text">{{ t('aiquila', 'Coworkers') }}</span>
 		</div>
-		<p v-if="loading" class="muted">{{ t('aiquila', 'Loading…') }}</p>
-		<p v-else-if="coworkers.length === 0" class="muted">{{ t('aiquila', 'None yet') }}</p>
+		<p v-if="loading" class="muted">
+			{{ t('aiquila', 'Loading…') }}
+		</p>
+		<p v-else-if="coworkers.length === 0" class="muted">
+			{{ t('aiquila', 'None yet') }}
+		</p>
 		<ul v-else class="items">
 			<li v-for="cw in coworkers" :key="cw.id" class="item">
 				<span class="dot" :class="statusClass(cw)" />
@@ -25,23 +29,31 @@ export default {
 	data() {
 		return { coworkers: [], loading: true }
 	},
+
 	mounted() {
 		this.load()
 	},
-	methods: { t,
+
+	methods: {
+		t,
 		async load() {
 			try {
 				const res = await listCoworkers()
 				this.coworkers = res.data
-			} catch (e) {
+			} catch {
 				this.coworkers = []
 			} finally {
 				this.loading = false
 			}
 		},
+
 		statusClass(cw) {
-			if (!cw.isActive) return 'disabled'
-			if (cw.paused) return 'paused'
+			if (!cw.isActive) {
+				return 'disabled'
+			}
+			if (cw.paused) {
+				return 'paused'
+			}
 			return 'active'
 		},
 	},

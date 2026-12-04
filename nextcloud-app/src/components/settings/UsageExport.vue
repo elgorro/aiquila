@@ -2,10 +2,12 @@
 <template>
 	<form class="usage-export" @submit.prevent="download">
 		<div class="usage-export__row">
-			<NcTextField v-model="from"
+			<NcTextField
+				v-model="from"
 				type="date"
 				:label="t('aiquila', 'From')" />
-			<NcTextField v-model="to"
+			<NcTextField
+				v-model="to"
 				type="date"
 				:label="t('aiquila', 'To (inclusive)')" />
 		</div>
@@ -13,8 +15,9 @@
 		<div class="usage-export__row">
 			<div class="usage-export__field">
 				<label :for="`${id}-granularity`">{{ t('aiquila', 'Rows') }}</label>
-				<NcSelect v-model="granularity"
-					:input-id="`${id}-granularity`"
+				<NcSelect
+					v-model="granularity"
+					:inputId="`${id}-granularity`"
 					:options="granularityOptions"
 					:clearable="false"
 					:reduce="option => option.id"
@@ -22,8 +25,9 @@
 			</div>
 			<div class="usage-export__field">
 				<label :for="`${id}-type`">{{ t('aiquila', 'Request type') }}</label>
-				<NcSelect v-model="requestType"
-					:input-id="`${id}-type`"
+				<NcSelect
+					v-model="requestType"
+					:inputId="`${id}-type`"
 					:options="typeOptions"
 					:placeholder="t('aiquila', 'All types')"
 					:reduce="option => option.id"
@@ -32,18 +36,21 @@
 		</div>
 
 		<div class="usage-export__row">
-			<NcTextField v-model="model"
+			<NcTextField
+				v-model="model"
 				:label="t('aiquila', 'Model (optional)')"
 				:placeholder="t('aiquila', 'All models')" />
-			<NcTextField v-model="provider"
+			<NcTextField
+				v-model="provider"
 				:label="t('aiquila', 'Provider (optional)')"
 				:placeholder="t('aiquila', 'All providers, e.g. anthropic')" />
 		</div>
 
 		<div v-if="admin" class="usage-export__field">
 			<label :for="`${id}-principal`">{{ t('aiquila', 'User or group') }}</label>
-			<NcSelect v-model="principal"
-				:input-id="`${id}-principal`"
+			<NcSelect
+				v-model="principal"
+				:inputId="`${id}-principal`"
 				:options="principalOptions"
 				:loading="principalsLoading"
 				:placeholder="t('aiquila', 'Everyone')"
@@ -56,7 +63,8 @@
 		</div>
 
 		<div class="usage-export__formats" role="radiogroup" :aria-label="t('aiquila', 'Format')">
-			<NcCheckboxRadioSwitch v-for="option in formatOptions"
+			<NcCheckboxRadioSwitch
+				v-for="option in formatOptions"
 				:key="option.id"
 				v-model="format"
 				:value="option.id"
@@ -94,7 +102,6 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-
 import { downloadUsageExport, searchPrincipals } from '../../settings-api.js'
 
 let instances = 0
@@ -109,6 +116,7 @@ export default {
 		NcSelect,
 		NcTextField,
 	},
+
 	props: {
 		/** Admin export: any user or group, with a user column. */
 		admin: {
@@ -116,6 +124,7 @@ export default {
 			default: false,
 		},
 	},
+
 	data() {
 		return {
 			id: `aiquila-usage-export-${++instances}`,
@@ -134,6 +143,7 @@ export default {
 			error: '',
 		}
 	},
+
 	computed: {
 		granularityOptions() {
 			return [
@@ -143,6 +153,7 @@ export default {
 				{ id: 'month', label: t('aiquila', 'Sum per month') },
 			]
 		},
+
 		typeOptions() {
 			return [
 				{ id: 'chat', label: t('aiquila', 'Chat') },
@@ -153,6 +164,7 @@ export default {
 				{ id: 'flow', label: t('aiquila', 'Flow') },
 			]
 		},
+
 		formatOptions() {
 			return [
 				{ id: 'csv', label: t('aiquila', 'CSV (spreadsheets)') },
@@ -160,34 +172,39 @@ export default {
 			]
 		},
 	},
+
 	mounted() {
 		if (this.admin) {
 			this.loadPrincipals('')
 		}
 	},
+
 	beforeUnmount() {
 		clearTimeout(this.searchTimer)
 	},
+
 	methods: {
 		t,
 		onPrincipalSearch(query) {
 			clearTimeout(this.searchTimer)
 			this.searchTimer = setTimeout(() => this.loadPrincipals(query), 300)
 		},
+
 		async loadPrincipals(query) {
 			this.principalsLoading = true
 			try {
 				const { data } = await searchPrincipals(query || '')
 				this.principalOptions = [
-					...(data.users || []).map(u => ({ ...u, type: 'user', key: `user:${u.id}` })),
-					...(data.groups || []).map(g => ({ ...g, type: 'group', key: `group:${g.id}` })),
+					...(data.users || []).map((u) => ({ ...u, type: 'user', key: `user:${u.id}` })),
+					...(data.groups || []).map((g) => ({ ...g, type: 'group', key: `group:${g.id}` })),
 				]
-			} catch (e) {
+			} catch {
 				this.principalOptions = []
 			} finally {
 				this.principalsLoading = false
 			}
 		},
+
 		async download() {
 			this.busy = true
 			this.error = ''
@@ -212,10 +229,12 @@ export default {
 				this.busy = false
 			}
 		},
+
 		filename(disposition) {
 			const match = /filename="([^"]+)"/.exec(disposition || '')
 			return match ? match[1] : `aiquila-usage.${this.format}`
 		},
+
 		save(blob, name) {
 			const href = URL.createObjectURL(blob)
 			const link = document.createElement('a')
@@ -226,6 +245,7 @@ export default {
 			link.remove()
 			setTimeout(() => URL.revokeObjectURL(href), 0)
 		},
+
 		/** The server's `{error}` text; with responseType blob it arrives as a Blob. */
 		async errorMessage(e) {
 			const data = e?.response?.data
@@ -234,7 +254,7 @@ export default {
 				if (body?.error) {
 					return body.error
 				}
-			} catch (ignored) {
+			} catch {
 				// Not JSON: fall through to the generic message.
 			}
 			if (e?.response?.status === 429) {

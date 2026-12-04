@@ -21,7 +21,8 @@
 					<span class="library__title">{{ item.title }}</span>
 					<span v-if="item.description" class="library__description">{{ item.description }}</span>
 				</div>
-				<NcButton type="tertiary"
+				<NcButton
+					variant="tertiary"
 					:aria-label="t('aiquila', 'Edit')"
 					:title="t('aiquila', 'Edit')"
 					@click="startEdit(item)">
@@ -29,7 +30,8 @@
 						<PencilOutlineIcon :size="20" />
 					</template>
 				</NcButton>
-				<NcButton type="tertiary"
+				<NcButton
+					variant="tertiary"
 					:aria-label="t('aiquila', 'Delete')"
 					:title="t('aiquila', 'Delete')"
 					@click="remove(item)">
@@ -41,17 +43,20 @@
 		</ul>
 
 		<form v-if="editing" class="library__form" @submit.prevent="save">
-			<NcTextField v-model="form.title"
+			<NcTextField
+				v-model="form.title"
 				:label="t('aiquila', 'Title')"
 				:maxlength="255"
 				required />
-			<NcTextField v-model="form.description"
+			<NcTextField
+				v-model="form.description"
 				:label="t('aiquila', 'Description (optional)')"
 				:maxlength="1000" />
 			<label class="library__label" :for="textId">
 				{{ kind === 'prompts' ? t('aiquila', 'Prompt') : t('aiquila', 'System prompt') }}
 			</label>
-			<textarea :id="textId"
+			<textarea
+				:id="textId"
 				v-model="form.text"
 				class="library__textarea"
 				rows="6"
@@ -60,23 +65,24 @@
 				<label class="library__label" :for="pathsId">
 					{{ t('aiquila', 'Suggested paths, one per line (end a folder with /)') }}
 				</label>
-				<textarea :id="pathsId"
+				<textarea
+					:id="pathsId"
 					v-model="form.paths"
 					class="library__textarea"
 					rows="3"
 					placeholder="/Documents/Taxes/" />
 			</template>
 			<div class="library__actions">
-				<NcButton type="primary" native-type="submit" :disabled="saving || !canSave">
+				<NcButton variant="primary" type="submit" :disabled="saving || !canSave">
 					{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 				</NcButton>
-				<NcButton type="tertiary" @click="cancel">
+				<NcButton variant="tertiary" @click="cancel">
 					{{ t('aiquila', 'Cancel') }}
 				</NcButton>
 			</div>
 		</form>
 
-		<NcButton v-else type="secondary" @click="startEdit(null)">
+		<NcButton v-else variant="secondary" @click="startEdit(null)">
 			<template #icon>
 				<PlusIcon :size="20" />
 			</template>
@@ -99,15 +105,15 @@ let uid = 0
 /** "/a/b/" → directory, "/a/b.md" → file. */
 function parsePaths(text) {
 	return text.split('\n')
-		.map(line => line.trim())
+		.map((line) => line.trim())
 		.filter(Boolean)
-		.map(line => line.endsWith('/') && line.length > 1
+		.map((line) => line.endsWith('/') && line.length > 1
 			? { path: line.replace(/\/+$/, ''), pathType: 'directory' }
 			: { path: line, pathType: 'file' })
 }
 
 function formatPaths(paths) {
-	return (paths || []).map(p => p.pathType === 'directory' ? p.path + '/' : p.path).join('\n')
+	return (paths || []).map((p) => p.pathType === 'directory' ? p.path + '/' : p.path).join('\n')
 }
 
 export default {
@@ -120,31 +126,37 @@ export default {
 		PencilOutlineIcon,
 		PlusIcon,
 	},
+
 	props: {
 		/** 'prompts' or 'project-templates' */
 		kind: {
 			type: String,
 			required: true,
 		},
+
 		/** `{list, create, update, remove}` from settings-api.js */
 		api: {
 			type: Object,
 			required: true,
 		},
+
 		/** Only rows of this scope are shown and edited. */
 		scope: {
 			type: String,
 			default: 'user',
 		},
+
 		emptyText: {
 			type: String,
 			default: '',
 		},
+
 		maxLength: {
 			type: Number,
 			default: 20000,
 		},
 	},
+
 	data() {
 		uid += 1
 		return {
@@ -159,28 +171,32 @@ export default {
 			form: { title: '', description: '', text: '', paths: '' },
 		}
 	},
+
 	computed: {
 		canSave() {
 			return this.form.title.trim() !== ''
 				&& (this.kind !== 'prompts' || this.form.text.trim() !== '')
 		},
 	},
+
 	async mounted() {
 		await this.load()
 	},
+
 	methods: {
 		t,
 		async load() {
 			this.loading = true
 			try {
 				const { data } = await this.api.list()
-				this.items = data.filter(item => item.scope === this.scope)
+				this.items = data.filter((item) => item.scope === this.scope)
 			} catch (err) {
 				this.error = err.response?.data?.error || err.message
 			} finally {
 				this.loading = false
 			}
 		},
+
 		startEdit(item) {
 			this.error = ''
 			this.editing = true
@@ -192,16 +208,19 @@ export default {
 				paths: formatPaths(item?.paths),
 			}
 		},
+
 		cancel() {
 			this.editing = false
 			this.editId = null
 		},
+
 		payload() {
 			const base = { title: this.form.title, description: this.form.description }
 			return this.kind === 'prompts'
 				? { ...base, content: this.form.text }
 				: { ...base, systemPrompt: this.form.text, paths: parsePaths(this.form.paths) }
 		},
+
 		async save() {
 			this.saving = true
 			this.error = ''
@@ -219,11 +238,12 @@ export default {
 				this.saving = false
 			}
 		},
+
 		async remove(item) {
 			this.error = ''
 			try {
 				await this.api.remove(item.id)
-				this.items = this.items.filter(x => x.id !== item.id)
+				this.items = this.items.filter((x) => x.id !== item.id)
 			} catch (err) {
 				this.error = err.response?.data?.error || err.message
 			}

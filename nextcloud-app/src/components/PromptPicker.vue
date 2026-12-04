@@ -5,25 +5,28 @@
 		each time the menu opens, so prompts added on the settings page show up
 		without a reload.
 	-->
-	<NcActions :disabled="disabled"
+	<NcActions
+		:disabled="disabled"
 		:aria-label="t('aiquila', 'Insert a prompt')"
 		:title="t('aiquila', 'Insert a prompt')"
-		type="tertiary"
+		variant="tertiary"
 		@open="load">
 		<template #icon>
 			<TextBoxMultipleOutlineIcon :size="20" />
 		</template>
 		<NcActionCaption v-if="loading" :name="t('aiquila', 'Loading…')" />
 		<NcActionCaption v-else-if="error" :name="error" />
-		<NcActionCaption v-else-if="prompts.length === 0"
+		<NcActionCaption
+			v-else-if="prompts.length === 0"
 			:name="t('aiquila', 'No prompts yet. Add some in the AIquila personal settings.')" />
 		<template v-else>
 			<template v-for="group in groups" :key="group.scope">
 				<NcActionCaption :name="group.label" />
-				<NcActionButton v-for="prompt in group.items"
+				<NcActionButton
+					v-for="prompt in group.items"
 					:key="prompt.id"
 					:description="prompt.description || ''"
-					close-after-click
+					closeAfterClick
 					@click="$emit('insert', prompt.content)">
 					{{ prompt.title }}
 				</NcActionButton>
@@ -34,12 +37,12 @@
 
 <script>
 import { translate as t } from '@nextcloud/l10n'
-import NcActions from '@nextcloud/vue/components/NcActions'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionCaption from '@nextcloud/vue/components/NcActionCaption'
+import NcActions from '@nextcloud/vue/components/NcActions'
 import TextBoxMultipleOutlineIcon from 'vue-material-design-icons/TextBoxMultipleOutline.vue'
-
 import { listPrompts } from '../api.js'
+import logger from '../logger.js'
 
 export default {
 	name: 'PromptPicker',
@@ -49,12 +52,14 @@ export default {
 		NcActionCaption,
 		TextBoxMultipleOutlineIcon,
 	},
+
 	props: {
 		disabled: {
 			type: Boolean,
 			default: false,
 		},
 	},
+
 	emits: ['insert'],
 	data() {
 		return {
@@ -63,14 +68,16 @@ export default {
 			error: '',
 		}
 	},
+
 	computed: {
 		groups() {
 			return [
-				{ scope: 'instance', label: t('aiquila', 'Organization'), items: this.prompts.filter(p => p.scope === 'instance') },
-				{ scope: 'user', label: t('aiquila', 'My prompts'), items: this.prompts.filter(p => p.scope !== 'instance') },
-			].filter(g => g.items.length > 0)
+				{ scope: 'instance', label: t('aiquila', 'Organization'), items: this.prompts.filter((p) => p.scope === 'instance') },
+				{ scope: 'user', label: t('aiquila', 'My prompts'), items: this.prompts.filter((p) => p.scope !== 'instance') },
+			].filter((g) => g.items.length > 0)
 		},
 	},
+
 	methods: {
 		t,
 		async load() {
@@ -80,7 +87,7 @@ export default {
 				const { data } = await listPrompts()
 				this.prompts = data
 			} catch (err) {
-				console.error('Failed to load prompts:', err)
+				logger.error('Failed to load prompts', { error: err })
 				this.error = t('aiquila', 'Could not load prompts')
 			} finally {
 				this.loading = false

@@ -6,7 +6,7 @@
  * imported on first use so the Files page only pays for the registrations.
  */
 
-import { registerFileAction, FileType, Permission } from '@nextcloud/files'
+import { FileType, Permission, registerFileAction } from '@nextcloud/files'
 import { translate as t } from '@nextcloud/l10n'
 
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -84,7 +84,7 @@ registerFileAction({
 	// nodes are no longer the user's to process.
 	enabled: ({ nodes, view }) => nodes.length > 0
 		&& view?.id !== 'trashbin'
-		&& nodes.every(node => node.fileid !== undefined && (node.permissions & Permission.READ) !== 0),
+		&& nodes.every((node) => node.fileid !== undefined && (node.permissions & Permission.READ) !== 0),
 
 	async exec({ nodes }) {
 		await openProcessDialog(nodes)

@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
 	<ul class="section-nav">
-		<NcAppNavigationItem v-for="section in sections"
+		<NcAppNavigationItem
+			v-for="section in sections"
 			:key="section.id"
 			:name="section.label"
 			:title="section.description"
-			:to="{ name: section.id }"
-			:exact="false">
+			:to="{ name: section.id }">
 			<template #icon>
 				<component :is="section.icon" :size="20" />
 			</template>

@@ -8,15 +8,16 @@
 			navigation and screen-reader semantics for free.
 		-->
 		<div class="settings-tabs__bar" role="tablist">
-			<NcCheckboxRadioSwitch v-for="tab in tabs"
+			<NcCheckboxRadioSwitch
+				v-for="tab in tabs"
 				:key="tab.id"
-				:model-value="modelValue"
+				:modelValue="modelValue"
 				:value="tab.id"
-				:button-variant="true"
+				:buttonVariant="true"
 				name="aiquila-settings-tab"
 				type="radio"
-				button-variant-grouped="horizontal"
-				@update:model-value="select">
+				buttonVariantGrouped="horizontal"
+				@update:modelValue="select">
 				{{ tab.label }}
 			</NcCheckboxRadioSwitch>
 		</div>
@@ -39,20 +40,23 @@ export default {
 			type: Array,
 			required: true,
 		},
+
 		modelValue: {
 			type: String,
 			required: true,
 		},
 	},
+
 	emits: ['update:modelValue'],
 	mounted() {
 		// The hash makes a tab linkable, so an admin can be pointed straight at
 		// the one that matters ("see Settings → AIquila#mcp").
 		const fromHash = window.location.hash.replace('#', '')
-		if (fromHash && this.tabs.some(t => t.id === fromHash) && fromHash !== this.modelValue) {
+		if (fromHash && this.tabs.some((t) => t.id === fromHash) && fromHash !== this.modelValue) {
 			this.$emit('update:modelValue', fromHash)
 		}
 	},
+
 	methods: {
 		select(id) {
 			if (!id || id === this.modelValue) {

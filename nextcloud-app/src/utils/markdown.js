@@ -59,8 +59,17 @@ const ALIASES = {
 // Fences without an info string are auto-detected among this set only, so the
 // result does not depend on which grammars other blocks happened to load.
 const AUTO_DETECT = [
-	'javascript', 'typescript', 'python', 'php', 'bash', 'json',
-	'xml', 'css', 'sql', 'yaml', 'markdown',
+	'javascript',
+	'typescript',
+	'python',
+	'php',
+	'bash',
+	'json',
+	'xml',
+	'css',
+	'sql',
+	'yaml',
+	'markdown',
 ]
 
 const loadTick = ref(0)
@@ -70,7 +79,7 @@ const loading = new Map()
 
 function loadCore() {
 	if (!corePromise) {
-		corePromise = import('highlight.js/lib/core').then(m => {
+		corePromise = import('highlight.js/lib/core').then((m) => {
 			hljs = m.default
 		})
 	}
@@ -87,8 +96,10 @@ function loadLanguage(name) {
 }
 
 function request(names) {
-	const missing = names.filter(n => !hljs || !hljs.getLanguage(n))
-	if (missing.length === 0) return true
+	const missing = names.filter((n) => !hljs || !hljs.getLanguage(n))
+	if (missing.length === 0) {
+		return true
+	}
 	Promise.all(missing.map(loadLanguage)).then(
 		() => { loadTick.value++ },
 		() => { /* chunk failed to load: the block stays plain text */ },
@@ -97,7 +108,9 @@ function request(names) {
 }
 
 export function resolveLanguage(lang) {
-	if (!lang) return null
+	if (!lang) {
+		return null
+	}
 	const name = lang.trim().split(/\s+/)[0].toLowerCase()
 	const canonical = ALIASES[name] || name
 	return Object.hasOwn(LOADERS, canonical) ? canonical : null
@@ -115,7 +128,9 @@ function highlight(text, language) {
 	if (language) {
 		return request([language]) ? hljs.highlight(text, { language }).value : null
 	}
-	if (!request(AUTO_DETECT)) return null
+	if (!request(AUTO_DETECT)) {
+		return null
+	}
 	return hljs.highlightAuto(text, AUTO_DETECT).value
 }
 
@@ -141,9 +156,13 @@ export function renderMarkdown(text) {
 }
 
 export function attachCopyHandlers(el) {
-	if (!el) return
-	el.querySelectorAll('.copy-code-btn').forEach(btn => {
-		if (btn._copyHandlerAttached) return
+	if (!el) {
+		return
+	}
+	el.querySelectorAll('.copy-code-btn').forEach((btn) => {
+		if (btn._copyHandlerAttached) {
+			return
+		}
 		btn._copyHandlerAttached = true
 		btn.addEventListener('click', () => {
 			const code = btn.getAttribute('data-code')
