@@ -112,7 +112,7 @@ See [Request metadata](request-metadata.md).
 ## Per-model thinking profiles
 
 A provider whose models treat thinking and effort differently implements the
-optional `ThinkingProfileInterface` (Anthropic does). It answers two questions:
+optional `ThinkingProfileInterface` (Anthropic and DeepSeek do). It answers two questions:
 
 - `getThinkingProfile($model)` — static facts: whether the model always thinks,
   thinks unless told not to, or only when asked; whether "off" is possible and
@@ -166,11 +166,11 @@ card, and the guards that refuse work a provider cannot do.
 
 | Flag | Chip | Means | Declared by |
 |---|---|---|---|
-| `vision` | vision | Accepts image input | Claude, Mistral; Hetzner per model; Local per admin flag |
+| `vision` | vision | Accepts image input | Claude, Mistral; Hetzner and DeepSeek per model; Local per admin flag |
 | `tools` | tools | Runs an agentic tool loop | all but a bare local backend |
 | `streaming` | — | Streams tokens (no chip; everything streams) | all |
-| `thinking` | thinking | Extended thinking blocks | Claude, on every platform |
-| `effort` | effort | Has a reasoning-effort knob | Claude, on every platform; Mistral; Hetzner |
+| `thinking` | thinking | Extended thinking blocks, with a thinking budget. DeepSeek's on/off switch comes from its thinking profile instead | Claude, on every platform |
+| `effort` | effort | Has a reasoning-effort knob | Claude, on every platform; Mistral; Hetzner; DeepSeek |
 | `native_mcp` | native MCP | Server-side MCP connector | Claude API, Claude Platform on AWS and Google Cloud; Mistral |
 | `documents` | documents | Accepts PDFs as a document block | Claude, on every platform |
 | `audio_in` | transcription | Transcribes audio | Mistral; Local per admin flag |
@@ -336,7 +336,7 @@ header reads it for a conversation that follows the user's default.
 | Claude on Vertex AI | None (free-text model) | Model Garden's `publishers.models.list` is the global catalogue, not what the project enabled in its location. An id `ClaudeModels` does not know is `unverified`; a 404 names the project and location. |
 | Claude in Microsoft Foundry | None (free-text deployment name) | Deployments are only listable through the Azure management plane, which the resource key cannot reach. A deployment name that is not a model id, with no base model set, is `unverified`; a 404 names the missing deployment. |
 | Mistral | `GET /v1/models` model cards | `capabilities.completion_chat` decides chat, `function_calling` tools and `vision` images. A model that cannot chat is named for what it does (OCR, moderation, classification, FIM, audio). `deprecation` and `deprecation_replacement_model` give the lifecycle, and aliases fold into one entry. See [Mistral provider](mistral-provider.md). |
-| DeepSeek | `GET /models` | `name`, `input_modalities` and `output_modalities`. Every field but `id` may be omitted, so an entry without them falls back to `DeepSeekModels` or is `unverified`. The discontinued `deepseek-chat` / `deepseek-reasoner` are hidden as retired. |
+| DeepSeek | `GET /models` | `name`, `input_modalities` and `output_modalities`. Every field but `id` may be omitted, so an entry without them falls back to `DeepSeekModels` or is `unverified`. The discontinued `deepseek-chat` / `deepseek-reasoner` are hidden as retired. `effort.supported_levels` and `effort.default_level` become the card's effort choices and the model's thinking profile. They are cached for an hour beside the list, and `DeepSeekModels` supplies them when the listing does not. |
 | Hetzner Inference | `GET /models` | Ids only. `HetznerModels` supplies labels, chat or embedding, and vision for the models it knows, folds the lower-case aliases into one entry, and hides the experiment's retired ids; every other id is `unverified`. See [Hetzner provider](hetzner-provider.md). |
 
 ## Model list caching

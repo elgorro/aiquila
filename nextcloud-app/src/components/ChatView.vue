@@ -235,6 +235,8 @@ export default {
 				label = t('aiquila', 'Thinking: {budget} tokens', { budget: s.budget })
 			} else if (s.state === 'off') {
 				label = t('aiquila', 'Thinking: off')
+			} else if (s.state === 'on') {
+				label = t('aiquila', 'Thinking: on')
 			} else if (s.alwaysOn) {
 				label = t('aiquila', 'Thinking: always on')
 			} else {

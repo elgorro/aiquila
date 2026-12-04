@@ -32,9 +32,8 @@ class DeepSeekModelsTest extends TestCase {
         $this->assertFalse(DeepSeekModels::supportsVision('bogus'));
     }
 
-    public function testThinkingModelsGetNoSamplingParams(): void {
-        $this->assertTrue(DeepSeekModels::isReasoner('deepseek-flash'));
-        $this->assertTrue(DeepSeekModels::isReasoner('deepseek-reasoner'));
-        $this->assertFalse(DeepSeekModels::isReasoner('some-other-model'));
+    public function testFallbackEffortsMatchTheDocumentedListing(): void {
+        $this->assertSame(['low', 'high', 'max'], DeepSeekModels::FALLBACK_EFFORTS);
+        $this->assertContains(DeepSeekModels::FALLBACK_DEFAULT_EFFORT, DeepSeekModels::FALLBACK_EFFORTS);
     }
 }
