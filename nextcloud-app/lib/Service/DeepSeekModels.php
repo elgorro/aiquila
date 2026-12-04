@@ -38,6 +38,15 @@ class DeepSeekModels {
     public const DEFAULT_MODEL      = self::FLASH;
     public const DEFAULT_MAX_TOKENS = 8192;
 
+    /**
+     * Effort levels of the documented models, in display order, and the one
+     * the server uses when a thinking request names none. The live listing's
+     * `effort` object (https://api-docs.deepseek.com/api/list-models) wins;
+     * these only stand in when it cannot be fetched.
+     */
+    public const FALLBACK_EFFORTS = ['low', 'high', 'max'];
+    public const FALLBACK_DEFAULT_EFFORT = 'high';
+
     /** Discontinued names and the model they resolve to. */
     private const DISCONTINUED = [
         self::LEGACY_CHAT     => self::FLASH,
@@ -54,12 +63,6 @@ class DeepSeekModels {
 
     private const VISION = [
         self::FLASH => true,
-    ];
-
-    /** Models whose thinking mode is on unless the request turns it off. */
-    private const THINKS_BY_DEFAULT = [
-        self::FLASH  => true,
-        self::V4_PRO => true,
     ];
 
     /**
@@ -81,15 +84,6 @@ class DeepSeekModels {
     /** Whether a model takes image input. Unknown ids are text-only. */
     public static function supportsVision(string $model): bool {
         return self::VISION[self::resolveModel($model)] ?? false;
-    }
-
-    /**
-     * Whether a model thinks by default. Sampling params (temperature, top_p)
-     * are not sent to those: thinking models are documented with fixed
-     * sampling, and leaving them out never fails a request.
-     */
-    public static function isReasoner(string $model): bool {
-        return isset(self::THINKS_BY_DEFAULT[self::resolveModel($model)]) || str_contains($model, 'reasoner');
     }
 
     /**

@@ -170,9 +170,10 @@ sudo -u www-data php occ app:enable aiquila
      or resource name and offer the platform's own authentication modes.
    - **Default model** — the live model list from the provider, with
      **Refresh models** to re-query it.
-   - **Effort** and **thinking** (Claude card) — the defaults for chat. See
-     [Thinking and effort](#thinking-and-effort); the card states how the
-     selected model treats both and flags a value it cannot honour.
+   - **Effort** and **thinking** — the defaults for chat. The Claude and
+     DeepSeek cards have both, the Mistral and Hetzner cards effort only. See
+     [Thinking and effort](#thinking-and-effort); the Claude and DeepSeek cards
+     state how the selected model treats both and flag a value it cannot honour.
    - **Advanced** — max output tokens, request timeout, and any
      provider-specific options. On the Claude card this is also where the
      **background task** effort and thinking, **service tier** and **fast mode**
@@ -196,8 +197,8 @@ e.g. `Settings → Administration → AIquila#mcp`.
 1. Go to **Settings → Personal → AIquila**
 2. The **Providers** tab shows the same cards, limited to what you may change:
    your own API key and preferred model per provider, plus which provider is
-   your default. Cloud platform credentials are instance-only. On the Claude card you can also set your own default effort
-   and thinking. Leave a field blank to inherit the instance setting.
+   your default. Cloud platform credentials are instance-only. Where a card has effort or thinking, you can also set
+   your own default for them. Leave a field blank to inherit the instance setting.
    Endpoint URLs are administrator-only.
 3. **Defaults** sets verbose mode for new conversations and holds the two
    notification toggles: completed AI tasks are silent unless you switch them
@@ -245,7 +246,8 @@ shows them when your key has access, or enter one by hand.
 
 The Claude API rejects the `temperature` / `top_p` / `top_k` sampling parameters on every
 model, so AIquila never sends them to Claude, on any provider. The OpenAI-compatible providers
-(Mistral, DeepSeek, Local) still receive them where the backend accepts them.
+(Mistral, DeepSeek, Local) still receive them where the backend accepts them. DeepSeek gets
+them only with thinking off, since thinking mode ignores them.
 
 #### Thinking and effort
 
@@ -272,9 +274,16 @@ Each request takes the first value set, in this order: the conversation
 (`/effort`, `/thinking`) → your personal setting → the instance default → the
 model's default. A value the model does not accept is skipped.
 
-`/thinking:on` and `/thinking:off` need a provider with thinking controls, which is
-Anthropic. On the other providers they are refused with an error rather than stored,
+`/thinking:on` and `/thinking:off` need a provider with thinking controls: Anthropic
+or DeepSeek. On the other providers they are refused with an error rather than stored,
 and switching a conversation to one of those providers clears its thinking override.
+
+**DeepSeek.** Its models think unless told not to. Blank thinking leaves that to
+DeepSeek, `on` asks for it explicitly, and `off` answers without thinking, which is
+faster and cheaper. The effort choices are the levels DeepSeek's model list reports
+(`low`, `high` and `max` on the current models). Blank effort uses the model's
+default, and effort is ignored while thinking is off. DeepSeek's thinking output is
+not shown in the chat.
 
 Assistant tasks (proofread, headline, summary, …), coworkers and other apps
 using AIquila have their own admin defaults, **Effort for background tasks** and

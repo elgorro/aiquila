@@ -140,20 +140,206 @@ class DeepSeekProviderTest extends TestCase {
         $this->assertArrayNotHasKey('top_p', $captured);
     }
 
-    public function testNonThinkingModelForwardsSamplingParams(): void {
+    public function testThinkingOffForwardsSamplingParams(): void {
         $captured = null;
-        $this->config = $this->createStub(AppSettings::class);
-        $this->config->method('getUserValue')->willReturn('');
-        $this->config->method('getAppValue')->willReturnCallback(fn($app, $key, $default) => $key === 'model_deepseek' ? 'some-other-model' : $default);
-        $this->provider = new DeepSeekProvider($this->clientService, $this->config, $this->credentials, $this->logger);
         $this->client->method('post')->willReturnCallback(function (string $url, array $opts) use (&$captured) {
             $captured = json_decode($opts['body'], true);
             return $this->jsonResponse(['choices' => [['message' => ['content' => 'ok'], 'finish_reason' => 'stop']]]);
         });
 
-        $this->provider->chat([['role' => 'user', 'content' => 'hi']], null, 'u', ['temperature' => 0.5]);
+        $this->provider->chat([['role' => 'user', 'content' => 'hi']], null, 'u', ['temperature' => 0.5, 'thinking' => false]);
 
         $this->assertSame(0.5, $captured['temperature']);
+    }
+
+    // ── Thinking and effort ─────────────────────────────────────────────────
+
+    /**
+     * A provider whose settings are $app (admin) and $user (personal), and
+     * whose /models answers with $listing.
+     *
+     * @param array<string, string> $app
+     * @param array<string, string> $user
+     */
+    private function configured(array $app = [], array $user = [], ?array $listing = null): DeepSeekProvider {
+        $this->config = $this->createStub(AppSettings::class);
+        $this->config->method('getAppValue')->willReturnCallback(fn($a, $key, $default) => $app[$key] ?? $default);
+        $this->config->method('getUserValue')->willReturnCallback(fn($u, $a, $key, $default) => $user[$key] ?? $default);
+        $this->client->method('get')->willReturn($this->jsonResponse($listing ?? self::listing()));
+        return new DeepSeekProvider($this->clientService, $this->config, $this->credentials, $this->logger);
+    }
+
+    /** The body of the one chat request $provider sends for $options. */
+    private function sentBody(DeepSeekProvider $provider, array $options = []): array {
+        $captured = null;
+        $this->client->method('post')->willReturnCallback(function (string $url, array $opts) use (&$captured) {
+            $captured = json_decode($opts['body'], true);
+            return $this->jsonResponse(['choices' => [['message' => ['content' => 'ok'], 'finish_reason' => 'stop']]]);
+        });
+        $provider->chat([['role' => 'user', 'content' => 'hi']], null, 'u', $options);
+        return $captured;
+    }
+
+    /** Nothing set: neither field goes out, so DeepSeek's own default applies. */
+    public function testDefaultsSendNeitherThinkingNorEffort(): void {
+        $body = $this->sentBody($this->configured());
+
+        $this->assertArrayNotHasKey('thinking', $body);
+        $this->assertArrayNotHasKey('reasoning_effort', $body);
+    }
+
+    public function testAdminEffortIsSentWithoutForcingThinking(): void {
+        $body = $this->sentBody($this->configured(['effort_deepseek' => 'max']));
+
+        $this->assertSame('max', $body['reasoning_effort']);
+        $this->assertArrayNotHasKey('thinking', $body);
+    }
+
+    public function testUserSettingsOverrideTheAdminOnes(): void {
+        $body = $this->sentBody($this->configured(
+            ['effort_deepseek' => 'max', 'thinking_deepseek' => 'off'],
+            ['user_effort_deepseek' => 'low', 'user_thinking_deepseek' => 'on'],
+        ));
+
+        $this->assertSame(['type' => 'enabled'], $body['thinking']);
+        $this->assertSame('low', $body['reasoning_effort']);
+    }
+
+    /** The conversation's /thinking and /effort win over every setting (#611). */
+    public function testConversationOverridesWin(): void {
+        $provider = $this->configured(['effort_deepseek' => 'max'], ['user_thinking_deepseek' => 'off']);
+
+        $body = $this->sentBody($provider, ['thinking' => true, 'effort' => 'low']);
+
+        $this->assertSame(['type' => 'enabled'], $body['thinking']);
+        $this->assertSame('low', $body['reasoning_effort']);
+    }
+
+    /** `thinking.type` takes precedence, so no effort is sent alongside "disabled". */
+    public function testThinkingOffSendsDisabledAndNoEffort(): void {
+        $body = $this->sentBody($this->configured(['thinking_deepseek' => 'off', 'effort_deepseek' => 'max']));
+
+        $this->assertSame(['type' => 'disabled'], $body['thinking']);
+        $this->assertArrayNotHasKey('reasoning_effort', $body);
+    }
+
+    /** The levels come from the listing, not a static table. */
+    public function testEffortTheListingDoesNotOfferIsNotSent(): void {
+        $listing = self::listing();
+        $listing['data'][0]['effort'] = ['supported_levels' => ['high'], 'default_level' => 'high'];
+
+        $body = $this->sentBody($this->configured(['effort_deepseek' => 'low'], [], $listing));
+
+        $this->assertArrayNotHasKey('reasoning_effort', $body);
+    }
+
+    public function testEffortLevelsAreReadFromTheListing(): void {
+        $listing = self::listing();
+        $listing['data'][1]['effort'] = ['supported_levels' => ['none', 'low', 'ultra']];
+
+        $map = DeepSeekProvider::effortLevels($listing['data']);
+
+        $this->assertSame(['levels' => ['low', 'high', 'max'], 'default' => 'high'], $map['deepseek-flash']);
+        $this->assertSame(['levels' => ['low', 'ultra'], 'default' => null], $map['deepseek-v4-pro']);
+    }
+
+    public function testProfileAndSettingsFollowTheListing(): void {
+        $listing = self::listing();
+        $listing['data'][1]['effort'] = ['supported_levels' => ['low', 'ultra'], 'default_level' => 'ultra'];
+        $provider = $this->configured([], [], $listing);
+
+        $profile = $provider->getThinkingProfile('deepseek-v4-pro');
+        $this->assertSame('adaptive_by_default', $profile['thinking']);
+        $this->assertTrue($profile['can_disable']);
+        $this->assertSame(['low', 'ultra'], $profile['efforts']);
+        $this->assertSame('ultra', $profile['default_effort']);
+        $this->assertSame(['low', 'ultra'], $provider->getAllowedEfforts('deepseek-v4-pro'));
+        $this->assertTrue($provider->getCapabilities()['effort']);
+
+        $fields = array_column($provider->getSettingsSchema(), null, 'id');
+        $this->assertSame(['', 'low', 'high', 'max', 'ultra'], $fields['effort']['options']);
+        $this->assertSame('user_effort_deepseek', $fields['effort']['user_key']);
+        $this->assertSame(['', 'on', 'off'], $fields['thinking']['options']);
+        $this->assertSame('user_thinking_deepseek', $fields['thinking']['user_key']);
+    }
+
+    public function testDocumentedModelsFallBackToTheRegistryWithoutAListing(): void {
+        $this->client->method('get')->willThrowException(new \RuntimeException('down'));
+
+        $profile = $this->provider->getThinkingProfile('deepseek-flash');
+
+        $this->assertSame(['low', 'high', 'max'], $profile['efforts']);
+        $this->assertSame('high', $profile['default_effort']);
+        $this->assertSame([], $this->provider->getAllowedEfforts('some-other-model'));
+    }
+
+    public function testDescribeThinkingReportsWhatTheRequestRunsAt(): void {
+        $provider = $this->configured();
+
+        $auto = $provider->describeThinking('u');
+        $this->assertSame('auto', $auto['mode']);
+        $this->assertSame('on', $auto['state']);
+        $this->assertSame('high', $auto['effort'], 'the server default when nothing is chosen');
+
+        $off = $provider->describeThinking('u', ['thinking' => false, 'effort' => 'max']);
+        $this->assertSame('off', $off['mode']);
+        $this->assertSame('off', $off['state']);
+        $this->assertNull($off['effort']);
+
+        $this->assertSame('max', $provider->describeThinking('u', ['effort' => 'max'])['effort']);
+    }
+
+    /**
+     * With tools, DeepSeek answers 400 unless each assistant turn of the loop
+     * carries its reasoning_content back
+     * (https://api-docs.deepseek.com/guides/thinking_mode).
+     */
+    public function testToolLoopPassesReasoningBack(): void {
+        $bodies = [];
+        $responses = [
+            $this->jsonResponse(['choices' => [[
+                'message' => ['content' => '', 'reasoning_content' => 'I should list.', 'tool_calls' => [[
+                    'id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'list_files', 'arguments' => '{}'],
+                ]]],
+                'finish_reason' => 'tool_calls',
+            ]]]),
+            $this->jsonResponse(['choices' => [['message' => ['content' => 'Done.'], 'finish_reason' => 'stop']]]),
+        ];
+        $this->client->method('post')->willReturnCallback(function (string $url, array $opts) use (&$responses, &$bodies) {
+            $bodies[] = json_decode($opts['body'], true);
+            return array_shift($responses);
+        });
+        $tools = [['name' => 'list_files', 'description' => 'List', 'input_schema' => ['type' => 'object']]];
+
+        $result = $this->provider->chatWithTools([['role' => 'user', 'content' => 'list']], $tools, fn() => ['content' => 'a.txt'], null, 'u');
+
+        $assistant = $bodies[1]['messages'][1];
+        $this->assertSame('assistant', $assistant['role']);
+        $this->assertSame('I should list.', $assistant['reasoning_content']);
+        $this->assertSame('Done.', $result['response']);
+        $this->assertStringNotContainsString('I should list.', (string)\OCA\AIquila\Service\ToolTrace::encode($result['tool_trace']), 'never stored');
+    }
+
+    public function testStreamingToolLoopPassesReasoningBack(): void {
+        $bodies = [];
+        $responses = [
+            $this->sseResponse(
+                "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Need \"}}]}\n"
+                . "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"files.\"}}]}\n"
+                . "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"list_files\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n"
+                . "data: [DONE]\n"
+            ),
+            $this->sseResponse("data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\ndata: [DONE]\n"),
+        ];
+        $this->client->method('post')->willReturnCallback(function (string $url, array $opts) use (&$responses, &$bodies) {
+            $bodies[] = json_decode($opts['body'], true);
+            return array_shift($responses);
+        });
+        $tools = [['name' => 'list_files', 'description' => 'List', 'input_schema' => ['type' => 'object']]];
+
+        iterator_to_array($this->provider->chatWithToolsStream([['role' => 'user', 'content' => 'list']], $tools, fn() => ['content' => 'a.txt'], null, 'u'), false);
+
+        $this->assertSame('Need files.', $bodies[1]['messages'][1]['reasoning_content']);
     }
 
     public function testChatWithToolsRoundTrip(): void {
