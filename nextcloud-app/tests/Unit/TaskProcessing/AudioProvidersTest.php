@@ -122,7 +122,7 @@ class AudioProvidersTest extends TestCase {
 
     private function l10n(): IL10N {
         $l10n = $this->createStub(IL10N::class);
-        $l10n->method('t')->willReturnArgument(0);
+        $l10n->method('t')->willReturnCallback(static fn (string $text, array $parameters = []): string => vsprintf($text, $parameters));
         return $l10n;
     }
 
@@ -497,6 +497,40 @@ class AudioProvidersTest extends TestCase {
         $result = $this->subtitles()->process('alice', ['input' => $this->audioFile(), 'format' => 'vtt'], self::noop());
 
         $this->assertSame("WEBVTT\n\n00:00:03.000 --> 00:00:04.000\nHi\n", $result['output']);
+    }
+
+    public function testSubtitlesCanNameTheSpeakers(): void {
+        $provider = $this->provider(['audio_in' => true], mock: true);
+        $provider->expects($this->once())
+            ->method('transcribeAudio')
+            ->with($this->anything(), $this->anything(), $this->anything(), 'alice', $this->optionsWith(['timestamps' => true, 'diarize' => true]))
+            ->willReturn(['response' => 'Hi. Hello.', 'segments' => [
+                ['start' => 0.0, 'end' => 1.0, 'text' => 'Hi.', 'speaker' => 'speaker_1'],
+                ['start' => 1.0, 'end' => 2.0, 'text' => 'Hello.', 'speaker' => 'speaker_2'],
+            ]]);
+        $this->serve($provider);
+
+        $result = $this->subtitles()->process('alice', ['input' => $this->audioFile(), 'format' => 'vtt', 'diarize' => 'yes'], self::noop());
+
+        $this->assertSame(
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Speaker 1>Hi.\n\n00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Hello.\n",
+            $result['output'],
+        );
+    }
+
+    public function testSubtitlesDoNotAskForSpeakersByDefault(): void {
+        $subtitles = $this->subtitles();
+        $values = array_map(static fn ($v) => $v->getValue(), $subtitles->getOptionalInputShapeEnumValues()['diarize']);
+        $this->assertSame(['no', 'yes'], $values);
+        $this->assertSame('no', $subtitles->getOptionalInputShapeDefaults()['diarize']);
+
+        $provider = $this->provider(['audio_in' => true], mock: true);
+        $provider->expects($this->once())
+            ->method('transcribeAudio')
+            ->with($this->anything(), $this->anything(), $this->anything(), 'alice', $this->callback(static fn (array $o): bool => !isset($o['diarize'])))
+            ->willReturn(['response' => 'Hi', 'segments' => [['start' => 0.0, 'end' => 1.0, 'text' => 'Hi']]]);
+        $this->serve($provider);
+        $subtitles->process('alice', ['input' => $this->audioFile(), 'diarize' => 'no'], self::noop());
     }
 
     public function testSubtitlesFormatDefaultsToAnOfferedValue(): void {
