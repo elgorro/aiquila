@@ -723,7 +723,7 @@ two serves the editor.
 | `core:analyze-images` | Ask a question about one or more images |
 | `core:image2text:ocr` | Extract the text visible in images |
 | `core:audio2text` | Transcribe a recording; optionally as timed segments, with speaker labels and a vocabulary of names to spell as given |
-| `core:audio2text:subtitles` | Subtitles for a recording or video, as SubRip (default) or WebVTT (Nextcloud 35+) |
+| `core:audio2text:subtitles` | Subtitles for a recording or video, as SubRip (default) or WebVTT, optionally naming the speaker of each cue (Nextcloud 35+) |
 | `core:text2speech` | Read a text out as audio |
 | `core:text2image` | Generate images from a description |
 | `core:audio2audio:chat` | Voice chat: a spoken question answered with spoken audio |
@@ -761,6 +761,15 @@ string, such as `speaker_1` from Mistral or `0` from LocalAI, and turns timestam
 A backend that cannot tell speakers apart returns the segments without `speaker`.
 `context_bias` lists names and terms the transcript should spell as given, one per line
 or comma-separated. It is a hint, not a guarantee.
+
+**Subtitle options.** `core:audio2text:subtitles` takes an optional `format` (`srt`, the
+default, or `vtt`) and a `diarize` toggle (`yes` / `no`, default `no`). With `diarize`
+on, each cue names its speaker. The backend's labels are opaque, so speakers are
+numbered in order of first appearance and named "Speaker 1", "Speaker 2" and so on, in
+the user's language. WebVTT puts the name in a voice span (`<v Speaker 1>Hello`).
+SubRip has no voice markup, so the name prefixes the cue text (`[Speaker 1] Hello`).
+Cues the backend did not attribute to a speaker, and every cue from a backend that
+cannot tell speakers apart, stay unlabelled.
 
 Recordings for transcription, subtitles, voice chat and audio translation can be MP3,
 M4A, WAV, WebM, OGG or FLAC, or MP4 and WebM video, up to 512 MB. With Mistral, a

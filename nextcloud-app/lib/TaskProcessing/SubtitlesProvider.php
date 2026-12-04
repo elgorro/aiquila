@@ -24,10 +24,17 @@ use OCP\TaskProcessing\ShapeEnumValue;
  * OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID because that class
  * does not exist on 33 or 34, which the app still declares support for.
  *
- * Input:  input (file), optional format (srt|vtt)
+ * With `diarize` on, each cue names its speaker where the backend can tell
+ * them apart: a WebVTT voice span, or a bracketed prefix in SubRip, which has
+ * no voice markup. See AudioService::subtitles().
+ *
+ * Input:  input (file), optional format (srt|vtt), diarize (yes|no)
  * Output: output (the subtitles file, as bytes)
  */
 class SubtitlesProvider implements ISynchronousProvider {
+
+    private const YES = 'yes';
+    private const NO = 'no';
 
     public function __construct(
         private ProviderResolver $providers,
@@ -59,6 +66,11 @@ class SubtitlesProvider implements ISynchronousProvider {
                 $this->l->t('The format of the subtitles file'),
                 EShapeType::Enum
             ),
+            'diarize' => new ShapeDescriptor(
+                $this->l->t('Speakers'),
+                $this->l->t('Name the speaker of each subtitle, where they can be told apart'),
+                EShapeType::Enum
+            ),
             'provider' => new ShapeDescriptor(
                 'Provider',
                 'Optional LLM provider id override (e.g. mistral, local)',
@@ -85,11 +97,15 @@ class SubtitlesProvider implements ISynchronousProvider {
                 new ShapeEnumValue($this->l->t('SubRip (SRT)'), AudioService::SUBTITLES_SRT),
                 new ShapeEnumValue($this->l->t('WebVTT'), AudioService::SUBTITLES_VTT),
             ],
+            'diarize' => [
+                new ShapeEnumValue($this->l->t('No'), self::NO),
+                new ShapeEnumValue($this->l->t('Yes'), self::YES),
+            ],
         ];
     }
 
     public function getOptionalInputShapeDefaults(): array {
-        return ['format' => AudioService::SUBTITLES_SRT];
+        return ['format' => AudioService::SUBTITLES_SRT, 'diarize' => self::NO];
     }
 
     public function getOutputShapeEnumValues(): array {
@@ -109,10 +125,18 @@ class SubtitlesProvider implements ISynchronousProvider {
         $provider = $this->providers->resolveAudioCapable($userId, $this->providers->requestedId($input));
         $reportProgress(0.1);
 
-        $segments = $this->audio->segments($provider, $file, $userId, ['onProgress' => AudioService::progressBetween($reportProgress, 0.1, 1.0)]);
+        $options = ['onProgress' => AudioService::progressBetween($reportProgress, 0.1, 1.0)];
+        if (($input['diarize'] ?? '') === self::YES) {
+            $options['diarize'] = true;
+        }
+        $segments = $this->audio->segments($provider, $file, $userId, $options);
         $format = ($input['format'] ?? '') === AudioService::SUBTITLES_VTT ? AudioService::SUBTITLES_VTT : AudioService::SUBTITLES_SRT;
 
         $reportProgress(1.0);
-        return ['output' => AudioService::subtitles($segments, $format)];
+        return ['output' => AudioService::subtitles(
+            $segments,
+            $format,
+            fn (int $n): string => $this->l->t('Speaker %s', [(string)$n]),
+        )];
     }
 }

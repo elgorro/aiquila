@@ -67,6 +67,54 @@ class AudioServiceTest extends TestCase {
         );
     }
 
+    public function testWebVttNamesEachSpeakerInAVoiceSpan(): void {
+        $this->assertSame(
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Speaker 1>Hello\n\n"
+            . "00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Hi\n\n"
+            . "00:00:02.000 --> 00:00:03.000\n<v Speaker 1>Bye\n",
+            AudioService::subtitles([
+                ['start' => 0.0, 'end' => 1.0, 'text' => 'Hello', 'speaker' => 'speaker_3'],
+                ['start' => 1.0, 'end' => 2.0, 'text' => 'Hi', 'speaker' => 'speaker_1'],
+                ['start' => 2.0, 'end' => 3.0, 'text' => 'Bye', 'speaker' => 'speaker_3'],
+            ], AudioService::SUBTITLES_VTT),
+        );
+    }
+
+    public function testSubRipPrefixesTheSpeakerAndLeavesUnlabelledSegmentsAlone(): void {
+        $this->assertSame(
+            "1\n00:00:00,000 --> 00:00:01,000\n[Speaker 1] Hello\n\n2\n00:00:01,000 --> 00:00:02,000\nApplause\n",
+            AudioService::subtitles([
+                ['start' => 0.0, 'end' => 1.0, 'text' => 'Hello', 'speaker' => '0'],
+                ['start' => 1.0, 'end' => 2.0, 'text' => 'Applause'],
+            ]),
+        );
+    }
+
+    public function testSpeakerNamesCanBeSupplied(): void {
+        $this->assertSame(
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Sprecher 1 &amp; Co &gt;>Hallo\n",
+            AudioService::subtitles(
+                [['start' => 0.0, 'end' => 1.0, 'text' => 'Hallo', 'speaker' => 'speaker_1']],
+                AudioService::SUBTITLES_VTT,
+                static fn (int $n): string => 'Sprecher ' . $n . ' & Co >',
+            ),
+        );
+    }
+
+    public function testWebVttEscapesMarkupAndTheTimingArrow(): void {
+        $this->assertSame(
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\na &lt;b&gt; &amp; c --&gt; d\n",
+            AudioService::subtitles([['start' => 0.0, 'end' => 1.0, 'text' => 'a <b> & c --> d']], AudioService::SUBTITLES_VTT),
+        );
+    }
+
+    public function testBlankLinesInsideASegmentDoNotEndTheCue(): void {
+        $this->assertSame(
+            "1\n00:00:00,000 --> 00:00:01,000\nOne\nTwo\n",
+            AudioService::subtitles([['start' => 0.0, 'end' => 1.0, 'text' => "One\n\n  \r\nTwo"]]),
+        );
+    }
+
     public function testTranscriptionErrorsAreLoggedAndThrown(): void {
         $provider = $this->provider();
         $provider->method('transcribeAudio')->willReturn(['error' => 'Rate limited']);

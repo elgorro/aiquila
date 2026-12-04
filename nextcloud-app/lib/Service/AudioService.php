@@ -137,7 +137,7 @@ class AudioService {
     /**
      * The recording's timed segments, for subtitles.
      *
-     * @param array{onProgress?: callable(float): mixed} $options
+     * @param array{diarize?: bool, onProgress?: callable(float): mixed} $options
      * @return list<array{start: float, end: float, text: string, speaker?: string}>
      * @throws \RuntimeException when the provider fails or returns no timings
      */
@@ -172,20 +172,62 @@ class AudioService {
      * Segments as a SubRip or WebVTT file — the two formats Nextcloud's own
      * subtitles provider offers, SubRip being its default.
      *
+     * A segment's `speaker` is an opaque per-recording label (`speaker_1`
+     * from Mistral, `0` from LocalAI), so speakers are numbered afresh in
+     * order of first appearance and named by $speakerName (default
+     * "Speaker N"). WebVTT carries the name in a voice span wrapping the cue
+     * (W3C WebVTT §4.2.2, whose end tag may then be omitted). SubRip has no
+     * voice markup, so the name prefixes the cue text in brackets. Segments
+     * without a speaker stay unlabelled.
+     *
+     * WebVTT cue text may not hold a raw `&` or `<`, nor `-->` (§4.1, §4.2.2),
+     * so it is escaped; neither format survives a blank line inside a cue, so
+     * those are dropped.
+     *
      * @param list<array{start: float, end: float, text: string, speaker?: string}> $segments
+     * @param (\Closure(int): string)|null $speakerName
      */
-    public static function subtitles(array $segments, string $format = self::SUBTITLES_SRT): string {
+    public static function subtitles(array $segments, string $format = self::SUBTITLES_SRT, ?\Closure $speakerName = null): string {
         $vtt = $format === self::SUBTITLES_VTT;
+        $speakerName ??= static fn (int $n): string => 'Speaker ' . $n;
+        /** @var array<string, int> $speakers */
+        $speakers = [];
         $cues = [];
         foreach ($segments as $segment) {
-            $text = trim($segment['text']);
+            $text = self::cueText($segment['text']);
             if ($text === '') {
                 continue;
+            }
+            if ($vtt) {
+                $text = self::escapeVtt($text);
+            }
+            $speaker = $segment['speaker'] ?? null;
+            if ($speaker !== null) {
+                $speakers[$speaker] ??= count($speakers) + 1;
+                $name = $speakerName($speakers[$speaker]);
+                $text = $vtt
+                    ? '<v ' . self::escapeVtt($name) . '>' . $text
+                    : '[' . $name . '] ' . $text;
             }
             $timing = self::timestamp($segment['start'], $vtt) . ' --> ' . self::timestamp($segment['end'], $vtt);
             $cues[] = ($vtt ? '' : (count($cues) + 1) . "\n") . $timing . "\n" . $text . "\n";
         }
         return ($vtt ? "WEBVTT\n\n" : '') . implode("\n", $cues);
+    }
+
+    /** The segment's lines, trimmed, without the blank ones that would end the cue early. */
+    private static function cueText(string $text): string {
+        $lines = array_filter(array_map('trim', preg_split('/\R/u', $text) ?: [$text]), static fn (string $line): bool => $line !== '');
+        return implode("\n", $lines);
+    }
+
+    /**
+     * `&` and `<` are not allowed raw in WebVTT cue text, `&` and `>` not in a
+     * voice annotation (§4.2.2). Escaping `>` as well covers both, and breaks
+     * up any `-->`, which a cue payload must not contain (§4.1).
+     */
+    private static function escapeVtt(string $text): string {
+        return str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $text);
     }
 
     /** HH:MM:SS,mmm for SubRip, HH:MM:SS.mmm for WebVTT; hours are not capped at 24. */
