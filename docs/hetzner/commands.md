@@ -130,7 +130,8 @@ Both commands are equivalent.
 ## `rebuild`
 
 Re-upload config files and restart the Docker stack on an existing server
-without tearing down infrastructure.
+without tearing down infrastructure. The server's `.env` is kept, secrets included, so
+users stay signed in; see [What `rebuild` does to the .env](advanced.md#what-rebuild-does-to-the-env).
 
 | Flag | Description |
 |------|-------------|
@@ -143,6 +144,7 @@ without tearing down infrastructure.
 | `--nc-password` | Override Nextcloud password |
 | `--acme-email` | Override ACME email |
 | `--monitoring` | Enable monitoring profile |
+| `--rotate-secrets` | Replace `MCP_AUTH_SECRET` and `MCP_REGISTRATION_TOKEN`; every user signs in again |
 | `--token` | Hetzner API token |
 
 ---
