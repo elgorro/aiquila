@@ -2,13 +2,6 @@
   "name": "aiquila",
   "version": "0.6.2",
   "description": "Private AI in your Nextcloud — chat, Coworkers and MCP tools",
-  "type": "module",
-  "main": "src/main.js",
-  "scripts": {
-    "build": "vite build && vite build -c vite.files.config.js",
-    "dev": "vite build --mode development --watch",
-    "watch": "vite build --mode development --watch"
-  },
   "keywords": [
     "nextcloud",
     "claude",
@@ -19,11 +12,18 @@
     "mcp",
     "coworker"
   ],
-  "author": "AIquila",
   "license": "AGPL-3.0",
-  "devDependencies": {
-    "@vitejs/plugin-vue": "^6.0.10",
-    "vite": "^8.4.0"
+  "author": "AIquila",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "build": "vite build && vite build -c vite.files.config.js",
+    "dev": "vite build --mode development --watch",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "watch": "vite build --mode development --watch"
   },
   "overrides": {
     "brace-expansion": "^2.1.7",
@@ -43,6 +43,7 @@
     "@nextcloud/files": "^4.1.0",
     "@nextcloud/initial-state": "^3.0.0",
     "@nextcloud/l10n": "^3.4.1",
+    "@nextcloud/logger": "^3.0.3",
     "@nextcloud/router": "^3.2.0",
     "@nextcloud/vue": "~9.14.1",
     "highlight.js": "^11.12.0",
@@ -50,6 +51,15 @@
     "vue": "^3.5.45",
     "vue-material-design-icons": "^5.4.0",
     "vue-router": "^5.5.3"
+  },
+  "devDependencies": {
+    "@nextcloud/eslint-config": "^9.0.1",
+    "@vitejs/plugin-vue": "^6.0.10",
+    "@vue/test-utils": "^2.6.0",
+    "eslint": "^10.16.0",
+    "happy-dom": "^21.0.4",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=26.13.1",

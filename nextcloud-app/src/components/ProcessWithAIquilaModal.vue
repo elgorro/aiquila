@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-	<NcDialog :name="t('aiquila', 'Process with AIquila')"
+	<NcDialog
+		:name="t('aiquila', 'Process with AIquila')"
 		size="normal"
-		is-form
+		isForm
 		@submit="onSubmit"
 		@closing="onClose">
 		<div class="aiquila-process">
@@ -20,7 +21,8 @@
 			<template v-else-if="operations.length > 0">
 				<fieldset class="group">
 					<legend>{{ t('aiquila', 'Operation') }}</legend>
-					<NcCheckboxRadioSwitch v-for="op in operations"
+					<NcCheckboxRadioSwitch
+						v-for="op in operations"
 						:key="op.id"
 						v-model="operation"
 						:value="op.id"
@@ -32,7 +34,8 @@
 
 				<fieldset v-if="operation === 'summarize'" class="group">
 					<legend>{{ t('aiquila', 'Summary style') }}</legend>
-					<NcCheckboxRadioSwitch v-for="s in styles"
+					<NcCheckboxRadioSwitch
+						v-for="s in styles"
 						:key="s.id"
 						v-model="style"
 						:value="s.id"
@@ -42,45 +45,51 @@
 					</NcCheckboxRadioSwitch>
 				</fieldset>
 
-				<NcTextField v-if="operation === 'translate'"
+				<NcTextField
+					v-if="operation === 'translate'"
 					v-model="targetLanguage"
 					:label="t('aiquila', 'Target language')"
 					:placeholder="t('aiquila', 'For example German')"
 					:error="targetLanguage !== '' && !languageValid"
-					:helper-text="targetLanguage !== '' && !languageValid ? t('aiquila', 'A language name in letters, such as Brazilian Portuguese') : ''" />
+					:helperText="targetLanguage !== '' && !languageValid ? t('aiquila', 'A language name in letters, such as Brazilian Portuguese') : ''" />
 
 				<template v-if="operation === 'extract'">
 					<ExtractFieldsEditor v-model="fields" />
-					<NcTextField v-model="tableName"
+					<NcTextField
+						v-model="tableName"
 						:label="t('aiquila', 'Table name')"
 						:placeholder="t('aiquila', 'For example invoices')"
 						:error="tableName !== '' && !tableNameValid"
-						:helper-text="tableName !== '' && !tableNameValid ? t('aiquila', 'Lowercase letters, digits and hyphens, such as invoices') : t('aiquila', 'One table per folder, with a row per document; a rerun updates a document\'s row.')" />
+						:helperText="tableName !== '' && !tableNameValid ? t('aiquila', 'Lowercase letters, digits and hyphens, such as invoices') : t('aiquila', 'One table per folder, with a row per document; a rerun updates a document\'s row.')" />
 				</template>
 
 				<template v-if="operation === 'ask'">
-					<NcTextArea v-model="prompt"
+					<NcTextArea
+						v-model="prompt"
 						:label="t('aiquila', 'Question for each document')"
 						:placeholder="t('aiquila', 'For example: List every deadline and who it applies to.')"
 						:maxlength="maxPromptLength"
 						resize="vertical"
 						rows="3" />
-					<NcTextField v-model="outputSuffix"
+					<NcTextField
+						v-model="outputSuffix"
 						:label="t('aiquila', 'Name for the answers')"
 						:placeholder="t('aiquila', 'For example deadlines')"
 						:error="outputSuffix !== '' && !suffixValid"
-						:helper-text="outputSuffix !== '' && !suffixValid ? t('aiquila', 'Lowercase letters, digits and hyphens, such as deadlines') : ''" />
+						:helperText="outputSuffix !== '' && !suffixValid ? t('aiquila', 'Lowercase letters, digits and hyphens, such as deadlines') : ''" />
 				</template>
 
 				<fieldset v-if="limits.batchAvailable" class="group">
 					<legend>{{ t('aiquila', 'When') }}</legend>
-					<NcCheckboxRadioSwitch v-model="mode"
+					<NcCheckboxRadioSwitch
+						v-model="mode"
 						value="batch"
 						name="aiquila-mode"
 						type="radio">
 						{{ t('aiquila', 'Batch: half price, results within 24 hours') }}
 					</NcCheckboxRadioSwitch>
-					<NcCheckboxRadioSwitch v-model="mode"
+					<NcCheckboxRadioSwitch
+						v-model="mode"
 						value="immediate"
 						name="aiquila-mode"
 						type="radio">
@@ -123,7 +132,8 @@
 			<NcButton @click="onClose">
 				{{ t('aiquila', 'Cancel') }}
 			</NcButton>
-			<NcButton type="submit"
+			<NcButton
+				type="submit"
 				variant="primary"
 				:disabled="!canStart">
 				<template #icon>
@@ -136,19 +146,16 @@
 </template>
 
 <script>
+import { FilePickerClosed, getFilePickerBuilder, showSuccess } from '@nextcloud/dialogs'
+import { translatePlural as n, translate as t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-
 import ExtractFieldsEditor, { fieldsValid } from './ExtractFieldsEditor.vue'
-
-import { FilePickerClosed, getFilePickerBuilder, showSuccess } from '@nextcloud/dialogs'
-import { translate as t, translatePlural as n } from '@nextcloud/l10n'
-
 import { batchRunUrl, getBatchRunOperations, startBatchRun } from '../api.js'
 
 // Mirrors BatchDocumentRunner::DEFAULT_MIME_TYPES; the server decides.
@@ -157,7 +164,7 @@ import { batchRunUrl, getBatchRunOperations, startBatchRun } from '../api.js'
 const OFFICE = /^application\/(msword|vnd\.ms-(excel|powerpoint)|vnd\.openxmlformats-officedocument\.|vnd\.oasis\.opendocument\.(text|spreadsheet|presentation))/
 const isText = (mime) => typeof mime === 'string' && (mime.startsWith('text/') || mime === 'application/json' || mime === 'application/pdf' || OFFICE.test(mime))
 
-const LANGUAGE = /^[A-Za-z][A-Za-z \-]{1,31}$/
+const LANGUAGE = /^[A-Za-z][A-Za-z -]{1,31}$/
 // Mirrors AskOperation::validateOptions(); the server decides.
 const SUFFIX = /^[a-z0-9][a-z0-9-]{0,31}$/
 const RESERVED_SUFFIXES = ['summary', 'md', 'markdown', 'txt', 'text', 'json', 'csv', 'xml', 'html', 'htm', 'pdf', 'doc', 'docx', 'odt', 'rtf', 'xls', 'xlsx', 'ods', 'ppt', 'pptx', 'odp', 'jpg', 'jpeg', 'png']
@@ -182,6 +189,7 @@ export default {
 			type: Array,
 			required: true,
 		},
+
 		onClose: {
 			type: Function,
 			required: true,
@@ -212,20 +220,25 @@ export default {
 
 	computed: {
 		files() {
-			return this.nodes.filter(node => node.type === 'file')
+			return this.nodes.filter((node) => node.type === 'file')
 		},
+
 		fileIds() {
-			return this.files.map(node => node.fileid)
+			return this.files.map((node) => node.fileid)
 		},
+
 		folderIds() {
-			return this.nodes.filter(node => node.type === 'folder').map(node => node.fileid)
+			return this.nodes.filter((node) => node.type === 'folder').map((node) => node.fileid)
 		},
+
 		nonTextFiles() {
-			return this.files.filter(node => !isText(node.mime)).length
+			return this.files.filter((node) => !isText(node.mime)).length
 		},
+
 		overCap() {
 			return this.fileIds.length > this.limits.maxItems || this.folderIds.length > this.limits.maxItems
 		},
+
 		selectionText() {
 			const files = n('aiquila', '%n file', '%n files', this.fileIds.length)
 			const folders = n('aiquila', '%n folder', '%n folders', this.folderIds.length)
@@ -237,6 +250,7 @@ export default {
 			}
 			return t('aiquila', '{files} and {folders} selected. Up to {max} files are processed per run.', { files, folders, max: this.limits.maxItems })
 		},
+
 		styles() {
 			return [
 				{ id: 'brief', label: t('aiquila', 'Brief') },
@@ -244,18 +258,23 @@ export default {
 				{ id: 'bullets', label: t('aiquila', 'Bullet points') },
 			]
 		},
+
 		languageValid() {
 			return LANGUAGE.test(this.targetLanguage.trim())
 		},
+
 		suffixValid() {
 			return SUFFIX.test(this.outputSuffix) && !RESERVED_SUFFIXES.includes(this.outputSuffix)
 		},
+
 		tableNameValid() {
 			return SUFFIX.test(this.tableName)
 		},
+
 		promptValid() {
 			return this.prompt.trim() !== '' && this.prompt.length <= this.maxPromptLength
 		},
+
 		outputExample() {
 			if (this.operation === 'extract') {
 				return `${this.tableNameValid ? this.tableName : 'extracted'}.csv`
@@ -269,6 +288,7 @@ export default {
 			}
 			return 'report.pdf.summary.md'
 		},
+
 		canStart() {
 			if (this.loading || this.starting || this.overCap || this.operations.length === 0) {
 				return false
@@ -289,7 +309,7 @@ export default {
 			this.operations = data.operations
 			this.limits = data
 			this.mode = data.defaultMode
-		} catch (e) {
+		} catch {
 			this.error = t('aiquila', 'AIquila could not be reached. Try again later.')
 		} finally {
 			this.loading = false
@@ -307,10 +327,12 @@ export default {
 				extract: t('aiquila', 'Extract fields into a table'),
 			}[op.id] || op.label
 		},
+
 		onSubmit(event) {
 			event?.preventDefault?.()
 			this.start()
 		},
+
 		async pickOutputFolder() {
 			try {
 				const picker = getFilePickerBuilder(t('aiquila', 'Save results in'))
@@ -326,6 +348,7 @@ export default {
 				}
 			}
 		},
+
 		async start() {
 			if (!this.canStart) {
 				return
@@ -336,7 +359,7 @@ export default {
 			if (this.operation === 'summarize') {
 				options.style = this.style
 			} else if (this.operation === 'extract') {
-				options.fields = this.fields.map(f => ({ name: f.name, type: f.type, description: f.description.trim() }))
+				options.fields = this.fields.map((f) => ({ name: f.name, type: f.type, description: f.description.trim() }))
 				if (this.tableName) {
 					options.tableName = this.tableName
 				}

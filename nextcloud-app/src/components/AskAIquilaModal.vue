@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-	<NcModal size="large"
+	<NcModal
+		size="large"
 		:name="t('aiquila', 'Ask AIquila about {filename}', { filename: file.basename })"
 		@close="onClose">
 		<div class="aiquila-modal-content">
@@ -9,10 +10,11 @@
 			</NcNoteCard>
 
 			<div v-if="isImage && messages.length === 0" class="aiquila-image-preview">
-				<img v-if="previewUrl"
+				<img
+					v-if="previewUrl"
 					:src="previewUrl"
 					:alt="file.basename"
-					class="preview-image" />
+					class="preview-image">
 				<NcLoadingIcon v-else :size="32" />
 			</div>
 
@@ -20,7 +22,8 @@
 				stays in context for every follow-up. -->
 			<div v-if="messages.length > 0 || draft !== null" ref="thread" class="aiquila-thread">
 				<MessageBubble v-for="msg in messages" :key="msg.id" :message="msg" />
-				<MessageBubble v-if="draft !== null"
+				<MessageBubble
+					v-if="draft !== null"
 					key="draft"
 					:message="{ id: 'draft', role: 'assistant', content: draft }" />
 				<div v-if="loading && !draft" class="aiquila-loading">
@@ -33,7 +36,8 @@
 				{{ error }}
 			</NcNoteCard>
 
-			<NcTextField v-model="prompt"
+			<NcTextField
+				v-model="prompt"
 				:label="messages.length === 0 ? t('aiquila', 'What would you like to know?') : t('aiquila', 'Ask a follow-up')"
 				:placeholder="isImage ? t('aiquila', 'Ask a question about this image…') : t('aiquila', 'Ask a question about this file…')"
 				:disabled="loading"
@@ -41,7 +45,8 @@
 				@keydown.enter.exact.prevent="ask(prompt)" />
 
 			<div class="aiquila-actions">
-				<NcButton v-if="messages.length === 0"
+				<NcButton
+					v-if="messages.length === 0"
 					:disabled="loading"
 					@click="ask(isImage ? t('aiquila', 'Describe this image in detail.') : t('aiquila', 'Summarize this document.'))">
 					<template #icon>
@@ -50,7 +55,8 @@
 					</template>
 					{{ isImage ? t('aiquila', 'Describe') : t('aiquila', 'Summarize') }}
 				</NcButton>
-				<NcButton v-if="conversationId !== null"
+				<NcButton
+					v-if="conversationId !== null"
 					:href="conversationUrl"
 					target="_blank">
 					<template #icon>
@@ -58,7 +64,8 @@
 					</template>
 					{{ t('aiquila', 'Open in AIquila') }}
 				</NcButton>
-				<NcButton type="primary"
+				<NcButton
+					variant="primary"
 					:disabled="!prompt.trim() || loading"
 					@click="ask(prompt)">
 					<template #icon>
@@ -72,19 +79,17 @@
 </template>
 
 <script>
-import NcModal from '@nextcloud/vue/components/NcModal'
-import NcTextField from '@nextcloud/vue/components/NcTextField'
+import { translate as t } from '@nextcloud/l10n'
+import { generateUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcModal from '@nextcloud/vue/components/NcModal'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
 import FileDocumentIcon from 'vue-material-design-icons/FileDocument.vue'
 import ImageIcon from 'vue-material-design-icons/Image.vue'
 import OpenInNewIcon from 'vue-material-design-icons/OpenInNew.vue'
 import SendIcon from 'vue-material-design-icons/Send.vue'
-
-import { generateUrl } from '@nextcloud/router'
-import { translate as t } from '@nextcloud/l10n'
-
 import MessageBubble from './MessageBubble.vue'
 import {
 	createConversation,
@@ -93,6 +98,7 @@ import {
 	sendMessage,
 	sendMessageStream,
 } from '../api.js'
+import logger from '../logger.js'
 
 export default {
 	name: 'AskAIquilaModal',
@@ -116,6 +122,7 @@ export default {
 			type: Object,
 			required: true,
 		},
+
 		onClose: {
 			type: Function,
 			required: true,
@@ -139,12 +146,15 @@ export default {
 		fileSizeMB() {
 			return ((this.file.size || 0) / (1024 * 1024)).toFixed(1)
 		},
+
 		isLargeFile() {
 			return (this.file.size || 0) > 5 * 1024 * 1024
 		},
+
 		isImage() {
 			return isImageMime(this.file.mime)
 		},
+
 		conversationUrl() {
 			return generateUrl('/apps/aiquila/') + '#/chat/' + this.conversationId
 		},
@@ -170,7 +180,9 @@ export default {
 
 		async ask(text) {
 			const prompt = text.trim()
-			if (!prompt || this.loading) return
+			if (!prompt || this.loading) {
+				return
+			}
 
 			this.loading = true
 			this.error = ''
@@ -206,23 +218,25 @@ export default {
 				this.draft = ''
 				await sendMessageStream(this.conversationId, prompt, files, (event) => {
 					switch (event.type) {
-					case 'user_message':
-						userMessage = event.userMessage
-						this.messages.push(userMessage)
-						this.scrollToEnd()
-						break
-					case 'text_delta':
-						this.draft += event.text || ''
-						this.scrollToEnd()
-						break
-					case 'persisted':
-						assistantMessage = event.assistantMessage
-						break
+						case 'user_message':
+							userMessage = event.userMessage
+							this.messages.push(userMessage)
+							this.scrollToEnd()
+							break
+						case 'text_delta':
+							this.draft += event.text || ''
+							this.scrollToEnd()
+							break
+						case 'persisted':
+							assistantMessage = event.assistantMessage
+							break
 					}
 				})
 			} catch (err) {
-				if (userMessage) throw err
-				console.warn('[AIquila] stream unavailable, falling back', err)
+				if (userMessage) {
+					throw err
+				}
+				logger.warn('stream unavailable, falling back', { error: err })
 			}
 
 			if (!userMessage) {
@@ -240,7 +254,9 @@ export default {
 		scrollToEnd() {
 			this.$nextTick(() => {
 				const el = this.$refs.thread
-				if (el) el.scrollTop = el.scrollHeight
+				if (el) {
+					el.scrollTop = el.scrollHeight
+				}
 			})
 		},
 	},

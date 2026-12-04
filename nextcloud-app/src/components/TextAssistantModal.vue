@@ -2,8 +2,9 @@
 <template>
 	<!-- No `name`: NcModal draws it in the page-wide header bar, over the Viewer's
 		own title. The heading lives in the dialog instead. -->
-	<NcModal size="normal"
-		label-id="aiquila-text-assistant-title"
+	<NcModal
+		size="normal"
+		labelId="aiquila-text-assistant-title"
 		@close="close">
 		<div class="aiquila-text-assistant">
 			<h2 id="aiquila-text-assistant-title" class="aiquila-text-assistant__title">
@@ -12,9 +13,10 @@
 			<NcLoadingIcon v-if="loadingTypes" :size="32" />
 
 			<template v-else-if="current === null">
-				<NcSelect v-if="!taskType"
+				<NcSelect
+					v-if="!taskType"
 					v-model="selectedType"
-					:input-label="t('aiquila', 'Action')"
+					:inputLabel="t('aiquila', 'Action')"
 					:options="typeOptions"
 					label="name"
 					:clearable="false" />
@@ -24,13 +26,15 @@
 				</p>
 
 				<template v-for="field in fields" :key="field.key">
-					<NcSelect v-if="field.type === 'Enum'"
+					<NcSelect
+						v-if="field.type === 'Enum'"
 						v-model="enumValues[field.key]"
-						:input-label="field.name"
+						:inputLabel="field.name"
 						:options="field.options"
 						label="name"
 						:clearable="false" />
-					<NcTextArea v-else
+					<NcTextArea
+						v-else
 						v-model="textValues[field.key]"
 						:label="field.name"
 						:placeholder="field.description"
@@ -55,7 +59,8 @@
 
 			<div class="aiquila-text-assistant__actions">
 				<template v-if="current === null">
-					<NcButton variant="primary"
+					<NcButton
+						variant="primary"
 						:disabled="!canRun || scheduling"
 						@click="run">
 						{{ t('aiquila', 'Run') }}
@@ -68,7 +73,8 @@
 					<NcButton @click="copy">
 						{{ t('aiquila', 'Copy') }}
 					</NcButton>
-					<NcButton v-for="(button, i) in actionButtons"
+					<NcButton
+						v-for="(button, i) in actionButtons"
 						:key="i"
 						:variant="button.variant || 'secondary'"
 						@click="onAction(button)">
@@ -86,16 +92,14 @@
 </template>
 
 <script>
-import NcModal from '@nextcloud/vue/components/NcModal'
-import NcButton from '@nextcloud/vue/components/NcButton'
-import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
-import NcSelect from '@nextcloud/vue/components/NcSelect'
-import NcTextArea from '@nextcloud/vue/components/NcTextArea'
-
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { translate as t } from '@nextcloud/l10n'
-
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcModal from '@nextcloud/vue/components/NcModal'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import { getTask, listTaskTypes, scheduleTask } from '../api.js'
 
 const POLL_INTERVAL_MS = 2000
@@ -104,7 +108,7 @@ const PENDING = ['STATUS_SCHEDULED', 'STATUS_RUNNING', 'STATUS_UNKNOWN']
 /** A task type this dialog can drive: text and choice inputs, a text output. */
 function isSupported(def) {
 	return def.outputShape?.output?.type === 'Text'
-		&& Object.values(def.inputShape || {}).every(f => f.type === 'Text' || f.type === 'Enum')
+		&& Object.values(def.inputShape || {}).every((f) => f.type === 'Text' || f.type === 'Enum')
 }
 
 export default {
@@ -124,30 +128,36 @@ export default {
 			type: String,
 			required: true,
 		},
+
 		customId: {
 			type: String,
 			default: '',
 		},
+
 		/** Task type to run; null lets the user pick one. */
 		taskType: {
 			type: String,
 			default: null,
 		},
+
 		/** Initial input values, keyed by input name (Text passes `input`). */
 		inputs: {
 			type: Object,
 			default: () => ({}),
 		},
+
 		/** The caller's buttons; each gets `onClick(task)` with the finished task. */
 		actionButtons: {
 			type: Array,
 			default: () => [],
 		},
+
 		/** An existing task to show instead of the form. */
 		task: {
 			type: Object,
 			default: null,
 		},
+
 		onClose: {
 			type: Function,
 			required: true,
@@ -174,36 +184,46 @@ export default {
 				.filter(([, def]) => isSupported(def))
 				.map(([id, def]) => ({ id, name: def.name }))
 		},
+
 		typeId() {
 			return this.current?.type || this.taskType || this.selectedType?.id || null
 		},
+
 		typeDef() {
 			return this.typeId ? this.types[this.typeId] || null : null
 		},
+
 		fields() {
-			if (!this.typeDef) return []
+			if (!this.typeDef) {
+				return []
+			}
 			return Object.entries(this.typeDef.inputShape || {}).map(([key, f]) => ({
 				key,
 				...f,
 				options: f.type === 'Enum' ? this.typeDef.inputShapeEnumValues?.[key] || [] : [],
 			}))
 		},
+
 		canRun() {
 			return this.typeDef !== null
 				&& isSupported(this.typeDef)
-				&& this.fields.every(f => f.type === 'Enum'
+				&& this.fields.every((f) => f.type === 'Enum'
 					? this.enumValues[f.key]
 					: (this.textValues[f.key] || '').trim() !== '')
 		},
+
 		status() {
 			return this.current?.status || null
 		},
+
 		isPending() {
 			return PENDING.includes(this.status)
 		},
+
 		isSuccessful() {
 			return this.status === 'STATUS_SUCCESSFUL'
 		},
+
 		outputText() {
 			return this.current?.output?.output ?? ''
 		},
@@ -211,7 +231,9 @@ export default {
 
 	watch: {
 		typeDef(def) {
-			if (def) this.applyEnumDefaults(def)
+			if (def) {
+				this.applyEnumDefaults(def)
+			}
 		},
 	},
 
@@ -227,7 +249,9 @@ export default {
 		if (this.taskType && this.typeDef === null && !this.error) {
 			this.error = t('aiquila', 'This AI action is not available.')
 		}
-		if (this.current) this.track()
+		if (this.current) {
+			this.track()
+		}
 	},
 
 	beforeUnmount() {
@@ -239,10 +263,12 @@ export default {
 
 		applyEnumDefaults(def) {
 			for (const [key, f] of Object.entries(def.inputShape || {})) {
-				if (f.type !== 'Enum' || this.enumValues[key]) continue
+				if (f.type !== 'Enum' || this.enumValues[key]) {
+					continue
+				}
 				const options = def.inputShapeEnumValues?.[key] || []
 				const fallback = def.inputShapeDefaults?.[key]
-				this.enumValues[key] = options.find(o => o.value === fallback) || options[0] || null
+				this.enumValues[key] = options.find((o) => o.value === fallback) || options[0] || null
 			}
 		},
 
@@ -278,7 +304,9 @@ export default {
 				this.error = this.current.errorMessage || t('aiquila', 'The AI action failed.')
 				return
 			}
-			if (!this.isPending) return
+			if (!this.isPending) {
+				return
+			}
 			this.pollTimer = setTimeout(async () => {
 				try {
 					const { data } = await getTask(this.current.id)

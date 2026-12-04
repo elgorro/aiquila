@@ -24,45 +24,51 @@
 				</NcNoteCard>
 
 				<div class="aiquila-personal__cards">
-					<ProviderCard v-for="provider in providers"
+					<ProviderCard
+						v-for="provider in providers"
 						:key="provider.id"
 						:provider="provider"
-						:default-provider="selectedProvider"
+						:defaultProvider="selectedProvider"
 						:refreshing="refreshing"
 						scope="user"
-						@make-default="makeDefault"
-						@refresh-models="refreshModels"
+						@makeDefault="makeDefault"
+						@refreshModels="refreshModels"
 						@saved="load(false)" />
 				</div>
 
-				<NcButton v-if="userProvider && providers.length > 0" type="tertiary" @click="followInstanceDefault">
+				<NcButton v-if="userProvider && providers.length > 0" variant="tertiary" @click="followInstanceDefault">
 					{{ t('aiquila', 'Follow the instance default again') }}
 				</NcButton>
 			</template>
 
 			<template #defaults>
-				<NcSettingsSection :name="t('aiquila', 'New conversations')"
+				<NcSettingsSection
+					:name="t('aiquila', 'New conversations')"
 					:description="t('aiquila', 'Applied when you start a conversation. Existing conversations keep whatever they were created with.')">
-					<NcCheckboxRadioSwitch :model-value="defaultVerbose"
-						@update:model-value="v => { defaultVerbose = v; dirty = true }">
+					<NcCheckboxRadioSwitch
+						:modelValue="defaultVerbose"
+						@update:modelValue="v => { defaultVerbose = v; dirty = true }">
 						{{ t('aiquila', 'Show verbose mode by default') }}
 					</NcCheckboxRadioSwitch>
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Notifications')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Notifications')"
 					:description="t('aiquila', 'AIquila answers AI tasks that other apps start, and those apps normally show you the result themselves. Successful tasks stay quiet unless you ask for them; failures are reported because they usually point at your AIquila configuration. The same switches apply to runs you start with “Process with AIquila…” in Files.')">
-					<NcCheckboxRadioSwitch :model-value="taskSuccessNotifications"
-						@update:model-value="v => { taskSuccessNotifications = v; dirty = true }">
+					<NcCheckboxRadioSwitch
+						:modelValue="taskSuccessNotifications"
+						@update:modelValue="v => { taskSuccessNotifications = v; dirty = true }">
 						{{ t('aiquila', 'Notify me when an AI task completes') }}
 					</NcCheckboxRadioSwitch>
 
-					<NcCheckboxRadioSwitch :model-value="taskFailureNotifications"
-						@update:model-value="v => { taskFailureNotifications = v; dirty = true }">
+					<NcCheckboxRadioSwitch
+						:modelValue="taskFailureNotifications"
+						@update:modelValue="v => { taskFailureNotifications = v; dirty = true }">
 						{{ t('aiquila', 'Notify me when an AI task fails') }}
 					</NcCheckboxRadioSwitch>
 
 					<div class="aiquila-personal__actions">
-						<NcButton type="primary" :disabled="saving || !dirty" @click="saveDefaults">
+						<NcButton variant="primary" :disabled="saving || !dirty" @click="saveDefaults">
 							{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 						</NcButton>
 					</div>
@@ -74,7 +80,8 @@
 			</template>
 
 			<template #prompts>
-				<NcSettingsSection :name="t('aiquila', 'Your instructions')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Your instructions')"
 					:description="t('aiquila', 'Added to every AIquila chat, in every conversation, after your organization\'s instructions and before the project prompt. Leave it empty for none.')">
 					<div v-if="instanceInstructions" class="aiquila-personal__field">
 						<p class="aiquila-personal__label">
@@ -86,7 +93,8 @@
 						<label class="aiquila-personal__label" for="aiquila-system-prompt">
 							{{ t('aiquila', 'Your default instructions') }}
 						</label>
-						<textarea id="aiquila-system-prompt"
+						<textarea
+							id="aiquila-system-prompt"
 							v-model="defaultSystemPrompt"
 							class="aiquila-personal__textarea"
 							rows="4"
@@ -95,7 +103,7 @@
 							@input="instructionsDirty = true" />
 					</div>
 					<div class="aiquila-personal__actions">
-						<NcButton type="primary" :disabled="saving || !instructionsDirty" @click="saveInstructions">
+						<NcButton variant="primary" :disabled="saving || !instructionsDirty" @click="saveInstructions">
 							{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 						</NcButton>
 					</div>
@@ -104,40 +112,47 @@
 					</NcNoteCard>
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'My prompts')"
+				<NcSettingsSection
+					:name="t('aiquila', 'My prompts')"
 					:description="t('aiquila', 'Reusable prompts you can insert from the chat and the project editor. Prompts your organization publishes appear there too.')">
-					<LibraryEditor kind="prompts"
+					<LibraryEditor
+						kind="prompts"
 						:api="promptsApi"
-						:max-length="maxPromptLength"
-						:empty-text="t('aiquila', 'No prompts yet.')" />
+						:maxLength="maxPromptLength"
+						:emptyText="t('aiquila', 'No prompts yet.')" />
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'My project templates')"
+				<NcSettingsSection
+					:name="t('aiquila', 'My project templates')"
 					:description="t('aiquila', 'Start a new project from a template under Projects → New from template. You can also save an existing project as a template from its menu.')">
-					<LibraryEditor kind="project-templates"
+					<LibraryEditor
+						kind="project-templates"
 						:api="templatesApi"
-						:max-length="maxPromptLength"
-						:empty-text="t('aiquila', 'No templates yet.')" />
+						:maxLength="maxPromptLength"
+						:emptyText="t('aiquila', 'No templates yet.')" />
 				</NcSettingsSection>
 			</template>
 
 			<template #sequences>
-				<NcSettingsSection :name="t('aiquila', 'Sequences')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Sequences')"
 					:description="t('aiquila', 'Chains of AIquila tools an MCP client runs in one call, as you: as list_sequences and run_sequence, or as their own seq_ tool. Switch built-in ones on or off, copy one of your organization\'s, or write your own.')">
 					<SequenceList scope="user" />
 				</NcSettingsSection>
 			</template>
 
 			<template #connectors>
-				<NcSettingsSection :name="t('aiquila', 'Native MCP connector')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Native MCP connector')"
 					:description="t('aiquila', 'When the connector is in use, the provider calls MCP servers directly over HTTPS instead of routing every tool call through this Nextcloud instance. Your administrator sets the default; you can override it for your own conversations.')">
-					<NcCheckboxRadioSwitch v-for="option in nativeMcpOptions"
+					<NcCheckboxRadioSwitch
+						v-for="option in nativeMcpOptions"
 						:key="option.value"
-						:model-value="nativeMcpOverride"
+						:modelValue="nativeMcpOverride"
 						:value="option.value"
 						name="aiquila-native-mcp"
 						type="radio"
-						@update:model-value="saveNativeMcp">
+						@update:modelValue="saveNativeMcp">
 						{{ option.label }}
 					</NcCheckboxRadioSwitch>
 
@@ -148,7 +163,8 @@
 			</template>
 
 			<template #usage>
-				<NcSettingsSection :name="t('aiquila', 'Usage export')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Usage export')"
 					:description="t('aiquila', 'Download the tokens your AIquila requests used, as CSV or JSON: one row per request, or summed per day, week or month.')">
 					<UsageExport />
 				</NcSettingsSection>
@@ -164,7 +180,6 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSettingsSection from '@nextcloud/vue/components/NcSettingsSection'
-
 import LibraryEditor from '../components/settings/LibraryEditor.vue'
 import ProviderCard from '../components/settings/ProviderCard.vue'
 import SequenceList from '../components/settings/SequenceList.vue'
@@ -192,6 +207,7 @@ export default {
 		SettingsTabs,
 		UsageExport,
 	},
+
 	data() {
 		return {
 			tab: 'providers',
@@ -223,6 +239,7 @@ export default {
 			nativeMcpEffective: false,
 		}
 	},
+
 	computed: {
 		tabs() {
 			return [
@@ -234,12 +251,14 @@ export default {
 				{ id: 'usage', label: t('aiquila', 'Usage') },
 			]
 		},
+
 		inheritNote() {
-			const label = this.providers.find(p => p.id === this.adminProvider)?.label || this.adminProvider
+			const label = this.providers.find((p) => p.id === this.adminProvider)?.label || this.adminProvider
 			return this.userProvider
 				? t('aiquila', 'You have picked your own provider. Leave a field blank on a card to fall back to the instance setting.')
 				: t('aiquila', 'You are following the instance default ({provider}). Picking a provider here overrides it for your conversations.', { provider: label })
 		},
+
 		nativeMcpOptions() {
 			const inherited = this.nativeMcpAdminDefault ? t('aiquila', 'on') : t('aiquila', 'off')
 			return [
@@ -248,15 +267,18 @@ export default {
 				{ value: '0', label: t('aiquila', 'Always use the local tool loop') },
 			]
 		},
+
 		effectiveNativeMcpLabel() {
 			return this.nativeMcpEffective
 				? t('aiquila', 'In effect right now: the native connector.')
 				: t('aiquila', 'In effect right now: the local tool loop.')
 		},
 	},
+
 	async mounted() {
 		await this.load()
 	},
+
 	methods: {
 		t,
 		async load(showSpinner = true) {
@@ -288,6 +310,7 @@ export default {
 				this.loading = false
 			}
 		},
+
 		async refreshModels() {
 			this.refreshing = true
 			try {
@@ -297,16 +320,19 @@ export default {
 				this.refreshing = false
 			}
 		},
+
 		async makeDefault(providerId) {
 			this.selectedProvider = providerId
 			await saveUserProvider(providerId, {}, true)
 			await this.load(false)
 		},
+
 		/** Clears the personal override so the instance default applies again. */
 		async followInstanceDefault() {
 			await saveUserProvider(this.selectedProvider, {}, false)
 			await this.load(false)
 		},
+
 		async saveDefaults() {
 			this.saving = true
 			this.message = ''
@@ -326,6 +352,7 @@ export default {
 				this.saving = false
 			}
 		},
+
 		async saveInstructions() {
 			this.saving = true
 			this.instructionsMessage = ''
@@ -341,6 +368,7 @@ export default {
 				this.saving = false
 			}
 		},
+
 		async saveNativeMcp(value) {
 			this.nativeMcpOverride = value
 			await saveSettings({ native_mcp_enabled: value })

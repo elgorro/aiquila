@@ -4,7 +4,8 @@
 		<label class="instructions__label" for="aiquila-instance-instructions">
 			{{ t('aiquila', 'Instructions for every user') }}
 		</label>
-		<textarea id="aiquila-instance-instructions"
+		<textarea
+			id="aiquila-instance-instructions"
 			v-model="text"
 			class="instructions__textarea"
 			rows="6"
@@ -18,15 +19,16 @@
 		<p class="instructions__label">
 			{{ t('aiquila', 'Apply to') }}
 		</p>
-		<NcCheckboxRadioSwitch v-for="scope in scopeOptions"
+		<NcCheckboxRadioSwitch
+			v-for="scope in scopeOptions"
 			:key="scope.id"
-			:model-value="scopes[scope.id]"
-			@update:model-value="v => { scopes[scope.id] = v; dirty = true }">
+			:modelValue="scopes[scope.id]"
+			@update:modelValue="v => { scopes[scope.id] = v; dirty = true }">
 			{{ scope.label }}
 		</NcCheckboxRadioSwitch>
 
 		<div class="instructions__actions">
-			<NcButton type="primary" :disabled="saving || !dirty" @click="save">
+			<NcButton variant="primary" :disabled="saving || !dirty" @click="save">
 				{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 			</NcButton>
 		</div>
@@ -41,7 +43,6 @@ import { translate as t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-
 import { getInstructions, saveInstructions } from '../../settings-api.js'
 
 export default {
@@ -51,6 +52,7 @@ export default {
 		NcCheckboxRadioSwitch,
 		NcNoteCard,
 	},
+
 	data() {
 		return {
 			text: '',
@@ -62,6 +64,7 @@ export default {
 			messageType: 'success',
 		}
 	},
+
 	computed: {
 		scopeOptions() {
 			return [
@@ -72,6 +75,7 @@ export default {
 			]
 		},
 	},
+
 	async mounted() {
 		try {
 			const { data } = await getInstructions()
@@ -81,6 +85,7 @@ export default {
 			this.message = err.response?.data?.error || err.message
 		}
 	},
+
 	methods: {
 		t,
 		apply(data) {
@@ -89,6 +94,7 @@ export default {
 			this.maxLength = data.maxLength || this.maxLength
 			this.dirty = false
 		},
+
 		async save() {
 			this.saving = true
 			this.message = ''

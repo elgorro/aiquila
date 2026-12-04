@@ -180,6 +180,16 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: nextcloud-app/package-lock.json
+
+      - name: Install frontend dependencies
+        if: ${{ !cancelled() && needs.changes.outputs.nextcloud == 'true' }}
+        run: npm ci
+
+      - name: Frontend component tests
+        if: ${{ !cancelled() && needs.changes.outputs.nextcloud == 'true' }}
+        run: npm test
 
       # The frontend's dev dependencies only build the bundle; the shipped
       # bundle carries the production ones.

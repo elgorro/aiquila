@@ -1,19 +1,31 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
 	<div class="aiquila-cowork-widget">
-		<p v-if="loading" class="muted">{{ t('aiquila', 'Loading…') }}</p>
+		<p v-if="loading" class="muted">
+			{{ t('aiquila', 'Loading…') }}
+		</p>
 
 		<!-- Picker: shown when no coworker is selected -->
 		<div v-else-if="!selectedId" class="picker">
-			<p class="muted">{{ t('aiquila', 'Choose a coworker to display its latest result.') }}</p>
+			<p class="muted">
+				{{ t('aiquila', 'Choose a coworker to display its latest result.') }}
+			</p>
 			<p v-if="coworkers.length === 0" class="muted">
 				{{ t('aiquila', 'No coworkers yet.') }}
 			</p>
 			<select v-else v-model="pendingId" class="picker-select">
-				<option :value="null" disabled>{{ t('aiquila', 'Select a coworker…') }}</option>
-				<option v-for="c in coworkers" :key="c.id" :value="c.id">{{ c.title }}</option>
+				<option :value="null" disabled>
+					{{ t('aiquila', 'Select a coworker…') }}
+				</option>
+				<option v-for="c in coworkers" :key="c.id" :value="c.id">
+					{{ c.title }}
+				</option>
 			</select>
-			<button v-if="coworkers.length > 0" class="primary" :disabled="!pendingId" @click="choose">
+			<button
+				v-if="coworkers.length > 0"
+				class="primary"
+				:disabled="!pendingId"
+				@click="choose">
 				{{ t('aiquila', 'Show') }}
 			</button>
 		</div>
@@ -22,16 +34,22 @@
 		<div v-else class="output">
 			<div class="output-header">
 				<span class="title">{{ coworkerTitle }}</span>
-				<button class="link" @click="clear">{{ t('aiquila', 'Change') }}</button>
+				<button class="link" @click="clear">
+					{{ t('aiquila', 'Change') }}
+				</button>
 			</div>
 			<p v-if="run" class="meta">
 				<span class="status" :class="run.status">{{ run.status }}</span>
 				<span class="when">{{ formatTime(run.startedAt) }}</span>
 			</p>
 			<!-- eslint-disable-next-line vue/no-v-html -->
-			<div v-if="run && run.summary" class="summary" v-html="renderedSummary"></div>
-			<p v-else-if="run && run.error" class="err">{{ run.error }}</p>
-			<p v-else class="muted">{{ t('aiquila', 'No results yet — this coworker has not run.') }}</p>
+			<div v-if="run && run.summary" class="summary" v-html="renderedSummary" />
+			<p v-else-if="run && run.error" class="err">
+				{{ run.error }}
+			</p>
+			<p v-else class="muted">
+				{{ t('aiquila', 'No results yet — this coworker has not run.') }}
+			</p>
 		</div>
 	</div>
 </template>
@@ -39,9 +57,9 @@
 <script>
 import { translate as t } from '@nextcloud/l10n'
 import {
-	listCoworkers,
 	getCoworkerRuns,
 	getDashboardCoworker,
+	listCoworkers,
 	setDashboardCoworker,
 } from '../../api.js'
 import { renderMarkdown } from '../../utils/markdown.js'
@@ -57,15 +75,18 @@ export default {
 			run: null,
 		}
 	},
+
 	computed: {
 		coworkerTitle() {
-			const c = this.coworkers.find(x => x.id === this.selectedId)
+			const c = this.coworkers.find((x) => x.id === this.selectedId)
 			return c ? c.title : t('aiquila', 'Coworker')
 		},
+
 		renderedSummary() {
 			return this.run && this.run.summary ? renderMarkdown(this.run.summary) : ''
 		},
 	},
+
 	async mounted() {
 		try {
 			const [coworkersRes, selectionRes] = await Promise.all([
@@ -77,43 +98,52 @@ export default {
 			if (id) {
 				await this.load(id)
 			}
-		} catch (e) {
+		} catch {
 			this.coworkers = []
 		} finally {
 			this.loading = false
 		}
 	},
-	methods: { t,
+
+	methods: {
+		t,
 		async load(id) {
 			this.selectedId = id
 			try {
 				const res = await getCoworkerRuns(id, 1)
 				this.run = (res.data && res.data[0]) || null
-			} catch (e) {
+			} catch {
 				this.run = null
 			}
 		},
+
 		async choose() {
-			if (!this.pendingId) return
+			if (!this.pendingId) {
+				return
+			}
 			try {
 				await setDashboardCoworker(this.pendingId)
 				await this.load(this.pendingId)
-			} catch (e) {
+			} catch {
 				// keep picker open on failure
 			}
 		},
+
 		async clear() {
 			try {
 				await setDashboardCoworker(null)
-			} catch (e) {
+			} catch {
 				// ignore — still drop the local selection
 			}
 			this.selectedId = null
 			this.pendingId = null
 			this.run = null
 		},
+
 		formatTime(epoch) {
-			if (!epoch) return ''
+			if (!epoch) {
+				return ''
+			}
 			return new Date(epoch * 1000).toLocaleString()
 		},
 	},

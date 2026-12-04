@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-	<div class="chat-input"
+	<div
+		class="chat-input"
 		@dragover.prevent="onDragOver"
 		@dragenter.prevent="onDragEnter"
 		@dragleave.prevent="onDragLeave"
@@ -19,13 +20,16 @@
 		</div>
 
 		<div v-if="attachedFiles.length > 0" class="file-chips">
-			<span v-for="file in attachedFiles"
+			<span
+				v-for="file in attachedFiles"
 				:key="file.path"
-				:class="['file-chip', { 'file-chip--dir': file.mime === 'httpd/unix-directory' }]">
-				<img v-if="previews[file.path]"
+				class="file-chip"
+				:class="[{ 'file-chip--dir': file.mime === 'httpd/unix-directory' }]">
+				<img
+					v-if="previews[file.path]"
 					:src="previews[file.path]"
 					class="file-thumb"
-					:alt="file.name" />
+					:alt="file.name">
 				<span class="name" :title="file.path">{{ file.mime === 'httpd/unix-directory' ? '📁 ' + file.name : file.name }}</span>
 				<span v-if="file.size" class="size">{{ humanSize(file.size) }}</span>
 				<button class="remove" :title="t('aiquila', 'Remove')" @click="removeFile(file.path)">
@@ -35,16 +39,19 @@
 		</div>
 		<div class="input-wrapper">
 			<div v-if="menuVisible" class="slash-menu">
-				<div v-for="(cmd, i) in filteredCommands"
+				<div
+					v-for="(cmd, i) in filteredCommands"
 					:key="cmd.id"
-					:class="['slash-menu-item', { active: i === menuActiveIndex }]"
+					class="slash-menu-item"
+					:class="[{ active: i === menuActiveIndex }]"
 					@click="selectCommand(cmd)">
 					<span class="icon">{{ cmd.icon }}</span>
 					<span class="label">{{ cmd.label }}</span>
 					<span class="description">{{ cmd.description }}</span>
 				</div>
 			</div>
-			<textarea ref="input"
+			<textarea
+				ref="input"
 				v-model="prompt"
 				:placeholder="t('aiquila', 'Ask Claude anything… Type / for commands')"
 				:disabled="disabled"
@@ -54,7 +61,8 @@
 				@paste="onPaste" />
 		</div>
 		<div class="input-actions">
-			<NcButton type="tertiary"
+			<NcButton
+				variant="tertiary"
 				:disabled="disabled"
 				:title="t('aiquila', 'Attach files')"
 				@click="handleAddFile('')">
@@ -63,7 +71,8 @@
 				</template>
 			</NcButton>
 			<PromptPicker :disabled="disabled" @insert="insertPrompt" />
-			<NcButton type="primary"
+			<NcButton
+				variant="primary"
 				:disabled="disabled || (!prompt.trim() && attachedFiles.length === 0)"
 				@click="onSend">
 				{{ t('aiquila', 'Send') }}
@@ -73,17 +82,17 @@
 </template>
 
 <script>
+import { getCurrentUser } from '@nextcloud/auth'
+import axios from '@nextcloud/axios'
+import { FilePickerClosed, getFilePickerBuilder, showError } from '@nextcloud/dialogs'
 import { translate as t } from '@nextcloud/l10n'
+import { generateRemoteUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcProgressBar from '@nextcloud/vue/components/NcProgressBar'
 import PaperclipIcon from 'vue-material-design-icons/Paperclip.vue'
-import { getFilePickerBuilder, FilePickerClosed, showError } from '@nextcloud/dialogs'
-import { getCurrentUser } from '@nextcloud/auth'
-import axios from '@nextcloud/axios'
-import { generateRemoteUrl } from '@nextcloud/router'
-
-import { getFileInfo, getFilePreview, isImageMime } from '../api.js'
 import PromptPicker from './PromptPicker.vue'
+import { getFileInfo, getFilePreview, isImageMime } from '../api.js'
+import logger from '../logger.js'
 
 // Attachments dropped or pasted into the chat land here.
 const UPLOAD_FOLDER = '/AIquila Uploads'
@@ -171,12 +180,14 @@ export default {
 		PaperclipIcon,
 		PromptPicker,
 	},
+
 	props: {
 		disabled: {
 			type: Boolean,
 			default: false,
 		},
 	},
+
 	emits: ['send', 'command'],
 	data() {
 		return {
@@ -191,26 +202,27 @@ export default {
 			uploads: [],
 		}
 	},
+
 	methods: {
 		/** Add a library prompt to the message being written. */
 		insertPrompt(text) {
 			this.prompt = this.prompt.trim() ? this.prompt.replace(/\s+$/, '') + '\n\n' + text : text
 			this.$nextTick(() => this.$refs.input?.focus())
 		},
+
 		t,
 		onInput() {
 			const text = this.prompt
 			if (text.startsWith('/') && !text.includes(' ')) {
 				const filter = text.substring(1).split(':')[0]
-				this.filteredCommands = SLASH_COMMANDS.filter(cmd =>
-					cmd.label.startsWith('/' + filter),
-				)
+				this.filteredCommands = SLASH_COMMANDS.filter((cmd) => cmd.label.startsWith('/' + filter))
 				this.menuVisible = this.filteredCommands.length > 0
 				this.menuActiveIndex = 0
 			} else {
 				this.menuVisible = false
 			}
 		},
+
 		onKeydown(e) {
 			if (this.menuVisible) {
 				if (e.key === 'ArrowDown') {
@@ -243,7 +255,7 @@ export default {
 				if (text.startsWith('/')) {
 					e.preventDefault()
 					const cmdName = text.substring(1).split(':')[0].split(' ')[0]
-					const cmd = SLASH_COMMANDS.find(c => c.id === cmdName)
+					const cmd = SLASH_COMMANDS.find((c) => c.id === cmdName)
 					if (cmd) {
 						this.selectCommand(cmd)
 						return
@@ -253,6 +265,7 @@ export default {
 				this.onSend()
 			}
 		},
+
 		selectCommand(cmd) {
 			const text = this.prompt.trim()
 			const colonIdx = text.indexOf(':')
@@ -261,38 +274,39 @@ export default {
 			this.menuVisible = false
 
 			switch (cmd.id) {
-			case 'add-file':
-				this.handleAddFile(args)
-				break
-			case 'add-directory':
-				this.handleAddDirectory(args)
-				break
-			case 'add-project':
-				this.$emit('command', { type: 'add-project', args })
-				break
-			case 'remove-project':
-				this.$emit('command', { type: 'remove-project' })
-				break
-			case 'verbose':
-				this.$emit('command', { type: 'toggle-verbose' })
-				break
-			case 'search':
-				this.$emit('command', { type: 'search', args })
-				break
-			case 'effort':
-				this.$emit('command', { type: 'set-effort', args })
-				break
-			case 'thinking':
-				this.$emit('command', { type: 'set-thinking', args })
-				break
-			case 'thinking-budget':
-				this.$emit('command', { type: 'set-thinking-budget', args })
-				break
-			case 'fast':
-				this.$emit('command', { type: 'set-fast', args })
-				break
+				case 'add-file':
+					this.handleAddFile(args)
+					break
+				case 'add-directory':
+					this.handleAddDirectory(args)
+					break
+				case 'add-project':
+					this.$emit('command', { type: 'add-project', args })
+					break
+				case 'remove-project':
+					this.$emit('command', { type: 'remove-project' })
+					break
+				case 'verbose':
+					this.$emit('command', { type: 'toggle-verbose' })
+					break
+				case 'search':
+					this.$emit('command', { type: 'search', args })
+					break
+				case 'effort':
+					this.$emit('command', { type: 'set-effort', args })
+					break
+				case 'thinking':
+					this.$emit('command', { type: 'set-thinking', args })
+					break
+				case 'thinking-budget':
+					this.$emit('command', { type: 'set-thinking-budget', args })
+					break
+				case 'fast':
+					this.$emit('command', { type: 'set-fast', args })
+					break
 			}
 		},
+
 		async handleAddFile(args) {
 			if (args) {
 				try {
@@ -304,7 +318,7 @@ export default {
 						mime: info.mimeType || 'application/octet-stream',
 					})
 				} catch {
-					console.error('File not found:', args)
+					logger.error('File not found', { args })
 				}
 			} else {
 				try {
@@ -337,13 +351,14 @@ export default {
 					}
 				} catch (err) {
 					if (!(err instanceof FilePickerClosed)) {
-						console.error('File picker error:', err)
+						logger.error('File picker error', { error: err })
 					}
 				}
 			}
 
 			this.$refs.input?.focus()
 		},
+
 		async handleAddDirectory(args) {
 			if (args) {
 				this.addFile({
@@ -369,20 +384,24 @@ export default {
 					})
 				} catch (err) {
 					if (!(err instanceof FilePickerClosed)) {
-						console.error('Directory picker error:', err)
+						logger.error('Directory picker error', { error: err })
 					}
 				}
 			}
 
 			this.$refs.input?.focus()
 		},
+
 		addFile(file) {
-			if (this.attachedFiles.some(f => f.path === file.path)) return
+			if (this.attachedFiles.some((f) => f.path === file.path)) {
+				return
+			}
 			this.attachedFiles.push(file)
 			if (isImageMime(file.mime)) {
 				this.loadPreview(file.path)
 			}
 		},
+
 		async loadPreview(path) {
 			try {
 				const { data } = await getFilePreview(path, 48, 48)
@@ -391,12 +410,16 @@ export default {
 				// Preview not available, no thumbnail shown
 			}
 		},
+
 		removeFile(path) {
-			this.attachedFiles = this.attachedFiles.filter(f => f.path !== path)
+			this.attachedFiles = this.attachedFiles.filter((f) => f.path !== path)
 			delete this.previews[path]
 		},
+
 		humanSize(bytes) {
-			if (!bytes) return ''
+			if (!bytes) {
+				return ''
+			}
 			const units = ['B', 'KB', 'MB', 'GB']
 			let i = 0
 			let size = bytes
@@ -406,8 +429,11 @@ export default {
 			}
 			return size.toFixed(i > 0 ? 1 : 0) + ' ' + units[i]
 		},
+
 		onSend() {
-			if (!this.prompt.trim() && this.attachedFiles.length === 0) return
+			if (!this.prompt.trim() && this.attachedFiles.length === 0) {
+				return
+			}
 			this.$emit('send', {
 				prompt: this.prompt,
 				files: [...this.attachedFiles],
@@ -416,13 +442,16 @@ export default {
 			this.attachedFiles = []
 			this.previews = {}
 		},
+
 		onDragOver() {
 			// Keep dragging state while over the element
 		},
+
 		onDragEnter() {
 			this.dragCounter++
 			this.dragging = true
 		},
+
 		onDragLeave() {
 			this.dragCounter--
 			if (this.dragCounter <= 0) {
@@ -430,6 +459,7 @@ export default {
 				this.dragCounter = 0
 			}
 		},
+
 		async onDrop(e) {
 			this.dragging = false
 			this.dragCounter = 0
@@ -468,12 +498,17 @@ export default {
 				}
 			}
 		},
+
 		async onPaste(e) {
 			const items = e.clipboardData?.files
-			if (!items || items.length === 0) return
+			if (!items || items.length === 0) {
+				return
+			}
 
-			const imageFiles = Array.from(items).filter(f => isImageMime(f.type))
-			if (imageFiles.length === 0) return
+			const imageFiles = Array.from(items).filter((f) => isImageMime(f.type))
+			if (imageFiles.length === 0) {
+				return
+			}
 
 			e.preventDefault()
 			for (const file of imageFiles) {
@@ -491,6 +526,7 @@ export default {
 				}
 			}
 		},
+
 		/**
 		 * Upload a local File into the user's upload folder and return its
 		 * Nextcloud path, or null when the upload failed.
@@ -503,7 +539,9 @@ export default {
 		 */
 		async uploadFile(file) {
 			const user = getCurrentUser()
-			if (!user) return null
+			if (!user) {
+				return null
+			}
 
 			const davBase = generateRemoteUrl('dav/files/' + user.uid)
 
@@ -528,14 +566,17 @@ export default {
 				}
 				return filePath
 			} catch (err) {
-				console.error('[AIquila] Failed to upload file:', err)
+				logger.error('Failed to upload file', { error: err })
 				showError(t('aiquila', 'Could not upload {name}', { name: file.name }))
 				return null
 			} finally {
 				const i = this.uploads.indexOf(entry)
-				if (i !== -1) this.uploads.splice(i, 1)
+				if (i !== -1) {
+					this.uploads.splice(i, 1)
+				}
 			}
 		},
+
 		/**
 		 * The first free path for `name` in the upload folder.
 		 *
@@ -568,16 +609,20 @@ export default {
 
 			// 100 collisions on one name, or a probe we could not trust: fall back to
 			// a name that cannot collide.
-			return UPLOAD_FOLDER + '/' + `${stem}-${Date.now()}${ext}`
+			return `${UPLOAD_FOLDER}/${stem}-${Date.now()}${ext}`
 		},
+
 		async putWhole(davBase, filePath, file, onProgress) {
 			await axios.put(davBase + encodeDavPath(filePath), file, {
 				headers: { 'Content-Type': file.type },
 				onUploadProgress: (e) => {
-					if (e.total) onProgress(Math.round((e.loaded / e.total) * 100))
+					if (e.total) {
+						onProgress(Math.round((e.loaded / e.total) * 100))
+					}
 				},
 			})
 		},
+
 		/**
 		 * Nextcloud's chunked upload: build the parts under a temporary upload
 		 * directory, then MOVE its virtual `.file` onto the destination, which is

@@ -2,28 +2,32 @@
 	<fieldset class="extract-fields">
 		<legend>{{ t('aiquila', 'Fields to extract') }}</legend>
 		<div v-for="(field, i) in modelValue" :key="i" class="extract-field">
-			<input :value="field.name"
+			<input
+				:value="field.name"
 				type="text"
 				class="name"
 				:aria-label="t('aiquila', 'Field name')"
 				:placeholder="t('aiquila', 'e.g. total')"
 				:class="{ invalid: field.name !== '' && !nameValid(field.name, i) }"
 				@input="update(i, { name: $event.target.value })">
-			<select :value="field.type"
+			<select
+				:value="field.type"
 				:aria-label="t('aiquila', 'Field type')"
 				@change="update(i, { type: $event.target.value })">
 				<option v-for="type in types" :key="type.id" :value="type.id">
 					{{ type.label }}
 				</option>
 			</select>
-			<input :value="field.description"
+			<input
+				:value="field.description"
 				type="text"
 				class="description"
 				maxlength="300"
 				:aria-label="t('aiquila', 'What to look for')"
 				:placeholder="t('aiquila', 'What to look for (optional)')"
 				@input="update(i, { description: $event.target.value })">
-			<button type="button"
+			<button
+				type="button"
 				class="remove"
 				:aria-label="t('aiquila', 'Remove field')"
 				:disabled="modelValue.length === 1"
@@ -50,8 +54,8 @@ export function fieldsValid(fields) {
 	if (!Array.isArray(fields) || fields.length === 0 || fields.length > 30) {
 		return false
 	}
-	const names = fields.map(f => f.name)
-	return fields.every(f => NAME.test(f.name) && !RESERVED.includes(f.name))
+	const names = fields.map((f) => f.name)
+	return fields.every((f) => NAME.test(f.name) && !RESERVED.includes(f.name))
 		&& new Set(names).size === names.length
 }
 
@@ -88,14 +92,17 @@ export default {
 		t,
 		nameValid(name, index) {
 			return NAME.test(name) && !RESERVED.includes(name)
-				&& this.modelValue.findIndex(f => f.name === name) === index
+				&& this.modelValue.findIndex((f) => f.name === name) === index
 		},
+
 		update(index, patch) {
 			this.$emit('update:modelValue', this.modelValue.map((f, i) => i === index ? { ...f, ...patch } : f))
 		},
+
 		add() {
 			this.$emit('update:modelValue', [...this.modelValue, { name: '', type: 'string', description: '' }])
 		},
+
 		remove(index) {
 			this.$emit('update:modelValue', this.modelValue.filter((_, i) => i !== index))
 		},

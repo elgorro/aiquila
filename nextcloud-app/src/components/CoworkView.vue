@@ -3,7 +3,9 @@
 	<div class="cowork-view">
 		<div class="cowork-header">
 			<h2>{{ t('aiquila', 'Cowork') }}</h2>
-			<p class="subtitle">{{ t('aiquila', 'Persistent, scheduled AI tasks over your Nextcloud data.') }}</p>
+			<p class="subtitle">
+				{{ t('aiquila', 'Persistent, scheduled AI tasks over your Nextcloud data.') }}
+			</p>
 		</div>
 
 		<!-- Template gallery -->
@@ -16,7 +18,9 @@
 					class="template-card"
 					:disabled="busy"
 					@click="addFromTemplate(tpl)">
-					<div class="card-icon">🏷️</div>
+					<div class="card-icon">
+						🏷️
+					</div>
 					<h4>
 						{{ tpl.title }}
 						<span v-if="tpl.scope === 'instance'" class="badge">{{ t('aiquila', 'Organization') }}</span>
@@ -24,7 +28,9 @@
 					<p>{{ tpl.description }}</p>
 				</button>
 				<button class="template-card custom" :disabled="busy" @click="startCreate">
-					<div class="card-icon">＋</div>
+					<div class="card-icon">
+						＋
+					</div>
 					<h4>{{ t('aiquila', 'Custom coworker') }}</h4>
 					<p>{{ t('aiquila', 'Configure a task, provider and schedule yourself.') }}</p>
 				</button>
@@ -35,15 +41,19 @@
 		<CoworkerForm
 			v-if="editing"
 			:model="editModel"
-			:task-types="taskTypes"
+			:taskTypes="taskTypes"
 			@saved="onSaved"
 			@cancel="editing = false" />
 
 		<!-- List -->
 		<div v-if="!editing" class="list">
 			<h3>{{ t('aiquila', 'Your coworkers') }}</h3>
-			<p v-if="loading" class="muted">{{ t('aiquila', 'Loading…') }}</p>
-			<p v-else-if="coworkers.length === 0" class="muted">{{ t('aiquila', 'No coworkers yet. Add one above.') }}</p>
+			<p v-if="loading" class="muted">
+				{{ t('aiquila', 'Loading…') }}
+			</p>
+			<p v-else-if="coworkers.length === 0" class="muted">
+				{{ t('aiquila', 'No coworkers yet. Add one above.') }}
+			</p>
 			<div v-for="cw in coworkers" :key="cw.id" class="coworker-row">
 				<div class="row-main">
 					<span class="dot" :class="statusClass(cw)" />
@@ -56,40 +66,61 @@
 					</span>
 				</div>
 				<div class="row-actions">
-					<button :disabled="busy" @click="runNow(cw)">{{ t('aiquila', 'Run now') }}</button>
-					<button v-if="!cw.paused" :disabled="busy" @click="togglePause(cw, true)">{{ t('aiquila', 'Pause') }}</button>
-					<button v-else :disabled="busy" @click="togglePause(cw, false)">{{ t('aiquila', 'Resume') }}</button>
-					<button :disabled="busy" @click="startEdit(cw)">{{ t('aiquila', 'Edit') }}</button>
-					<button v-if="isAdmin"
+					<button :disabled="busy" @click="runNow(cw)">
+						{{ t('aiquila', 'Run now') }}
+					</button>
+					<button v-if="!cw.paused" :disabled="busy" @click="togglePause(cw, true)">
+						{{ t('aiquila', 'Pause') }}
+					</button>
+					<button v-else :disabled="busy" @click="togglePause(cw, false)">
+						{{ t('aiquila', 'Resume') }}
+					</button>
+					<button :disabled="busy" @click="startEdit(cw)">
+						{{ t('aiquila', 'Edit') }}
+					</button>
+					<button
+						v-if="isAdmin"
 						:disabled="busy"
 						:title="t('aiquila', 'Offer this coworker\'s setup to every user as a template')"
 						@click="publishTemplate(cw)">
 						{{ t('aiquila', 'Publish as template') }}
 					</button>
-					<button :disabled="busy" @click="toggleHistory(cw)">{{ historyFor === cw.id ? t('aiquila', 'Hide') : t('aiquila', 'History') }}</button>
-					<button class="danger" :disabled="busy" @click="remove(cw)">{{ t('aiquila', 'Delete') }}</button>
+					<button :disabled="busy" @click="toggleHistory(cw)">
+						{{ historyFor === cw.id ? t('aiquila', 'Hide') : t('aiquila', 'History') }}
+					</button>
+					<button class="danger" :disabled="busy" @click="remove(cw)">
+						{{ t('aiquila', 'Delete') }}
+					</button>
 				</div>
-				<CoworkerRunHistory v-if="historyFor === cw.id" :coworker-id="cw.id" />
+				<CoworkerRunHistory v-if="historyFor === cw.id" :coworkerId="cw.id" />
 			</div>
 		</div>
 
 		<!-- Focused only once the list above has loaded, so scrolling to the
 			run is not undone by the coworkers rendering above it. -->
-		<BatchRunList v-if="!editing" :focus-run-id="loading ? null : focusRunId" />
+		<BatchRunList v-if="!editing" :focusRunId="loading ? null : focusRunId" />
 
-		<p v-if="error" class="form-error">{{ error }}</p>
+		<p v-if="error" class="form-error">
+			{{ error }}
+		</p>
 	</div>
 </template>
 
 <script>
-import { translate as t } from '@nextcloud/l10n'
 import { getCurrentUser } from '@nextcloud/auth'
+import { translate as t } from '@nextcloud/l10n'
+import BatchRunList from './BatchRunList.vue'
 import CoworkerForm from './CoworkerForm.vue'
 import CoworkerRunHistory from './CoworkerRunHistory.vue'
-import BatchRunList from './BatchRunList.vue'
 import {
-	listCoworkers, listCoworkerTemplates, createCoworkerFromTemplate, publishCoworkerTemplate,
-	deleteCoworker, pauseCoworker, resumeCoworker, runCoworker,
+	createCoworkerFromTemplate,
+	deleteCoworker,
+	listCoworkers,
+	listCoworkerTemplates,
+	pauseCoworker,
+	publishCoworkerTemplate,
+	resumeCoworker,
+	runCoworker,
 } from '../api.js'
 
 export default {
@@ -110,6 +141,7 @@ export default {
 			isAdmin: !!getCurrentUser()?.isAdmin,
 		}
 	},
+
 	computed: {
 		// `#/cowork?run=<id>`: where the toast after starting a run from Files links.
 		focusRunId() {
@@ -117,10 +149,13 @@ export default {
 			return Number.isInteger(id) && id > 0 ? id : null
 		},
 	},
+
 	mounted() {
 		this.load()
 	},
-	methods: { t,
+
+	methods: {
+		t,
 		async load() {
 			this.loading = true
 			try {
@@ -134,28 +169,42 @@ export default {
 				this.loading = false
 			}
 		},
+
 		statusClass(cw) {
-			if (!cw.isActive) return 'disabled'
-			if (cw.paused) return 'paused'
+			if (!cw.isActive) {
+				return 'disabled'
+			}
+			if (cw.paused) {
+				return 'paused'
+			}
 			return 'active'
 		},
+
 		providerLabel(model) {
-			if (model === 'mistral') return 'Pixtral'
-			if (model === 'anthropic') return 'Claude'
+			if (model === 'mistral') {
+				return 'Pixtral'
+			}
+			if (model === 'anthropic') {
+				return 'Claude'
+			}
 			return model || '—'
 		},
+
 		startCreate() {
 			this.editModel = {}
 			this.editing = true
 		},
+
 		startEdit(cw) {
 			this.editModel = cw
 			this.editing = true
 		},
+
 		onSaved() {
 			this.editing = false
 			this.load()
 		},
+
 		async addFromTemplate(tpl) {
 			this.busy = true
 			this.error = ''
@@ -168,22 +217,30 @@ export default {
 				this.busy = false
 			}
 		},
+
 		async publishTemplate(cw) {
 			await this.act(() => publishCoworkerTemplate(cw.id))
 		},
+
 		async runNow(cw) {
 			await this.act(() => runCoworker(cw.id))
 		},
+
 		async togglePause(cw, pause) {
 			await this.act(() => (pause ? pauseCoworker(cw.id) : resumeCoworker(cw.id)))
 		},
+
 		async remove(cw) {
-			if (!window.confirm(t('aiquila', 'Delete this coworker and its run history?'))) return
+			if (!window.confirm(t('aiquila', 'Delete this coworker and its run history?'))) {
+				return
+			}
 			await this.act(() => deleteCoworker(cw.id))
 		},
+
 		toggleHistory(cw) {
 			this.historyFor = this.historyFor === cw.id ? null : cw.id
 		},
+
 		async act(fn) {
 			this.busy = true
 			this.error = ''

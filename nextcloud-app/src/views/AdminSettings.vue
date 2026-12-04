@@ -15,111 +15,128 @@
 				</NcNoteCard>
 
 				<div class="aiquila-admin__cards">
-					<ProviderCard v-for="provider in providers"
+					<ProviderCard
+						v-for="provider in providers"
 						:key="provider.id"
 						:provider="provider"
-						:default-provider="defaultProvider"
+						:defaultProvider="defaultProvider"
 						:refreshing="refreshing"
 						scope="admin"
-						@make-default="makeDefault"
-						@refresh-models="refreshModels"
+						@makeDefault="makeDefault"
+						@refreshModels="refreshModels"
 						@saved="load(false)" />
 				</div>
 			</template>
 
 			<template #defaults>
-				<NcSettingsSection :name="t('aiquila', 'Search integration')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Search integration')"
 					:description="t('aiquila', 'Expose AIquila conversations to Nextcloud\'s unified search.')">
-					<NcCheckboxRadioSwitch :model-value="searchEnabled" @update:model-value="saveSearch">
+					<NcCheckboxRadioSwitch :modelValue="searchEnabled" @update:modelValue="saveSearch">
 						{{ t('aiquila', 'Include AIquila in unified search') }}
 					</NcCheckboxRadioSwitch>
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Prompt caching')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Prompt caching')"
 					:description="t('aiquila', 'Lets the API place its own cache breakpoint on the growing end of a conversation, so long tool-using chats re-read their history from cache instead of paying for it again. Only affects Claude models.')">
-					<NcCheckboxRadioSwitch :model-value="autoCache" @update:model-value="saveAutoCache">
+					<NcCheckboxRadioSwitch :modelValue="autoCache" @update:modelValue="saveAutoCache">
 						{{ t('aiquila', 'Automatic prompt caching') }}
 					</NcCheckboxRadioSwitch>
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Refusal fallback')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Refusal fallback')"
 					:description="t('aiquila', 'When Claude\'s safety classifiers decline a request, retry it within the same call on the model Anthropic recommends for that kind of refusal. Benign security or life-sciences work can trip the classifiers. The fallback model may be less capable, and some declined attempts are billed. Only affects the Claude API and Claude on Google Cloud (Anthropic managed).')">
-					<NcCheckboxRadioSwitch :model-value="serverFallback" @update:model-value="saveServerFallback">
+					<NcCheckboxRadioSwitch :modelValue="serverFallback" @update:modelValue="saveServerFallback">
 						{{ t('aiquila', 'Retry refused requests on a fallback model') }}
 					</NcCheckboxRadioSwitch>
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Anthropic Files API')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Anthropic Files API')"
 					:description="t('aiquila', 'Uploads images and PDFs attached in a chat once and refers to them by ID afterwards, instead of sending the file again on every turn. Anthropic keeps an uploaded file for 30 days; it is not covered by zero data retention. When switched off, attachments are sent inline and the daily cleanup deletes what was uploaded before. Only affects the Claude API.')">
-					<NcCheckboxRadioSwitch :model-value="filesApi" @update:model-value="saveFilesApi">
+					<NcCheckboxRadioSwitch :modelValue="filesApi" @update:modelValue="saveFilesApi">
 						{{ t('aiquila', 'Upload attachments to the Files API') }}
 					</NcCheckboxRadioSwitch>
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Model defaults')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Model defaults')"
 					:description="t('aiquila', 'Model, token limits, effort and thinking are configured per provider, because they mean different things to each one. Open a provider card on the Providers tab to change them.')">
-					<NcButton type="secondary" @click="tab = 'providers'">
+					<NcButton variant="secondary" @click="tab = 'providers'">
 						{{ t('aiquila', 'Go to providers') }}
 					</NcButton>
 				</NcSettingsSection>
 			</template>
 
 			<template #prompts>
-				<NcSettingsSection :name="t('aiquila', 'Instance instructions')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Instance instructions')"
 					:description="t('aiquila', 'Placed at the start of the system prompt, before each user\'s own instructions and the project prompt. Use it for what holds for everyone: organization, language, tone, policy.')">
 					<InstanceInstructions />
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Organization prompts')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Organization prompts')"
 					:description="t('aiquila', 'Reusable prompts every user can insert from the chat and the project editor. Users can read them but not change them.')">
-					<LibraryEditor kind="prompts"
+					<LibraryEditor
+						kind="prompts"
 						scope="instance"
 						:api="promptsApi"
-						:empty-text="t('aiquila', 'No organization prompts yet.')" />
+						:emptyText="t('aiquila', 'No organization prompts yet.')" />
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Organization project templates')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Organization project templates')"
 					:description="t('aiquila', 'Users can start a project from one of these. The project is a copy, so later changes to a template do not touch projects already made from it.')">
-					<LibraryEditor kind="project-templates"
+					<LibraryEditor
+						kind="project-templates"
 						scope="instance"
 						:api="templatesApi"
-						:empty-text="t('aiquila', 'No organization templates yet.')" />
+						:emptyText="t('aiquila', 'No organization templates yet.')" />
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Organization coworker templates')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Organization coworker templates')"
 					:description="t('aiquila', 'Offered to every user next to the built-in templates when they add a coworker. Each coworker made from one is a copy.')">
 					<CoworkerTemplateList />
 				</NcSettingsSection>
 
-				<NcSettingsSection :name="t('aiquila', 'Coworker triggers')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Coworker triggers')"
 					:description="t('aiquila', 'Let coworkers start when files in their input folder change, and from a trigger URL that other systems can call. Off by default.')">
 					<CoworkerTriggerSettings />
 				</NcSettingsSection>
 			</template>
 
 			<template #sequences>
-				<NcSettingsSection :name="t('aiquila', 'Sequences')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Sequences')"
 					:description="t('aiquila', 'Chains of AIquila tools an MCP client runs in one call. Organization sequences are listed for every user and always run as the user who calls them, never as you.')">
 					<SequenceList scope="admin" />
 				</NcSettingsSection>
 			</template>
 
 			<template #mcp>
-				<NcSettingsSection :name="t('aiquila', 'MCP servers')"
+				<NcSettingsSection
+					:name="t('aiquila', 'MCP servers')"
 					:description="t('aiquila', 'Model Context Protocol servers give the model tools. Tool calls are dispatched by this Nextcloud instance unless the native connector below is enabled.')">
 					<McpServerList />
 				</NcSettingsSection>
 			</template>
 
 			<template #usage>
-				<NcSettingsSection :name="t('aiquila', 'Usage export')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Usage export')"
 					:description="t('aiquila', 'Download the tokens AIquila requests used, for accounting or audit: every user, one user or one group, as CSV or JSON, one row per request or summed per day, week or month.')">
 					<UsageExport :admin="true" />
 				</NcSettingsSection>
 			</template>
 
 			<template #advanced>
-				<NcSettingsSection :name="t('aiquila', 'Native MCP connector (beta)')"
+				<NcSettingsSection
+					:name="t('aiquila', 'Native MCP connector (beta)')"
 					:description="t('aiquila', 'When enabled, providers that support it call MCP servers directly over HTTPS instead of routing every tool call through this instance. Servers must be reachable from the provider, not just from Nextcloud.')">
 					<NcNoteCard type="warning">
 						{{ t('aiquila', 'Your MCP servers must be publicly reachable over HTTPS for this path. Servers on localhost or a private network will not work.') }}
@@ -130,22 +147,24 @@
 					</NcCheckboxRadioSwitch>
 
 					<div class="aiquila-admin__field">
-						<NcTextField v-model="nativeMcp.extraUrl"
+						<NcTextField
+							v-model="nativeMcp.extraUrl"
 							:label="t('aiquila', 'Extra MCP server URL')"
 							placeholder="https://mcp.example.com/mcp" />
 					</div>
 
 					<div class="aiquila-admin__field">
-						<NcPasswordField v-model="nativeMcp.extraToken"
+						<NcPasswordField
+							v-model="nativeMcp.extraToken"
 							:label="t('aiquila', 'Bearer token for the extra server')"
 							:placeholder="nativeMcp.hasExtraToken ? t('aiquila', 'Token configured — enter a new one to replace it') : t('aiquila', 'Optional')" />
 					</div>
 
 					<div class="aiquila-admin__actions">
-						<NcButton type="primary" :disabled="savingNativeMcp" @click="saveNativeMcp">
+						<NcButton variant="primary" :disabled="savingNativeMcp" @click="saveNativeMcp">
 							{{ savingNativeMcp ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 						</NcButton>
-						<NcButton type="secondary" @click="loadNativeMcp">
+						<NcButton variant="secondary" @click="loadNativeMcp">
 							{{ t('aiquila', 'Refresh reachability') }}
 						</NcButton>
 					</div>
@@ -187,7 +206,6 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
 import NcSettingsSection from '@nextcloud/vue/components/NcSettingsSection'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-
 import CoworkerTemplateList from '../components/settings/CoworkerTemplateList.vue'
 import CoworkerTriggerSettings from '../components/settings/CoworkerTriggerSettings.vue'
 import InstanceInstructions from '../components/settings/InstanceInstructions.vue'
@@ -225,6 +243,7 @@ export default {
 		SettingsTabs,
 		UsageExport,
 	},
+
 	data() {
 		return {
 			tab: 'providers',
@@ -250,6 +269,7 @@ export default {
 			},
 		}
 	},
+
 	computed: {
 		tabs() {
 			return [
@@ -263,6 +283,7 @@ export default {
 			]
 		},
 	},
+
 	async mounted() {
 		const dataset = document.getElementById('aiquila-admin-settings')?.dataset
 		this.searchEnabled = dataset?.searchEnabled === '1'
@@ -271,6 +292,7 @@ export default {
 		this.serverFallback = dataset?.serverFallback !== '0'
 		await Promise.all([this.load(), this.loadNativeMcp()])
 	},
+
 	methods: {
 		t,
 		async load(showSpinner = true) {
@@ -285,6 +307,7 @@ export default {
 				this.loading = false
 			}
 		},
+
 		/** Bypasses the model-list cache; one outbound call per provider. */
 		async refreshModels() {
 			this.refreshing = true
@@ -295,28 +318,34 @@ export default {
 				this.refreshing = false
 			}
 		},
+
 		async makeDefault(providerId) {
 			// Optimistic: the radio has already moved visually.
 			this.defaultProvider = providerId
 			await saveAdminProvider(providerId, {}, true)
 			await this.load(false)
 		},
+
 		async saveSearch(enabled) {
 			this.searchEnabled = enabled
 			await saveAdminSettings({ search_enabled: enabled ? '1' : '0' })
 		},
+
 		async saveAutoCache(enabled) {
 			this.autoCache = enabled
 			await saveAdminSettings({ auto_cache: enabled ? '1' : '0' })
 		},
+
 		async saveServerFallback(enabled) {
 			this.serverFallback = enabled
 			await saveAdminSettings({ server_fallback: enabled ? '1' : '0' })
 		},
+
 		async saveFilesApi(enabled) {
 			this.filesApi = enabled
 			await saveAdminSettings({ files_api: enabled ? '1' : '0' })
 		},
+
 		async loadNativeMcp() {
 			const { data } = await getNativeMcpStatus()
 			this.nativeMcp = {
@@ -328,6 +357,7 @@ export default {
 				servers: data.servers || [],
 			}
 		},
+
 		async saveNativeMcp() {
 			this.savingNativeMcp = true
 			this.nativeMcpMessage = ''

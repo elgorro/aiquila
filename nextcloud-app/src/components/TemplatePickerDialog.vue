@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-	<NcDialog :name="t('aiquila', 'New project from template')"
+	<NcDialog
+		:name="t('aiquila', 'New project from template')"
 		size="normal"
 		@closing="$emit('close')">
 		<p class="hint">
@@ -12,7 +13,8 @@
 		<NcNoteCard v-else-if="error" type="error">
 			{{ error }}
 		</NcNoteCard>
-		<NcEmptyContent v-else-if="templates.length === 0"
+		<NcEmptyContent
+			v-else-if="templates.length === 0"
 			:name="t('aiquila', 'No templates yet')"
 			:description="t('aiquila', 'Save a project as a template from its menu, or ask your administrator to publish some.')" />
 		<ul v-else class="template-list">
@@ -24,8 +26,9 @@
 					</span>
 					<span v-if="template.description" class="description">{{ template.description }}</span>
 				</button>
-				<NcButton v-if="template.scope !== 'instance'"
-					type="tertiary"
+				<NcButton
+					v-if="template.scope !== 'instance'"
+					variant="tertiary"
 					:aria-label="t('aiquila', 'Delete template')"
 					:title="t('aiquila', 'Delete template')"
 					:disabled="busy"
@@ -41,13 +44,13 @@
 
 <script>
 import { translate as t } from '@nextcloud/l10n'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import DeleteIcon from 'vue-material-design-icons/Delete.vue'
-
-import { listProjectTemplates, deleteProjectTemplate } from '../api.js'
+import { deleteProjectTemplate, listProjectTemplates } from '../api.js'
+import logger from '../logger.js'
 
 export default {
 	name: 'TemplatePickerDialog',
@@ -58,6 +61,7 @@ export default {
 		NcEmptyContent,
 		DeleteIcon,
 	},
+
 	props: {
 		/** True while the parent is creating the project. */
 		busy: {
@@ -65,6 +69,7 @@ export default {
 			default: false,
 		},
 	},
+
 	emits: ['pick', 'close'],
 	data() {
 		return {
@@ -73,25 +78,27 @@ export default {
 			error: '',
 		}
 	},
+
 	async mounted() {
 		try {
 			const { data } = await listProjectTemplates()
 			this.templates = data
 		} catch (err) {
-			console.error('Failed to load project templates:', err)
+			logger.error('Failed to load project templates', { error: err })
 			this.error = t('aiquila', 'Could not load templates')
 		} finally {
 			this.loading = false
 		}
 	},
+
 	methods: {
 		t,
 		async onDelete(template) {
 			try {
 				await deleteProjectTemplate(template.id)
-				this.templates = this.templates.filter(x => x.id !== template.id)
+				this.templates = this.templates.filter((x) => x.id !== template.id)
 			} catch (err) {
-				console.error('Failed to delete template:', err)
+				logger.error('Failed to delete template', { error: err })
 				this.error = t('aiquila', 'Could not delete the template')
 			}
 		},

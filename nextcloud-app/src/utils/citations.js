@@ -10,8 +10,10 @@ import { generateUrl } from '@nextcloud/router'
  * @return {string}
  */
 export function formatPageRanges(pages) {
-	const sorted = [...new Set(pages.filter(p => Number.isFinite(p)))].sort((a, b) => a - b)
-	if (sorted.length === 0) return '?'
+	const sorted = [...new Set(pages.filter((p) => Number.isFinite(p)))].sort((a, b) => a - b)
+	if (sorted.length === 0) {
+		return '?'
+	}
 	const out = []
 	let start = sorted[0]
 	let prev = sorted[0]
@@ -59,9 +61,13 @@ export function groupCitations(citations, documentsByIndex) {
 			const start = c.start_page_number
 			const end = c.end_page_number ?? start
 			if (Number.isFinite(start)) {
-				for (let p = start; p <= end; p++) bucket.pages.push(p)
+				for (let p = start; p <= end; p++) {
+					bucket.pages.push(p)
+				}
 			}
-			if (c.cited_text) bucket.spans.push(c.cited_text)
+			if (c.cited_text) {
+				bucket.spans.push(c.cited_text)
+			}
 		} else {
 			groups.push({
 				kind: c.type || 'unknown',
@@ -81,7 +87,7 @@ export function groupCitations(citations, documentsByIndex) {
  * Label a citation group for chip rendering.
  *
  * @param {object} group
- * @param {Function} t  i18n translator
+ * @param {(app: string, text: string) => string} t  i18n translator
  * @return {string}
  */
 export function groupLabel(group, t) {
@@ -112,9 +118,13 @@ export function groupTooltip(group) {
  */
 function tryOpenInViewer(group) {
 	const doc = group.document
-	if (!doc?.path) return false
+	if (!doc?.path) {
+		return false
+	}
 	const viewer = typeof OCA !== 'undefined' ? OCA.Viewer : null
-	if (!viewer || typeof viewer.open !== 'function') return false
+	if (!viewer || typeof viewer.open !== 'function') {
+		return false
+	}
 	try {
 		viewer.open({ path: doc.path })
 		return true
@@ -133,7 +143,9 @@ function tryOpenInViewer(group) {
  */
 export function buildFilesAppUrl(group) {
 	const doc = group.document
-	if (!doc?.path) return null
+	if (!doc?.path) {
+		return null
+	}
 	const slash = doc.path.lastIndexOf('/')
 	const dir = slash <= 0 ? '/' : doc.path.slice(0, slash)
 	const name = slash < 0 ? doc.path : doc.path.slice(slash + 1)
@@ -152,8 +164,12 @@ export function buildFilesAppUrl(group) {
  * @return {boolean}  true if some action was taken
  */
 export function openCitationSource(group) {
-	if (!group.document?.path) return false
-	if (tryOpenInViewer(group)) return true
+	if (!group.document?.path) {
+		return false
+	}
+	if (tryOpenInViewer(group)) {
+		return true
+	}
 	const url = buildFilesAppUrl(group)
 	if (url) {
 		window.open(url, '_blank', 'noopener')

@@ -3,16 +3,18 @@
 	<div class="provider-card" :class="{ 'provider-card--default': isDefault, 'provider-card--open': open }">
 		<div class="provider-card__head">
 			<div class="provider-card__identity">
-				<NcCheckboxRadioSwitch :model-value="defaultProvider"
+				<NcCheckboxRadioSwitch
+					:modelValue="defaultProvider"
 					:value="provider.id"
 					:name="`aiquila-default-provider-${scope}`"
 					type="radio"
-					@update:model-value="$emit('make-default', provider.id)">
+					@update:modelValue="$emit('makeDefault', provider.id)">
 					<span class="provider-card__name">{{ provider.label }}</span>
 				</NcCheckboxRadioSwitch>
 			</div>
 
-			<NcButton type="tertiary"
+			<NcButton
+				variant="tertiary"
 				:aria-expanded="open ? 'true' : 'false'"
 				@click="open = !open">
 				{{ open ? t('aiquila', 'Close') : t('aiquila', 'Configure') }}
@@ -20,7 +22,8 @@
 		</div>
 
 		<div class="provider-card__summary">
-			<span class="provider-card__light"
+			<span
+				class="provider-card__light"
 				:class="`provider-card__light--${light.tone}`"
 				:title="light.title"
 				:aria-label="light.title"
@@ -46,32 +49,36 @@
 			discoverable by hitting an error.
 		-->
 		<ul v-if="capabilityChips.length" class="provider-card__caps">
-			<li v-for="cap in capabilityChips" :key="cap" class="provider-card__cap">{{ cap }}</li>
+			<li v-for="cap in capabilityChips" :key="cap" class="provider-card__cap">
+				{{ cap }}
+			</li>
 		</ul>
 
 		<div v-if="open" class="provider-card__body">
 			<slot name="prefix" />
 
-			<SchemaField v-for="field in basicFields"
+			<SchemaField
+				v-for="field in basicFields"
 				:key="field.id"
 				:field="field"
-				:provider-id="provider.id"
-				:user-scope="scope === 'user'"
-				:model-value="draft[field.id]"
-				:action-running="runningAction === field.id"
-				@update:model-value="v => setValue(field.id, v)"
+				:providerId="provider.id"
+				:userScope="scope === 'user'"
+				:modelValue="draft[field.id]"
+				:actionRunning="runningAction === field.id"
+				@update:modelValue="v => setValue(field.id, v)"
 				@action="runAction" />
 
 			<details v-if="advancedFields.length" class="provider-card__advanced">
 				<summary>{{ t('aiquila', 'Advanced') }}</summary>
-				<SchemaField v-for="field in advancedFields"
+				<SchemaField
+					v-for="field in advancedFields"
 					:key="field.id"
 					:field="field"
-					:provider-id="provider.id"
-					:user-scope="scope === 'user'"
-					:model-value="draft[field.id]"
-					:action-running="runningAction === field.id"
-					@update:model-value="v => setValue(field.id, v)"
+					:providerId="provider.id"
+					:userScope="scope === 'user'"
+					:modelValue="draft[field.id]"
+					:actionRunning="runningAction === field.id"
+					@update:modelValue="v => setValue(field.id, v)"
 					@action="runAction" />
 			</details>
 
@@ -80,13 +87,13 @@
 			</NcNoteCard>
 
 			<div class="provider-card__actions">
-				<NcButton type="primary" :disabled="saving || !dirty" @click="save">
+				<NcButton variant="primary" :disabled="saving || !dirty" @click="save">
 					{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 				</NcButton>
-				<NcButton type="secondary" :disabled="testing" @click="test">
+				<NcButton variant="secondary" :disabled="testing" @click="test">
 					{{ testing ? t('aiquila', 'Testing…') : t('aiquila', 'Test connection') }}
 				</NcButton>
-				<NcButton type="tertiary" :disabled="refreshing" @click="$emit('refresh-models')">
+				<NcButton variant="tertiary" :disabled="refreshing" @click="$emit('refreshModels')">
 					{{ refreshing ? t('aiquila', 'Refreshing…') : t('aiquila', 'Refresh models') }}
 				</NcButton>
 			</div>
@@ -99,7 +106,6 @@ import { translate as t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-
 import SchemaField from './SchemaField.vue'
 import { getProviderStatus, runProviderAction, saveAdminProvider, saveUserProvider, testProvider } from '../../settings-api.js'
 
@@ -135,27 +141,32 @@ export default {
 		NcNoteCard,
 		SchemaField,
 	},
+
 	props: {
 		/** A provider description from /api/providers or /api/admin/providers. */
 		provider: {
 			type: Object,
 			required: true,
 		},
+
 		/** 'admin' writes instance config, 'user' writes personal overrides. */
 		scope: {
 			type: String,
 			required: true,
 		},
+
 		defaultProvider: {
 			type: String,
 			default: '',
 		},
+
 		refreshing: {
 			type: Boolean,
 			default: false,
 		},
 	},
-	emits: ['make-default', 'refresh-models', 'saved'],
+
+	emits: ['makeDefault', 'refreshModels', 'saved'],
 	data() {
 		return {
 			open: false,
@@ -172,10 +183,12 @@ export default {
 			health: null,
 		}
 	},
+
 	computed: {
 		isDefault() {
 			return this.provider.id === this.defaultProvider
 		},
+
 		modelProfileText() {
 			const p = this.provider.modelProfile
 			if (!p) {
@@ -183,19 +196,19 @@ export default {
 			}
 			const parts = []
 			switch (p.thinking) {
-			case 'always_on':
-				parts.push(t('aiquila', 'Always thinks — it cannot be turned off; lower the effort to save cost.'))
-				break
-			case 'adaptive_by_default':
-				parts.push(p.off_max_effort
-					? t('aiquila', 'Thinks on its own unless turned off; with thinking off it runs at most at effort "{effort}".', { effort: p.off_max_effort })
-					: t('aiquila', 'Thinks on its own unless turned off.'))
-				break
-			case 'off_by_default':
-				parts.push(t('aiquila', 'Thinks only when thinking is turned on.'))
-				break
-			default:
-				parts.push(t('aiquila', 'No thinking.'))
+				case 'always_on':
+					parts.push(t('aiquila', 'Always thinks — it cannot be turned off; lower the effort to save cost.'))
+					break
+				case 'adaptive_by_default':
+					parts.push(p.off_max_effort
+						? t('aiquila', 'Thinks on its own unless turned off; with thinking off it runs at most at effort "{effort}".', { effort: p.off_max_effort })
+						: t('aiquila', 'Thinks on its own unless turned off.'))
+					break
+				case 'off_by_default':
+					parts.push(t('aiquila', 'Thinks only when thinking is turned on.'))
+					break
+				default:
+					parts.push(t('aiquila', 'No thinking.'))
 			}
 			if (p.efforts && p.efforts.length) {
 				parts.push(t('aiquila', 'Effort: {efforts} (default {effort}).', {
@@ -205,21 +218,26 @@ export default {
 			}
 			return p.model + ': ' + parts.join(' ')
 		},
+
 		fields() {
 			return this.provider.fields || []
 		},
+
 		basicFields() {
-			return this.fields.filter(f => (f.group || 'basic') === 'basic' && this.isVisible(f))
+			return this.fields.filter((f) => (f.group || 'basic') === 'basic' && this.isVisible(f))
 		},
+
 		advancedFields() {
-			return this.fields.filter(f => f.group === 'advanced' && this.isVisible(f))
+			return this.fields.filter((f) => f.group === 'advanced' && this.isVisible(f))
 		},
+
 		capabilityChips() {
 			const caps = this.provider.capabilities || {}
 			return Object.keys(CAPABILITY_LABELS)
-				.filter(key => caps[key])
-				.map(key => CAPABILITY_LABELS[key])
+				.filter((key) => caps[key])
+				.map((key) => CAPABILITY_LABELS[key])
 		},
+
 		/**
 		 * Does it actually work? A separate question from `status`, which says
 		 * which configuration applies — a provider can be the default, on the
@@ -236,6 +254,7 @@ export default {
 				title: this.health.message || '',
 			}
 		},
+
 		/**
 		 * The personal page cares whether *this user* can talk to the provider,
 		 * so an inherited instance key reads differently from a personal one.
@@ -253,6 +272,7 @@ export default {
 			return { kind: 'ready', label: t('aiquila', 'Ready') }
 		},
 	},
+
 	watch: {
 		// A refresh replaces the provider object; discard any stale draft with it.
 		provider: {
@@ -262,9 +282,11 @@ export default {
 			},
 		},
 	},
+
 	mounted() {
 		this.refreshHealth()
 	},
+
 	methods: {
 		/**
 		 * Honour a field's `visible_if`: show it only while the named sibling
@@ -282,6 +304,7 @@ export default {
 			}
 			return (condition.in || []).includes(this.draft[condition.field])
 		},
+
 		t,
 		/** One probe per card, fired lazily so the page never waits on providers. */
 		async refreshHealth() {
@@ -297,6 +320,7 @@ export default {
 			}
 			return this.health
 		},
+
 		resetDraft() {
 			const draft = {}
 			for (const field of this.fields) {
@@ -317,10 +341,12 @@ export default {
 			this.dirty = false
 			this.message = ''
 		},
+
 		setValue(id, value) {
 			this.draft = { ...this.draft, [id]: value }
 			this.dirty = true
 		},
+
 		/** Only send what the user actually touched, so blanks don't wipe keys. */
 		payload() {
 			const values = {}
@@ -333,6 +359,7 @@ export default {
 			}
 			return values
 		},
+
 		async save() {
 			this.saving = true
 			this.message = ''
@@ -358,6 +385,7 @@ export default {
 				this.saving = false
 			}
 		},
+
 		/**
 		 * Admin scope sends a real completion and can check a key typed into the
 		 * form before it is saved. User scope re-runs the probe instead: it is
@@ -383,6 +411,7 @@ export default {
 				this.runningAction = ''
 			}
 		},
+
 		async test() {
 			if (this.scope !== 'admin') {
 				this.testing = true

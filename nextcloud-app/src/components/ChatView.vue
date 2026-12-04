@@ -5,7 +5,7 @@
 			<ChatIcon :size="64" />
 		</template>
 		<template #action>
-			<NcButton type="primary" @click="$emit('new-chat')">
+			<NcButton variant="primary" @click="$emit('newChat')">
 				{{ t('aiquila', 'New chat') }}
 			</NcButton>
 		</template>
@@ -18,19 +18,23 @@
 				different things per model (some always think, Opus 5 caps effort
 				with thinking off), so the resolved state is shown, not the input.
 			-->
-			<span v-if="thinkingBadge"
+			<span
+				v-if="thinkingBadge"
 				class="thinking-badge"
 				:class="{ 'thinking-badge--adjusted': thinkingAdjusted }"
 				:title="thinkingBadgeTitle">
 				{{ thinkingBadge }}
 			</span>
-			<ConversationModelPicker :conversation="conversation"
-				@conversation-updated="$emit('conversation-updated', $event)" />
+			<ConversationModelPicker
+				:conversation="conversation"
+				@conversationUpdated="$emit('conversationUpdated', $event)" />
 		</div>
 		<div v-if="conversation.projectId && projectName" class="project-badge">
 			<span class="badge-icon">📦</span>
 			<span class="badge-label">{{ projectName }}</span>
-			<button class="badge-remove" :title="t('aiquila', 'Detach project')" @click="detachProject">✕</button>
+			<button class="badge-remove" :title="t('aiquila', 'Detach project')" @click="detachProject">
+				✕
+			</button>
 		</div>
 		<div ref="messagesContainer" class="chat-messages" @scroll.passive="onMessagesScroll">
 			<div v-if="conversation.messages.length === 0" class="empty-state">
@@ -39,23 +43,29 @@
     │ AIquila │
     │  {{ dotPattern }}  │
     ╰─────────╯</pre>
-				<p class="empty-hint">{{ t('aiquila', 'Send a message to start the conversation') }}</p>
+				<p class="empty-hint">
+					{{ t('aiquila', 'Send a message to start the conversation') }}
+				</p>
 			</div>
 			<!-- Observed for size changes, so the list follows the reply as it
 				streams in, a thinking block opens or an image finishes loading. -->
 			<div ref="messagesContent">
-				<MessageBubble v-for="msg in conversation.messages"
+				<MessageBubble
+					v-for="msg in conversation.messages"
 					:key="msg.id"
 					:message="msg"
 					:verbose="verbose"
 					:model="conversation.model" />
-				<MessageBubble v-if="draft.userMessage"
-					:key="'draft-user'"
+				<MessageBubble
+					v-if="draft.userMessage"
+					key="draft-user"
 					:message="draft.userMessage"
 					:verbose="verbose"
 					:model="conversation.model" />
 				<div v-if="draft.active" class="message-bubble message-assistant">
-					<div class="message-header"><strong>{{ t('aiquila', 'Claude') }}</strong></div>
+					<div class="message-header">
+						<strong>{{ t('aiquila', 'Claude') }}</strong>
+					</div>
 					<div v-if="draft.toolEvents.length > 0" class="draft-tool-events">
 						<div v-for="(ev, i) in draft.toolEvents" :key="i" class="draft-tool-line">
 							<span v-if="ev.kind === 'use'">↪ {{ t('aiquila', 'Using tool: {name}', { name: ev.name }) }}</span>
@@ -68,14 +78,20 @@
 								? t('aiquila', 'Thinking…')
 								: t('aiquila', 'Thought for {seconds} s', { seconds: (draft.thinking.ms / 1000).toFixed(1) }) }}
 						</summary>
-						<div v-if="draft.thinking.text" class="draft-thinking__text">{{ draft.thinking.text }}</div>
+						<div v-if="draft.thinking.text" class="draft-thinking__text">
+							{{ draft.thinking.text }}
+						</div>
 					</details>
-					<div v-if="draft.assistantText" class="message-content" style="white-space: pre-wrap;">{{ draft.assistantText }}</div>
+					<div v-if="draft.assistantText" class="message-content" style="white-space: pre-wrap;">
+						{{ draft.assistantText }}
+					</div>
 					<div v-else-if="!draft.thinking.active" class="chat-loading-inline">
 						<NcLoadingIcon :size="20" />
 						<span>{{ t('aiquila', 'Working…') }}</span>
 					</div>
-					<div v-if="draft.error" class="draft-error">{{ draft.error }}</div>
+					<div v-if="draft.error" class="draft-error">
+						{{ draft.error }}
+					</div>
 				</div>
 				<div v-if="sending && !draft.active" class="chat-loading">
 					<NcLoadingIcon :size="32" />
@@ -83,7 +99,9 @@
 				</div>
 				<div v-if="notice" class="chat-notice" :class="{ 'chat-notice-error': noticeIsError }">
 					<span>{{ notice }}</span>
-					<button class="notice-close" @click="notice = null">✕</button>
+					<button class="notice-close" @click="notice = null">
+						✕
+					</button>
 				</div>
 			</div>
 		</div>
@@ -91,23 +109,30 @@
 			{{ t('aiquila', 'Total: {total} tokens ({input} in / {output} out)', conversationTokens) }}
 		</div>
 		<div v-if="showSearch" class="search-bar">
-			<input v-model="searchQuery"
+			<input
+				v-model="searchQuery"
 				:placeholder="t('aiquila', 'Search messages…')"
 				class="search-input"
-				@keydown.escape="showSearch = false" />
-			<button class="search-close" @click="showSearch = false">✕</button>
+				@keydown.escape="showSearch = false">
+			<button class="search-close" @click="showSearch = false">
+				✕
+			</button>
 		</div>
 		<div v-if="showProjectPicker" class="project-picker">
-			<NcSelect ref="projectSelect"
+			<NcSelect
+				ref="projectSelect"
 				:options="projectOptions"
 				:placeholder="t('aiquila', 'Select a project…')"
 				label="label"
 				:reduce="o => o.value"
 				:autoscroll="false"
-				@update:model-value="attachProject($event)" />
-			<button class="picker-close" @click="showProjectPicker = false">✕</button>
+				@update:modelValue="attachProject($event)" />
+			<button class="picker-close" @click="showProjectPicker = false">
+				✕
+			</button>
 		</div>
-		<ChatInput :disabled="sending"
+		<ChatInput
+			:disabled="sending"
 			@send="onSend"
 			@command="onCommand" />
 	</div>
@@ -115,16 +140,16 @@
 
 <script>
 import { translate as t } from '@nextcloud/l10n'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
-import NcButton from '@nextcloud/vue/components/NcButton'
 import ChatIcon from 'vue-material-design-icons/Chat.vue'
-
-import MessageBubble from './MessageBubble.vue'
 import ChatInput from './ChatInput.vue'
 import ConversationModelPicker from './ConversationModelPicker.vue'
+import MessageBubble from './MessageBubble.vue'
 import { getConversationThinking, sendMessage, sendMessageStream, updateConversation } from '../api.js'
+import logger from '../logger.js'
 
 const DOT_PATTERNS = ['·····', '··●··', '·●●●·', '●●●●●', '·●●●·', '··●··']
 
@@ -155,17 +180,20 @@ export default {
 		ChatInput,
 		ConversationModelPicker,
 	},
+
 	props: {
 		conversation: {
 			type: Object,
 			default: null,
 		},
+
 		projects: {
 			type: Array,
 			default: () => [],
 		},
 	},
-	emits: ['conversation-updated', 'message-sent', 'new-chat'],
+
+	emits: ['conversationUpdated', 'messageSent', 'newChat'],
 	data() {
 		return {
 			sending: false,
@@ -185,50 +213,18 @@ export default {
 			stickToBottom: true,
 		}
 	},
-	watch: {
-		thinkingInputs: {
-			handler() {
-				this.refreshThinking()
-			},
-			immediate: true,
-		},
-		'conversation.id': {
-			handler() {
-				// Reset verbose on conversation switch (keep user preference via settings default)
-				this.showSearch = false
-				this.searchQuery = ''
-				this.showProjectPicker = false
-				// A newly opened conversation starts at its latest message. The
-				// list element only exists while a conversation is shown.
-				this.stickToBottom = true
-				this.$nextTick(() => {
-					this.observeMessages()
-					this.scrollToBottom()
-				})
-			},
-			immediate: true,
-		},
-		showProjectPicker(val) {
-			if (val) {
-				this.$nextTick(() => {
-					const input = this.$refs.projectSelect?.$el?.querySelector('input')
-					if (input) {
-						input.focus()
-						input.click()
-					}
-				})
-			}
-		},
-	},
+
 	computed: {
 		/** Everything that can change the effective thinking state. */
 		thinkingInputs() {
 			const c = this.conversation
 			return c ? [c.id, c.provider, c.model, c.effort, c.thinking, c.thinkingBudget].join('|') : ''
 		},
+
 		thinkingAdjusted() {
 			return (this.thinkingState?.adjustments || []).length > 0
 		},
+
 		thinkingBadge() {
 			const s = this.thinkingState
 			if (!s || s.state === 'none') {
@@ -246,6 +242,7 @@ export default {
 			}
 			return s.effort ? label + ' · ' + t('aiquila', 'effort {effort}', { effort: s.effort }) : label
 		},
+
 		thinkingBadgeTitle() {
 			const s = this.thinkingState
 			if (!s) {
@@ -263,6 +260,7 @@ export default {
 			}
 			return notes.join(' ')
 		},
+
 		conversationTokens() {
 			let input = 0
 			let output = 0
@@ -274,29 +272,76 @@ export default {
 			}
 			return { total: input + output, input, output }
 		},
+
 		projectName() {
-			if (!this.conversation.projectId) return null
-			const project = this.projects.find(p => p.id === this.conversation.projectId)
+			if (!this.conversation.projectId) {
+				return null
+			}
+			const project = this.projects.find((p) => p.id === this.conversation.projectId)
 			return project?.title || null
 		},
+
 		projectOptions() {
-			return this.projects.map(p => ({
+			return this.projects.map((p) => ({
 				value: p.id,
 				label: p.title,
 			}))
 		},
 	},
+
+	watch: {
+		thinkingInputs: {
+			handler() {
+				this.refreshThinking()
+			},
+
+			immediate: true,
+		},
+
+		'conversation.id': {
+			handler() {
+				// Reset verbose on conversation switch (keep user preference via settings default)
+				this.showSearch = false
+				this.searchQuery = ''
+				this.showProjectPicker = false
+				// A newly opened conversation starts at its latest message. The
+				// list element only exists while a conversation is shown.
+				this.stickToBottom = true
+				this.$nextTick(() => {
+					this.observeMessages()
+					this.scrollToBottom()
+				})
+			},
+
+			immediate: true,
+		},
+
+		showProjectPicker(val) {
+			if (val) {
+				this.$nextTick(() => {
+					const input = this.$refs.projectSelect?.$el?.querySelector('input')
+					if (input) {
+						input.focus()
+						input.click()
+					}
+				})
+			}
+		},
+	},
+
 	created() {
 		// Not reactive: DOM bookkeeping for observeMessages().
 		this.resizeObserver = null
 		this.observedContent = null
 	},
+
 	mounted() {
 		this.dotTimer = setInterval(() => {
 			this.dotIndex = (this.dotIndex + 1) % DOT_PATTERNS.length
 			this.dotPattern = DOT_PATTERNS[this.dotIndex]
 		}, 400)
 	},
+
 	beforeUnmount() {
 		if (this.dotTimer) {
 			clearInterval(this.dotTimer)
@@ -305,6 +350,7 @@ export default {
 		this.resizeObserver?.disconnect()
 		this.resizeObserver = null
 	},
+
 	methods: {
 		t,
 		scrollToBottom() {
@@ -313,6 +359,7 @@ export default {
 				container.scrollTop = container.scrollHeight
 			}
 		},
+
 		/**
 		 * Records whether the user is at the bottom. Runs on every scroll,
 		 * including the ones scrollToBottom() causes, so the flag always
@@ -324,6 +371,7 @@ export default {
 				this.stickToBottom = c.scrollHeight - c.scrollTop - c.clientHeight <= STICK_THRESHOLD_PX
 			}
 		},
+
 		/**
 		 * Keeps the list pinned to the bottom while stickToBottom is set.
 		 * Observing the content covers everything that grows it — persisted
@@ -349,9 +397,11 @@ export default {
 			this.resizeObserver.observe(el)
 			this.resizeObserver.observe(this.$refs.messagesContainer)
 		},
+
 		resetDraft() {
 			this.draft = emptyDraft()
 		},
+
 		async refreshThinking() {
 			const id = this.conversation?.id
 			if (!id) {
@@ -364,15 +414,16 @@ export default {
 				if (this.conversation?.id === id) {
 					this.thinkingState = data
 				}
-			} catch (err) {
+			} catch {
 				this.thinkingState = null
 			}
 		},
+
 		async onSend({ prompt, files }) {
 			this.sending = true
 			// Sending is a request to see the reply.
 			this.stickToBottom = true
-			const filePaths = files.map(f => f.path)
+			const filePaths = files.map((f) => f.path)
 			let userMessage = null
 			let assistantMessage = null
 			let conversationUpdate = null
@@ -382,54 +433,54 @@ export default {
 			try {
 				await sendMessageStream(this.conversation.id, prompt, filePaths, (event) => {
 					switch (event.type) {
-					case 'user_message':
-						this.draft.userMessage = event.userMessage
-						userMessage = event.userMessage
-						break
-					case 'text_delta':
-						this.draft.assistantText += event.text || ''
-						break
-					case 'thinking_start':
-						this.draft.thinking.active = true
-						this.draft.thinking.startedAt = Date.now()
-						break
-					case 'thinking_delta':
-						this.draft.thinking.text += event.text || ''
-						break
-					case 'thinking_stop':
-						this.draft.thinking.active = false
-						this.draft.thinking.ms += event.duration_ms ?? (Date.now() - this.draft.thinking.startedAt)
-						break
-					case 'tool_use':
-						this.draft.toolEvents.push({ kind: 'use', name: event.name })
-						break
-					case 'tool_result':
-						this.draft.toolEvents.push({ kind: 'result', toolUseId: event.tool_use_id })
-						break
-					case 'error':
-						this.draft.error = event.error || 'Stream error'
-						break
-					case 'persisted':
-						assistantMessage = event.assistantMessage
-						conversationUpdate = event.conversation
-						break
+						case 'user_message':
+							this.draft.userMessage = event.userMessage
+							userMessage = event.userMessage
+							break
+						case 'text_delta':
+							this.draft.assistantText += event.text || ''
+							break
+						case 'thinking_start':
+							this.draft.thinking.active = true
+							this.draft.thinking.startedAt = Date.now()
+							break
+						case 'thinking_delta':
+							this.draft.thinking.text += event.text || ''
+							break
+						case 'thinking_stop':
+							this.draft.thinking.active = false
+							this.draft.thinking.ms += event.duration_ms ?? (Date.now() - this.draft.thinking.startedAt)
+							break
+						case 'tool_use':
+							this.draft.toolEvents.push({ kind: 'use', name: event.name })
+							break
+						case 'tool_result':
+							this.draft.toolEvents.push({ kind: 'result', toolUseId: event.tool_use_id })
+							break
+						case 'error':
+							this.draft.error = event.error || 'Stream error'
+							break
+						case 'persisted':
+							assistantMessage = event.assistantMessage
+							conversationUpdate = event.conversation
+							break
 					}
 				})
 
 				if (userMessage && assistantMessage) {
-					this.$emit('message-sent', { userMessage, assistantMessage, conversation: conversationUpdate })
+					this.$emit('messageSent', { userMessage, assistantMessage, conversation: conversationUpdate })
 					if (conversationUpdate) {
-						this.$emit('conversation-updated', conversationUpdate)
+						this.$emit('conversationUpdated', conversationUpdate)
 					}
 				} else {
 					// Stream returned without a persisted assistant message — fall back.
-					console.warn('aiquila: stream completed without persisted message; falling back')
+					logger.warn('stream completed without persisted message; falling back')
 					await this.sendNonStreaming(prompt, filePaths)
 				}
 			} catch (err) {
 				// Initial fetch / parse failure → fall back to non-streaming so the
 				// user still gets a reply rather than a silent dead end.
-				console.error('aiquila: streaming failed, falling back to non-streaming', err)
+				logger.error('streaming failed, falling back to non-streaming', { error: err })
 				try {
 					await this.sendNonStreaming(prompt, filePaths)
 				} catch (err2) {
@@ -437,7 +488,7 @@ export default {
 					// this used to reset the draft and leave the message looking
 					// like it vanished, which is what a blocked provider (403)
 					// or an expired session looks like from the user's side.
-					console.error('aiquila: non-streaming fallback also failed', err2)
+					logger.error('non-streaming fallback also failed', { error: err2 })
 					this.noticeIsError = true
 					this.notice = err2.response?.data?.error
 						|| t('aiquila', 'Your message could not be sent.')
@@ -447,65 +498,69 @@ export default {
 				this.sending = false
 			}
 		},
+
 		async sendNonStreaming(prompt, filePaths) {
 			const { data } = await sendMessage(this.conversation.id, prompt, filePaths)
-			this.$emit('message-sent', data)
-			this.$emit('conversation-updated', data.conversation)
+			this.$emit('messageSent', data)
+			this.$emit('conversationUpdated', data.conversation)
 		},
-		onCommand({ type, args, path }) {
+
+		onCommand({ type, args }) {
 			switch (type) {
-			case 'toggle-verbose':
-				this.verbose = !this.verbose
-				break
-			case 'search':
-				this.showSearch = true
-				this.searchQuery = args || ''
-				break
-			case 'remove-project':
-				this.detachProject()
-				break
-			case 'set-effort':
-				this.setEffort(args || '')
-				break
-			case 'set-thinking':
-				this.setThinking(args || '')
-				break
-			case 'set-thinking-budget':
-				this.setThinkingBudget(args || '')
-				break
-			case 'set-fast':
-				this.setFast(args || '')
-				break
-			case 'add-project':
-				if (args) {
-					const id = parseInt(args, 10)
-					if (!isNaN(id)) {
-						this.attachProject(id)
+				case 'toggle-verbose':
+					this.verbose = !this.verbose
+					break
+				case 'search':
+					this.showSearch = true
+					this.searchQuery = args || ''
+					break
+				case 'remove-project':
+					this.detachProject()
+					break
+				case 'set-effort':
+					this.setEffort(args || '')
+					break
+				case 'set-thinking':
+					this.setThinking(args || '')
+					break
+				case 'set-thinking-budget':
+					this.setThinkingBudget(args || '')
+					break
+				case 'set-fast':
+					this.setFast(args || '')
+					break
+				case 'add-project':
+					if (args) {
+						const id = parseInt(args, 10)
+						if (!isNaN(id)) {
+							this.attachProject(id)
+							return
+						}
+					}
+					if (this.projects.length === 0) {
+					// No projects exist — nothing to pick
 						return
 					}
-				}
-				if (this.projects.length === 0) {
-					// No projects exist — nothing to pick
-					return
-				}
-				this.showProjectPicker = true
-				break
+					this.showProjectPicker = true
+					break
 			}
 		},
+
 		async attachProject(projectId) {
 			try {
 				const { data } = await updateConversation(this.conversation.id, { projectId })
-				this.$emit('conversation-updated', data)
+				this.$emit('conversationUpdated', data)
 			} catch (err) {
-				console.error('Failed to attach project:', err)
+				logger.error('Failed to attach project', { error: err })
 			} finally {
 				this.showProjectPicker = false
 			}
 		},
+
 		async setEffort(effort) {
 			try {
 				const { data } = await updateConversation(this.conversation.id, { effort })
-				this.$emit('conversation-updated', data)
+				this.$emit('conversationUpdated', data)
 				this.noticeIsError = false
 				this.notice = effort === ''
 					? t('aiquila', 'Effort reset to default for this conversation — applies to new messages only')
@@ -515,6 +570,7 @@ export default {
 				this.notice = err.response?.data?.error || t('aiquila', 'Failed to set effort')
 			}
 		},
+
 		async setThinking(value) {
 			if (!['on', 'off', 'auto', ''].includes(value)) {
 				this.noticeIsError = true
@@ -523,7 +579,7 @@ export default {
 			}
 			try {
 				const { data } = await updateConversation(this.conversation.id, { thinking: value })
-				this.$emit('conversation-updated', data)
+				this.$emit('conversationUpdated', data)
 				this.noticeIsError = false
 				this.notice = value === '' || value === 'auto'
 					? t('aiquila', 'Thinking reset to default for this conversation — applies to new messages only')
@@ -533,6 +589,7 @@ export default {
 				this.notice = err.response?.data?.error || t('aiquila', 'Failed to set thinking')
 			}
 		},
+
 		async setThinkingBudget(value) {
 			// "off" reads better than an empty command for "stop capping this".
 			const budget = value === 'off' ? '' : value
@@ -543,7 +600,7 @@ export default {
 			}
 			try {
 				const { data } = await updateConversation(this.conversation.id, { thinkingBudget: budget })
-				this.$emit('conversation-updated', data)
+				this.$emit('conversationUpdated', data)
 				this.noticeIsError = false
 				this.notice = budget === ''
 					? t('aiquila', 'Thinking budget cleared — back to adaptive thinking for this conversation')
@@ -553,6 +610,7 @@ export default {
 				this.notice = err.response?.data?.error || t('aiquila', 'Failed to set thinking budget')
 			}
 		},
+
 		async setFast(value) {
 			if (!['on', 'off', ''].includes(value)) {
 				this.noticeIsError = true
@@ -561,7 +619,7 @@ export default {
 			}
 			try {
 				const { data } = await updateConversation(this.conversation.id, { speedFast: value })
-				this.$emit('conversation-updated', data)
+				this.$emit('conversationUpdated', data)
 				this.noticeIsError = false
 				if (value === '') {
 					this.notice = t('aiquila', 'Fast mode reset to the instance default for this conversation — applies to new messages only')
@@ -575,12 +633,13 @@ export default {
 				this.notice = err.response?.data?.error || t('aiquila', 'Failed to set fast mode')
 			}
 		},
+
 		async detachProject() {
 			try {
 				const { data } = await updateConversation(this.conversation.id, { projectId: null })
-				this.$emit('conversation-updated', data)
+				this.$emit('conversationUpdated', data)
 			} catch (err) {
-				console.error('Failed to detach project:', err)
+				logger.error('Failed to detach project', { error: err })
 			}
 		},
 	},

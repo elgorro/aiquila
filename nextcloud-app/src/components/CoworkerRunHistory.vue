@@ -3,14 +3,21 @@
 	<div class="run-history">
 		<div class="run-history-header">
 			<span>{{ t('aiquila', 'Run history') }}</span>
-			<button class="link" @click="refresh">{{ t('aiquila', 'Refresh') }}</button>
+			<button class="link" @click="refresh">
+				{{ t('aiquila', 'Refresh') }}
+			</button>
 		</div>
-		<p v-if="loading" class="muted">{{ t('aiquila', 'Loading…') }}</p>
-		<p v-else-if="runs.length === 0" class="muted">{{ t('aiquila', 'No runs yet.') }}</p>
+		<p v-if="loading" class="muted">
+			{{ t('aiquila', 'Loading…') }}
+		</p>
+		<p v-else-if="runs.length === 0" class="muted">
+			{{ t('aiquila', 'No runs yet.') }}
+		</p>
 		<ul v-else class="runs">
 			<li v-for="run in runs" :key="run.id" class="run-entry">
 				<div class="run">
-					<button class="toggle"
+					<button
+						class="toggle"
 						:aria-expanded="expanded === run.id ? 'true' : 'false'"
 						:aria-controls="`run-detail-${run.id}`"
 						:title="expanded === run.id ? t('aiquila', 'Hide details') : t('aiquila', 'Show details')"
@@ -26,7 +33,8 @@
 					<span v-if="run.startedBy" class="origin">{{ originLabel(run.startedBy) }}</span>
 					<span v-if="run.error" class="err" :title="run.error">{{ run.error }}</span>
 					<span v-else-if="run.summary" class="summary" :title="run.summary">{{ firstLine(run.summary) }}</span>
-					<button v-if="isActive(run)"
+					<button
+						v-if="isActive(run)"
 						class="link stop"
 						:disabled="stopping"
 						@click="stop">
@@ -34,19 +42,34 @@
 					</button>
 				</div>
 				<div v-if="expanded === run.id" :id="`run-detail-${run.id}`" class="detail">
-					<p v-if="run.error" class="detail-text err-full">{{ run.error }}</p>
-					<p v-if="run.summary" class="detail-text">{{ run.summary }}</p>
+					<p v-if="run.error" class="detail-text err-full">
+						{{ run.error }}
+					</p>
+					<p v-if="run.summary" class="detail-text">
+						{{ run.summary }}
+					</p>
 					<p v-if="run.finishedAt" class="muted">
 						{{ t('aiquila', 'Finished {time}', { time: formatTime(run.finishedAt) }) }}
 					</p>
-					<p v-if="detailState(run.id) === 'loading'" class="muted">{{ t('aiquila', 'Loading log…') }}</p>
-					<p v-else-if="detailState(run.id) === 'error'" class="muted">{{ t('aiquila', 'The log could not be loaded.') }}</p>
-					<p v-else-if="logOf(run.id).length === 0" class="muted">{{ t('aiquila', 'No log entries for this run.') }}</p>
+					<p v-if="detailState(run.id) === 'loading'" class="muted">
+						{{ t('aiquila', 'Loading log…') }}
+					</p>
+					<p v-else-if="detailState(run.id) === 'error'" class="muted">
+						{{ t('aiquila', 'The log could not be loaded.') }}
+					</p>
+					<p v-else-if="logOf(run.id).length === 0" class="muted">
+						{{ t('aiquila', 'No log entries for this run.') }}
+					</p>
 					<ol v-else class="log">
-						<li v-for="(entry, i) in logOf(run.id)" :key="i" class="log-entry" :class="entry.level">
+						<li
+							v-for="(entry, i) in logOf(run.id)"
+							:key="i"
+							class="log-entry"
+							:class="entry.level">
 							<time class="log-ts" :datetime="isoTime(entry.ts)">{{ formatTime(entry.ts) }}</time>
 							<span class="log-level">{{ levelLabel(entry.level) }}</span>
-							<a v-if="entry.item && filesLink(run, entry.item)"
+							<a
+								v-if="entry.item && filesLink(run, entry.item)"
 								class="log-item"
 								:href="filesLink(run, entry.item)"
 								:title="entry.item">{{ entry.item }}</a>
@@ -62,7 +85,7 @@
 
 <script>
 import { getCurrentUser } from '@nextcloud/auth'
-import { translate as t, translatePlural as n } from '@nextcloud/l10n'
+import { translatePlural as n, translate as t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 import { getCoworkerRun, getCoworkerRuns, stopCoworker } from '../api.js'
 
@@ -71,6 +94,7 @@ export default {
 	props: {
 		coworkerId: { type: Number, required: true },
 	},
+
 	data() {
 		return {
 			runs: [],
@@ -83,16 +107,21 @@ export default {
 			details: {},
 		}
 	},
+
 	watch: {
 		coworkerId() {
 			this.expanded = null
 			this.refresh()
 		},
 	},
+
 	mounted() {
 		this.refresh()
 	},
-	methods: { t, n,
+
+	methods: {
+		t,
+		n,
 		// 'pending' reads as "something is stuck" on its own; the run is
 		// waiting on a batch that Anthropic may take hours to return.
 		statusLabel(status) {
@@ -101,6 +130,7 @@ export default {
 			}
 			return status === 'cancelled' ? t('aiquila', 'Cancelled') : status
 		},
+
 		originLabel(startedBy) {
 			return {
 				schedule: t('aiquila', 'scheduled'),
@@ -109,6 +139,7 @@ export default {
 				url: t('aiquila', 'trigger URL'),
 			}[startedBy] || startedBy
 		},
+
 		levelLabel(level) {
 			return {
 				info: t('aiquila', 'Info'),
@@ -116,15 +147,19 @@ export default {
 				error: t('aiquila', 'Error'),
 			}[level] || level
 		},
+
 		isActive(run) {
 			return run.status === 'running' || run.status === 'pending'
 		},
+
 		detailState(runId) {
 			return this.details[runId]?.state ?? 'loading'
 		},
+
 		logOf(runId) {
 			return this.details[runId]?.log ?? []
 		},
+
 		async toggle(run) {
 			if (this.expanded === run.id) {
 				this.expanded = null
@@ -138,16 +173,18 @@ export default {
 			}
 			await this.loadDetail(run.id)
 		},
+
 		async loadDetail(runId) {
 			this.details = { ...this.details, [runId]: { state: 'loading', log: this.logOf(runId) } }
 			try {
 				const res = await getCoworkerRun(this.coworkerId, runId)
 				const log = Array.isArray(res.data?.log) ? res.data.log : []
 				this.details = { ...this.details, [runId]: { state: 'ready', log } }
-			} catch (e) {
+			} catch {
 				this.details = { ...this.details, [runId]: { state: 'error', log: [] } }
 			}
 		},
+
 		// `item` is a path in the Files of the account the run acted as. It
 		// only resolves for that account, so other viewers (an admin, a team
 		// member) see it as text.
@@ -160,45 +197,52 @@ export default {
 			const params = new URLSearchParams({ dir, openfile: item.slice(slash + 1) })
 			return generateUrl(`/apps/files/?${params.toString()}`)
 		},
+
 		// Stops the coworker's run in flight; a running one ends at its next
 		// item, so the row may still say "running" until the next refresh.
 		async stop() {
 			this.stopping = true
 			try {
 				await stopCoworker(this.coworkerId)
-			} catch (e) {
+			} catch {
 				// 404: it finished meanwhile. The refresh shows how.
 			} finally {
 				this.stopping = false
 				await this.refresh()
 			}
 		},
+
 		async refresh() {
 			this.loading = true
 			try {
 				const res = await getCoworkerRuns(this.coworkerId)
 				this.runs = res.data
-			} catch (e) {
+			} catch {
 				this.runs = []
 			} finally {
 				this.loading = false
 			}
 			this.details = {}
 			if (this.expanded !== null) {
-				if (this.runs.some(r => r.id === this.expanded)) {
+				if (this.runs.some((r) => r.id === this.expanded)) {
 					await this.loadDetail(this.expanded)
 				} else {
 					this.expanded = null
 				}
 			}
 		},
+
 		formatTime(epoch) {
-			if (!epoch) return ''
+			if (!epoch) {
+				return ''
+			}
 			return new Date(epoch * 1000).toLocaleString()
 		},
+
 		isoTime(epoch) {
 			return epoch ? new Date(epoch * 1000).toISOString() : ''
 		},
+
 		firstLine(text) {
 			return (text || '').split('\n')[0]
 		},

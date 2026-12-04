@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { getRequestToken } from '@nextcloud/auth'
 import axios from '@nextcloud/axios'
 import { generateOcsUrl, generateUrl } from '@nextcloud/router'
-import { getRequestToken } from '@nextcloud/auth'
+import logger from './logger.js'
 
 const base = '/apps/aiquila'
 
@@ -93,10 +94,11 @@ export async function sendMessageStream(conversationId, prompt, files = [], onEv
 	const decoder = new TextDecoder('utf-8')
 	let buffer = ''
 
-	// eslint-disable-next-line no-constant-condition
 	while (true) {
 		const { done, value } = await reader.read()
-		if (done) break
+		if (done) {
+			break
+		}
 		buffer += decoder.decode(value, { stream: true })
 
 		let blockEnd
@@ -105,14 +107,18 @@ export async function sendMessageStream(conversationId, prompt, files = [], onEv
 			buffer = buffer.slice(blockEnd + 2)
 			let data = ''
 			for (const line of block.split('\n')) {
-				if (line.startsWith('data: ')) data += line.slice(6)
+				if (line.startsWith('data: ')) {
+					data += line.slice(6)
+				}
 			}
-			if (data === '') continue
+			if (data === '') {
+				continue
+			}
 			try {
 				onEvent(JSON.parse(data))
 			} catch (e) {
 				// malformed event — log and continue
-				console.warn('aiquila: malformed SSE event', e, data)
+				logger.warn('malformed SSE event', { error: e, data })
 			}
 		}
 	}
@@ -133,7 +139,7 @@ export function getFileInfo(path) {
 export const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
 
 export function isImageMime(mime) {
-	return IMAGE_MIMES.some(m => mime?.startsWith(m))
+	return IMAGE_MIMES.some((m) => mime?.startsWith(m))
 }
 
 export function getFilePreview(path, width = 256, height = 256) {

@@ -196,6 +196,9 @@ computed property re-render highlighted, so components need no extra code.
 # PHP tests (requires composer)
 composer test
 
+# Vue component tests (Vitest)
+npm test
+
 # Or with PHPUnit directly
 ./vendor/bin/phpunit
 
@@ -228,6 +231,20 @@ suite fails on how a test double is used, not only on assertions:
 - Use TypeScript strict mode
 - Async/await for all async operations
 - Zod for parameter validation
+
+### JavaScript and Vue (Nextcloud App)
+
+- `npm run lint` runs ESLint with `@nextcloud/eslint-config`, which also sets the code
+  style (tabs, no semicolons, camelCase attributes, events and listeners in templates).
+  `npm run lint:fix` applies what it can. CI fails on any error; see
+  [Lint Workflow](ci-cd.md#lint-workflow-lintyml).
+- Log through `src/logger.js` (`@nextcloud/logger`), not `console`. It follows the
+  server's log level and tags entries with the app id.
+- Component tests live in `src/__tests__/` and run with Vitest, `@vue/test-utils` and
+  happy-dom (`vitest.config.js`). `src/__tests__/setup.js` mocks `@nextcloud/l10n` to
+  return strings untranslated, with placeholders filled, and `@nextcloud/router`.
+  Mock `../api.js` or `../settings-api.js` per test file, and stub the `@nextcloud/vue`
+  components when a test is about the component's own logic.
 
 ### PHP (Nextcloud App)
 

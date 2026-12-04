@@ -1,13 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-	<div :class="['message-bubble', `message-${message.role}`]">
+	<div class="message-bubble" :class="[`message-${message.role}`]">
 		<div class="message-header">
 			<strong>{{ roleLabel }}</strong>
 		</div>
 		<!-- Collapsed by default: the summary is there to check, not to read every time. -->
 		<details v-if="message.thinkingSummary" class="message-thinking">
 			<summary>{{ t('aiquila', 'Thinking') }}</summary>
-			<div class="message-thinking__text">{{ message.thinkingSummary }}</div>
+			<div class="message-thinking__text">
+				{{ message.thinkingSummary }}
+			</div>
 		</details>
 		<NcNoteCard v-if="isError" type="error">
 			{{ messageContent }}
@@ -19,9 +21,11 @@
 		</div>
 		<div v-if="citationGroups.length > 0" class="message-citations">
 			<span class="citations-label">{{ t('aiquila', 'Sources') }}:</span>
-			<span v-for="(group, idx) in citationGroups"
+			<span
+				v-for="(group, idx) in citationGroups"
 				:key="idx"
-				:class="['citation-chip', { 'citation-chip--clickable': isClickable(group) }]"
+				class="citation-chip"
+				:class="[{ 'citation-chip--clickable': isClickable(group) }]"
 				:title="groupTooltip(group)"
 				:role="isClickable(group) ? 'button' : undefined"
 				:tabindex="isClickable(group) ? 0 : undefined"
@@ -36,18 +40,21 @@
 		<div v-if="message.files && message.files.length > 0" class="message-files">
 			<!-- Image previews -->
 			<div v-if="imageFiles.length > 0" class="message-images">
-				<div v-for="file in imageFiles"
+				<div
+					v-for="file in imageFiles"
 					:key="file.id"
 					class="image-preview">
-					<img v-if="previews[file.filePath]"
+					<img
+						v-if="previews[file.filePath]"
 						:src="previews[file.filePath]"
-						:alt="file.fileName" />
+						:alt="file.fileName">
 					<NcLoadingIcon v-else :size="20" />
 					<span class="image-name" :title="file.filePath">{{ file.fileName }}</span>
 				</div>
 			</div>
 			<!-- Non-image file chips -->
-			<span v-for="file in nonImageFiles"
+			<span
+				v-for="file in nonImageFiles"
 				:key="file.id"
 				class="file-chip">
 				{{ file.fileName }}
@@ -88,12 +95,13 @@
 
 <script>
 import { translate as t } from '@nextcloud/l10n'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcProgressBar from '@nextcloud/vue/components/NcProgressBar'
-import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
-import { isImageMime, getFilePreview } from '../api.js'
-import { renderMarkdown, attachCopyHandlers } from '../utils/markdown.js'
+import { getFilePreview, isImageMime } from '../api.js'
 import { groupCitations, groupLabel, groupTooltip, openCitationSource } from '../utils/citations.js'
+import { attachCopyHandlers, renderMarkdown } from '../utils/markdown.js'
+
 import '../styles/markdown.css'
 
 export default {
@@ -103,86 +111,117 @@ export default {
 		NcProgressBar,
 		NcLoadingIcon,
 	},
+
 	props: {
 		message: {
 			type: Object,
 			required: true,
 		},
+
 		verbose: {
 			type: Boolean,
 			default: false,
 		},
+
 		model: {
 			type: String,
 			default: '',
 		},
 	},
+
 	data() {
 		return {
 			previews: {},
 		}
 	},
+
 	computed: {
 		roleLabel() {
-			if (this.message.role === 'user') return t('aiquila', 'You')
-			if (this.message.role === 'assistant') return t('aiquila', 'Claude')
+			if (this.message.role === 'user') {
+				return t('aiquila', 'You')
+			}
+			if (this.message.role === 'assistant') {
+				return t('aiquila', 'Claude')
+			}
 			return t('aiquila', 'Error')
 		},
+
 		isError() {
 			return this.message.role === 'assistant'
 				&& typeof this.message.content === 'string'
 				&& this.message.content.startsWith('Error: ')
 		},
+
 		messageContent() {
 			return this.message.content || ''
 		},
+
 		renderedContent() {
 			if (this.message.role === 'assistant' && !this.isError && this.messageContent) {
 				return renderMarkdown(this.messageContent)
 			}
 			return null
 		},
+
 		hasTokens() {
 			return this.message.role === 'assistant'
-				&& (this.message.inputTokens != null || this.message.outputTokens != null)
+				&& ((this.message.inputTokens ?? null) !== null || (this.message.outputTokens ?? null) !== null)
 		},
+
 		totalTokens() {
 			return (this.message.inputTokens || 0) + (this.message.outputTokens || 0)
 		},
+
 		tokenPercent() {
-			if (this.totalTokens === 0) return 0
+			if (this.totalTokens === 0) {
+				return 0
+			}
 			return Math.round(((this.message.outputTokens || 0) / this.totalTokens) * 100)
 		},
+
 		imageFiles() {
-			if (!this.message.files) return []
-			return this.message.files.filter(f => isImageMime(f.mimeType))
+			if (!this.message.files) {
+				return []
+			}
+			return this.message.files.filter((f) => isImageMime(f.mimeType))
 		},
+
 		nonImageFiles() {
-			if (!this.message.files) return []
-			return this.message.files.filter(f => !isImageMime(f.mimeType))
+			if (!this.message.files) {
+				return []
+			}
+			return this.message.files.filter((f) => !isImageMime(f.mimeType))
 		},
+
 		citations() {
 			return Array.isArray(this.message.citations) ? this.message.citations : []
 		},
+
 		documentsByIndex() {
 			const docs = Array.isArray(this.message.documents) ? this.message.documents : []
 			const map = {}
 			for (const d of docs) {
-				if (d && Number.isFinite(d.index)) map[d.index] = d
+				if (d && Number.isFinite(d.index)) {
+					map[d.index] = d
+				}
 			}
 			return map
 		},
+
 		citationGroups() {
 			return groupCitations(this.citations, this.documentsByIndex)
 		},
 	},
+
 	mounted() {
 		this.loadPreviews()
 		this.$nextTick(() => attachCopyHandlers(this.$el))
 	},
+
 	updated() {
 		this.$nextTick(() => attachCopyHandlers(this.$el))
 	},
+
 	methods: {
 		t,
 		async loadPreviews() {
@@ -195,17 +234,24 @@ export default {
 				}
 			}
 		},
+
 		formatNum(n) {
-			if (n == null) return '—'
+			if (n === null || n === undefined) {
+				return '—'
+			}
 			return n.toLocaleString()
 		},
+
 		groupLabel,
 		groupTooltip,
 		isClickable(group) {
 			return !!group.document?.path
 		},
+
 		onCitationClick(group) {
-			if (!this.isClickable(group)) return
+			if (!this.isClickable(group)) {
+				return
+			}
 			openCitationSource(group)
 		},
 	},

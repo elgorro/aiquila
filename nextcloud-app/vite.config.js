@@ -1,7 +1,7 @@
-import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { defineConfig } from 'vite'
 import pkg from './package.json' with { type: 'json' }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -41,15 +41,21 @@ export default defineConfig({
 				entryFileNames: '[name].js',
 				chunkFileNames: '[name]-[hash].js',
 				manualChunks(id) {
-					if (!id.includes('node_modules')) return
-					if (id.includes('@nextcloud/vue')) return 'vendor-nextcloud-vue'
+					if (!id.includes('node_modules')) {
+						return
+					}
+					if (id.includes('@nextcloud/vue')) {
+						return 'vendor-nextcloud-vue'
+					}
 					if (id.includes('vue-material-design-icons') || id.includes('@mdi/')) {
 						return 'vendor-icons'
 					}
 					// highlight.js is left out on purpose: src/utils/markdown.js
 					// imports its core and each grammar dynamically, and pinning
 					// it here would merge them back into one eagerly loaded chunk.
-					if (id.includes('/marked/')) return 'vendor-markdown'
+					if (id.includes('/marked/')) {
+						return 'vendor-markdown'
+					}
 				},
 			},
 		},
