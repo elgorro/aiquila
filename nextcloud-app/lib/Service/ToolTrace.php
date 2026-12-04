@@ -19,6 +19,11 @@ namespace OCA\AIquila\Service;
  *  - Only `text`, `tool_use` and `tool_result` blocks. Thinking may be left
  *    out of completed earlier turns, and its signatures would not survive a
  *    model or provider change anyway; `fallback` blocks only position thinking.
+ *  - An assistant turn's `reasoning_content` (OpenAI-compatible reasoning
+ *    text, beside the blocks), uncut. DeepSeek answers 400 to a thinking
+ *    request with tools unless every earlier assistant turn carries it back
+ *    (https://api-docs.deepseek.com/guides/thinking_mode). decode() returns
+ *    it only when asked, so it never reaches a provider that rejects the key.
  *  - Tool ids are renamed to nine alphanumerics derived from the original:
  *    Mistral accepts only that form, Anthropic and the OpenAI-compatible APIs
  *    accept it too, so the history replays on whichever provider answers next.
@@ -59,7 +64,12 @@ final class ToolTrace {
                 }
             }
             if ($blocks !== []) {
-                $kept[] = ['role' => $role, 'content' => $blocks];
+                $entry = ['role' => $role, 'content' => $blocks];
+                $reasoning = $message['reasoning_content'] ?? null;
+                if ($role === 'assistant' && is_string($reasoning) && $reasoning !== '') {
+                    $entry['reasoning_content'] = $reasoning;
+                }
+                $kept[] = $entry;
             }
         }
         if (!self::hasToolUse($kept)) {
@@ -71,10 +81,11 @@ final class ToolTrace {
 
     /**
      * A stored trace, or an empty list when there is none or it is unreadable.
+     * With $withReasoning, assistant turns keep their stored `reasoning_content`.
      *
-     * @return list<array{role: string, content: list<array<string, mixed>>}>
+     * @return list<array{role: string, content: list<array<string, mixed>>, reasoning_content?: string}>
      */
-    public static function decode(?string $stored): array {
+    public static function decode(?string $stored, bool $withReasoning = false): array {
         if ($stored === null || $stored === '') {
             return [];
         }
@@ -87,7 +98,11 @@ final class ToolTrace {
             if (is_array($message) && is_string($message['role'] ?? null) && is_array($message['content'] ?? null)) {
                 /** @var list<array<string, mixed>> $content */
                 $content = array_values($message['content']);
-                $messages[] = ['role' => $message['role'], 'content' => $content];
+                $entry = ['role' => $message['role'], 'content' => $content];
+                if ($withReasoning && is_string($message['reasoning_content'] ?? null) && $message['reasoning_content'] !== '') {
+                    $entry['reasoning_content'] = $message['reasoning_content'];
+                }
+                $messages[] = $entry;
             }
         }
         return $messages;
@@ -186,7 +201,7 @@ final class ToolTrace {
         return '';
     }
 
-    /** @param list<array{role: string, content: list<array<string, mixed>>}> $messages */
+    /** @param list<array{role: string, content: list<array<string, mixed>>, reasoning_content?: string}> $messages */
     private static function hasToolUse(array $messages): bool {
         foreach ($messages as $message) {
             foreach ($message['content'] as $block) {

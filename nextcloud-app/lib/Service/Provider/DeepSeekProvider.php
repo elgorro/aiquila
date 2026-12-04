@@ -32,8 +32,12 @@ use Psr\Log\LoggerInterface;
  *     choices are the listing's `effort.supported_levels`, so a level DeepSeek
  *     adds or drops needs no code change.
  *   - A thinking request with tools must carry each earlier assistant turn's
- *     `reasoning_content`, or DeepSeek answers 400; the tool loop passes it
- *     back (passesBackReasoning()).
+ *     `reasoning_content`, even a turn without a tool call, or DeepSeek
+ *     answers 400. The tool loop passes it back (passesBackReasoning()),
+ *     and conversations store it with each answer and its tool trace. A
+ *     history with an assistant turn that has none (another provider,
+ *     thinking off at the time, an older message, the Assistant's
+ *     chat-with-tools history) is sent with thinking off instead.
  *   - Sampling params go out only with thinking off: in thinking mode
  *     temperature is ignored and top_p is fixed or clamped per model.
  */
@@ -208,7 +212,7 @@ class DeepSeekProvider extends AbstractOpenAiCompatibleProvider implements Model
 
     // ── Thinking and effort ─────────────────────────────────────────────────
 
-    protected function passesBackReasoning(): bool {
+    public function passesBackReasoning(): bool {
         return true;
     }
 
@@ -296,10 +300,18 @@ class DeepSeekProvider extends AbstractOpenAiCompatibleProvider implements Model
      * Thinking and effort, and with thinking off the sampling params. Auto
      * sends no `thinking`, so DeepSeek's default applies; an explicit setting
      * is sent as `thinking.type`, which wins over `reasoning_effort`.
+     *
+     * With tools, a thinking request must carry every earlier assistant
+     * turn's `reasoning_content`; when one has none to send, the request goes
+     * out with thinking off rather than fail with 400.
      */
     protected function buildBody(array $messages, ?string $system, ?string $userId, array $options, bool $stream = false): array {
         $body = parent::buildBody($messages, $system, $userId, $options, $stream);
         $plan = $this->thinkingPlan(DeepSeekModels::resolveModel((string)$body['model']), $userId, $options);
+        if ($plan['thinking'] && isset($body['tools']) && self::hasTurnWithoutReasoning($messages)) {
+            $this->logger->debug('AIquila DeepSeek: thinking off for this request, an earlier assistant turn has no reasoning_content to send back');
+            $plan = ['mode' => ThinkingPolicy::MODE_OFF, 'thinking' => false, 'effort' => null] + $plan;
+        }
         if ($plan['mode'] !== ThinkingPolicy::MODE_AUTO) {
             $body['thinking'] = ['type' => $plan['thinking'] ? 'enabled' : 'disabled'];
         }
@@ -310,6 +322,25 @@ class DeepSeekProvider extends AbstractOpenAiCompatibleProvider implements Model
             unset($body['temperature'], $body['top_p']);
         }
         return $body;
+    }
+
+    /**
+     * Whether an assistant turn in the app-format $messages lacks the
+     * `reasoning_content` DeepSeek wants back.
+     *
+     * @param array<array-key, mixed> $messages
+     */
+    public static function hasTurnWithoutReasoning(array $messages): bool {
+        foreach ($messages as $message) {
+            if (!is_array($message) || ($message['role'] ?? null) !== 'assistant') {
+                continue;
+            }
+            $reasoning = $message['reasoning_content'] ?? null;
+            if (!is_string($reasoning) || $reasoning === '') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

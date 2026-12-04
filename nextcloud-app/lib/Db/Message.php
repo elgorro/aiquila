@@ -35,6 +35,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setThinkingSummary(?string $thinkingSummary)
  * @method string|null getToolTrace()
  * @method void setToolTrace(?string $toolTrace)
+ * @method string|null getReasoningContent()
+ * @method void setReasoningContent(?string $reasoningContent)
  */
 class Message extends Entity implements \JsonSerializable {
     use InsertsFullRow;
@@ -58,6 +60,12 @@ class Message extends Entity implements \JsonSerializable {
      * tool_addition / tool_removal blocks of that turn (Service\ToolChanges).
      */
     protected ?string $toolTrace = null;
+    /**
+     * The `reasoning_content` behind an assistant answer, server-side only:
+     * DeepSeek wants it sent back on later requests with tools. Not
+     * serialised; thinkingSummary is what the user sees.
+     */
+    protected ?string $reasoningContent = null;
 
     public function __construct() {
         $this->addType('conversationId', 'integer');
@@ -73,6 +81,7 @@ class Message extends Entity implements \JsonSerializable {
         $this->addType('documents', 'string');
         $this->addType('thinkingSummary', 'string');
         $this->addType('toolTrace', 'string');
+        $this->addType('reasoningContent', 'string');
         $this->markFieldsForInsert();
     }
 

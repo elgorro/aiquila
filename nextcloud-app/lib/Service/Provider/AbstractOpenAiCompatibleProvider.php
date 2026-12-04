@@ -85,11 +85,13 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
     }
 
     /**
-     * Whether the backend wants an assistant turn's `reasoning_content` sent
-     * back with its tool calls. DeepSeek answers 400 when a thinking request
-     * with tools leaves it out; everyone else gets the field dropped.
+     * Whether the backend wants each earlier assistant turn's
+     * `reasoning_content` sent back. DeepSeek answers 400 when a thinking
+     * request with tools leaves it out of any earlier turn, including turns
+     * without a tool call; everyone else gets the field dropped. Public so the
+     * conversation history knows whether to load the stored reasoning.
      */
-    protected function passesBackReasoning(): bool {
+    public function passesBackReasoning(): bool {
         return false;
     }
 
@@ -326,11 +328,12 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
             if (self::isEmptyTruncatedReply($text, $toolCalls, $choice['finish_reason'] ?? null)) {
                 return ['error' => $this->outputBudgetExhaustedMessage(), 'usage' => $this->finalizeUsage($total)];
             }
+            $reasoning = $this->passesBackReasoning() && is_string($message['reasoning_content'] ?? null) ? $message['reasoning_content'] : '';
             if ($toolCalls === [] || ($choice['finish_reason'] ?? '') === 'stop') {
-                return ['response' => $text, 'usage' => $this->finalizeUsage($total), 'citations' => [], 'tool_trace' => array_slice($messages, $traceStart)];
+                return ['response' => $text, 'usage' => $this->finalizeUsage($total), 'citations' => [], 'tool_trace' => array_slice($messages, $traceStart)]
+                    + ($reasoning !== '' ? ['reasoning_content' => $reasoning] : []);
             }
 
-            $reasoning = $this->passesBackReasoning() && is_string($message['reasoning_content'] ?? null) ? $message['reasoning_content'] : '';
             $messages[] = $this->assistantMessageFromToolCalls($text, $toolCalls, $reasoning);
             $messages[] = ['role' => 'user', 'content' => $this->executeToolCalls($toolCalls, $toolExecutor)];
         }
@@ -433,9 +436,9 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
                         $delta = $choice['delta'] ?? [];
                         // Reasoning models stream the trace in a separate field
                         // (`reasoning_content`, or `reasoning` on Hetzner). It is
-                        // not shown or persisted — only the final answer
-                        // (`content`) is. A backend that wants it back with its
-                        // tool calls gets it on the next request of this loop.
+                        // not shown. A backend that wants it back gets it on the
+                        // next request of this loop, and with the tool trace
+                        // and the `done` event for later turns.
                         $deltaReasoning = $delta['reasoning_content'] ?? null;
                         if ($this->passesBackReasoning() && is_string($deltaReasoning)) {
                             $reasoning .= $deltaReasoning;
@@ -494,7 +497,8 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
                 return;
             }
             if ($toolCalls === [] || $finishReason === 'stop') {
-                yield ['type' => 'done', 'usage' => $this->finalizeUsage($total), 'citations' => [], 'tool_trace' => array_slice($messages, $traceStart)];
+                yield ['type' => 'done', 'usage' => $this->finalizeUsage($total), 'citations' => [], 'tool_trace' => array_slice($messages, $traceStart)]
+                    + ($reasoning !== '' ? ['reasoning_content' => $reasoning] : []);
                 return;
             }
 
@@ -709,7 +713,7 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
             $content = $msg['content'] ?? '';
 
             if (is_string($content)) {
-                $out[] = ['role' => $role, 'content' => $content];
+                $out[] = $this->withReasoning(['role' => $role, 'content' => $content], $msg);
                 continue;
             }
             if (!is_array($content)) {
@@ -742,18 +746,30 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
                         'function' => ['name' => $b['name'] ?? '', 'arguments' => json_encode(JsonShape::object($b['input'] ?? null))],
                     ];
                 }
-                $assistant = ['role' => 'assistant', 'content' => $text, 'tool_calls' => $toolCalls];
-                if ($this->passesBackReasoning() && is_string($msg['reasoning_content'] ?? null) && $msg['reasoning_content'] !== '') {
-                    $assistant['reasoning_content'] = $msg['reasoning_content'];
-                }
-                $out[] = $assistant;
+                $out[] = $this->withReasoning(['role' => 'assistant', 'content' => $text, 'tool_calls' => $toolCalls], $msg);
                 continue;
             }
 
             // user/assistant turn with text/image/document parts.
-            $out[] = ['role' => $role, 'content' => $this->renderUserContent($content, $userId)];
+            $out[] = $this->withReasoning(['role' => $role, 'content' => $this->renderUserContent($content, $userId)], $msg);
         }
         return $out;
+    }
+
+    /**
+     * $wire with the app message's `reasoning_content`, when it is an
+     * assistant turn and the backend wants reasoning back.
+     *
+     * @param array<string, mixed> $wire
+     * @param array<array-key, mixed> $msg
+     * @return array<string, mixed>
+     */
+    private function withReasoning(array $wire, array $msg): array {
+        $reasoning = $msg['reasoning_content'] ?? null;
+        if ($wire['role'] === 'assistant' && $this->passesBackReasoning() && is_string($reasoning) && $reasoning !== '') {
+            $wire['reasoning_content'] = $reasoning;
+        }
+        return $wire;
     }
 
     /**
@@ -880,8 +896,9 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
         }
         $message = ['role' => 'assistant', 'content' => $assistantContent];
         if ($reasoning !== '') {
-            // Beside the blocks, not one of them: only this loop replays it, and
-            // ToolTrace keeps blocks alone, so it is never stored.
+            // Beside the blocks, not one of them: no other provider has a block
+            // for it. ToolTrace stores it and hands it back only to a provider
+            // that passes reasoning back.
             $message['reasoning_content'] = $reasoning;
         }
         return $message;

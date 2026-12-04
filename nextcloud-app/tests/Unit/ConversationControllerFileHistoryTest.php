@@ -23,6 +23,7 @@ use OCA\AIquila\Service\McpClientService;
 use OCA\AIquila\Service\ClaudeSDKService;
 use OCA\AIquila\Service\NativeMcpService;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
+use OCA\AIquila\Service\Provider\DeepSeekProvider;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
 use OCP\BackgroundJob\IJobList;
 use OCP\IRequest;
@@ -47,6 +48,8 @@ class ConversationControllerFileHistoryTest extends TestCase {
     private int $nextId = 1;
     /** What the next chatWithTools() call reports as its tool_trace. */
     private array $nextTrace = [];
+    /** The reasoning_content the next answer reports, or null for none. */
+    private ?string $nextReasoning = null;
     /** The tools the MCP servers list right now, and the tools last sent. */
     private ?array $currentTools = null;
     private array $sentTools = [];
@@ -65,7 +68,7 @@ class ConversationControllerFileHistoryTest extends TestCase {
      * @param array<string, array{name: string, mimeType: string, size: int, content: string}> $nextcloudFiles
      *        files readable in Nextcloud, by path; any other path throws
      */
-    private function makeController(array $nextcloudFiles, bool $citeFirstDocument = false, array $tools = [], bool $claude = false): ConversationController {
+    private function makeController(array $nextcloudFiles, bool $citeFirstDocument = false, array $tools = [], bool $claude = false, bool $deepSeek = false): ConversationController {
         $conversation = new Conversation();
         $conversation->setId(1);
         $conversation->setUserId('testuser');
@@ -123,7 +126,15 @@ class ConversationControllerFileHistoryTest extends TestCase {
         );
 
         $citations = $citeFirstDocument ? [['type' => 'page_location', 'document_index' => 0, 'cited_text' => 'x']] : [];
-        $provider = $claude ? $this->createStub(ClaudeSDKService::class) : $this->createStub(LLMProviderInterface::class);
+        $provider = match (true) {
+            $claude => $this->createStub(ClaudeSDKService::class),
+            $deepSeek => $this->createStub(DeepSeekProvider::class),
+            default => $this->createStub(LLMProviderInterface::class),
+        };
+        if ($deepSeek) {
+            $provider->method('passesBackReasoning')->willReturn(true);
+        }
+        $reasoning = fn(): array => $this->nextReasoning !== null ? ['reasoning_content' => $this->nextReasoning] : [];
         if ($claude) {
             $provider->method('supportsMidConversationToolChanges')->willReturn(true);
             $provider->method('supportsMcpToolsetChanges')->willReturnCallback(fn(): bool => $this->toolsetChanges);
@@ -144,17 +155,17 @@ class ConversationControllerFileHistoryTest extends TestCase {
             }
         );
         $provider->method('chatWithTools')->willReturnCallback(
-            function (array $messages, array $tools): array {
+            function (array $messages, array $tools) use ($reasoning): array {
                 $this->sent = $messages;
                 $this->sentTools = $tools;
-                return ['response' => 'There are two files.', 'usage' => [], 'citations' => [], 'tool_trace' => $this->nextTrace];
+                return ['response' => 'There are two files.', 'usage' => [], 'citations' => [], 'tool_trace' => $this->nextTrace] + $reasoning();
             }
         );
         $provider->method('chatWithToolsStream')->willReturnCallback(
-            function (array $messages): \Generator {
+            function (array $messages) use ($reasoning): \Generator {
                 $this->sent = $messages;
                 yield ['type' => 'text_delta', 'text' => 'ok'];
-                yield ['type' => 'done', 'usage' => [], 'citations' => [], 'tool_trace' => $this->nextTrace];
+                yield ['type' => 'done', 'usage' => [], 'citations' => [], 'tool_trace' => $this->nextTrace] + $reasoning();
             }
         );
 
@@ -344,6 +355,59 @@ class ConversationControllerFileHistoryTest extends TestCase {
         $done = array_values(array_filter($events, static fn(array $e): bool => $e['type'] === 'done'))[0];
         $this->assertArrayNotHasKey('tool_trace', $done);
         $this->assertNotNull($this->messages[1]->getToolTrace());
+    }
+
+    /** The list_files trace, with DeepSeek's reasoning on its tool-call turn. */
+    private static function reasonedTrace(): array {
+        $trace = self::listFilesTrace();
+        $trace[0]['reasoning_content'] = 'List them first.';
+        return $trace;
+    }
+
+    /**
+     * DeepSeek answers 400 to a thinking request with tools unless every
+     * earlier assistant turn, with or without a tool call, carries its
+     * reasoning_content (https://api-docs.deepseek.com/guides/thinking_mode).
+     */
+    public function testDeepSeekGetsEveryEarlierTurnsReasoningBack(): void {
+        $controller = $this->makeController([], tools: self::TOOLS, deepSeek: true);
+        $this->nextTrace = self::reasonedTrace();
+        $this->nextReasoning = 'Two files listed.';
+        $controller->message(1, 'What is in my files?');
+        $this->nextTrace = [];
+        $this->nextReasoning = null;
+        $controller->message(1, 'Which of them is about egrets?');
+
+        $this->assertSame(['user', 'assistant', 'user', 'assistant', 'user'], array_column($this->sent, 'role'));
+        $this->assertSame('List them first.', $this->sent[1]['reasoning_content']);
+        $this->assertSame('Two files listed.', $this->sent[3]['reasoning_content']);
+        $this->assertArrayNotHasKey('reasoningContent', $this->messages[1]->jsonSerialize(), 'the reasoning stays server-side');
+    }
+
+    /** Another provider never sees the key, even in a conversation DeepSeek answered. */
+    public function testOtherProvidersNeverSeeTheReasoning(): void {
+        $controller = $this->makeController([], tools: self::TOOLS, deepSeek: true);
+        $this->nextTrace = self::reasonedTrace();
+        $this->nextReasoning = 'Two files listed.';
+        $controller->message(1, 'What is in my files?');
+
+        $controller = $this->makeController([], tools: self::TOOLS);
+        $controller->message(1, 'Which of them is about egrets?');
+
+        $this->assertStringNotContainsString('reasoning_content', (string)json_encode($this->sent));
+    }
+
+    /** Streaming stores the answer's reasoning and does not send it to the browser. */
+    public function testStreamingStoresTheReasoningButDoesNotSendIt(): void {
+        $controller = $this->makeController([], tools: self::TOOLS, deepSeek: true);
+        $this->nextReasoning = 'Say ok.';
+
+        $method = new \ReflectionMethod(ConversationController::class, 'streamConversationReply');
+        $events = iterator_to_array($method->invoke($controller, 1, 'hello', []), false);
+
+        $done = array_values(array_filter($events, static fn(array $e): bool => $e['type'] === 'done'))[0];
+        $this->assertArrayNotHasKey('reasoning_content', $done);
+        $this->assertSame('Say ok.', $this->messages[1]->getReasoningContent());
     }
 
     private static function namedTool(string $name): array {

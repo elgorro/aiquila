@@ -44,6 +44,24 @@ class ToolTraceTest extends TestCase {
         $this->assertSame($id, $trace[1]['content'][0]['tool_use_id']);
     }
 
+    /**
+     * DeepSeek wants each earlier assistant turn's reasoning_content back with
+     * tools; it is stored uncut, and returned only when asked for, so it never
+     * reaches a provider that rejects the key.
+     */
+    public function testReasoningIsKeptAndReturnedOnlyWhenAsked(): void {
+        $turns = self::loopTurns();
+        $long = str_repeat('r', ToolTrace::MAX_RESULT_CHARS + 5);
+        $turns[0]['reasoning_content'] = $long;
+        $turns[1]['reasoning_content'] = 'ignored on a user turn';
+        $stored = ToolTrace::encode($turns);
+
+        $this->assertArrayNotHasKey('reasoning_content', ToolTrace::decode($stored)[0]);
+        $withReasoning = ToolTrace::decode($stored, true);
+        $this->assertSame($long, $withReasoning[0]['reasoning_content']);
+        $this->assertArrayNotHasKey('reasoning_content', $withReasoning[1]);
+    }
+
     /** Stored once, replayed as stored: the same input gives the same bytes. */
     public function testEncodingIsDeterministic(): void {
         $this->assertSame(ToolTrace::encode(self::loopTurns()), ToolTrace::encode(self::loopTurns()));

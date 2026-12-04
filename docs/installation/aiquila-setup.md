@@ -285,6 +285,12 @@ faster and cheaper. The effort choices are the levels DeepSeek's model list repo
 default, and effort is ignored while thinking is off. DeepSeek's thinking output is
 not shown in the chat.
 
+With MCP tools, DeepSeek can think only when every earlier answer in the conversation
+kept its reasoning. If an earlier answer came from another provider, was given with
+thinking off, or was stored without its reasoning, the turn is answered with thinking
+off. The same happens in the Assistant's chat with tools. See
+[Tool calls in the history](../dev/prompt-caching.md#tool-calls-in-the-history).
+
 Assistant tasks (proofread, headline, summary, …), coworkers and other apps
 using AIquila have their own admin defaults, **Effort for background tasks** and
 **Thinking for background tasks**, which apply before the chat defaults. Routine
