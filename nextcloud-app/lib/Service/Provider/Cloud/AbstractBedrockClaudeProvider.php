@@ -13,8 +13,11 @@ use OCA\AIquila\Service\Provider\ModelCatalog;
 
 /**
  * The two Bedrock routes (Messages on Mantle, and InvokeModel) share how
- * models are listed: neither data-plane endpoint has a models route, so both
- * ask the Bedrock control plane with the same credentials (BedrockModelCatalog).
+ * models are listed: both ask the Bedrock control plane with the same
+ * credentials (BedrockModelCatalog). The control plane does not say which
+ * route serves a model, so a route whose endpoint lists its own models
+ * narrows the catalog with servedModelIds(); `bedrock-runtime` has no such
+ * listing.
  *
  * The SDK's Bedrock client does the auth — a bearer API key, SigV4 access
  * keys or the default credential chain — and passes any path that is not a
@@ -56,9 +59,35 @@ abstract class AbstractBedrockClaudeProvider extends AbstractAwsClaudeProvider {
             $this->logger->info('AIquila SDK: Could not list Bedrock inference profiles', ['provider' => $this->getId(), 'error' => $e->getMessage()]);
             $profiles = null;
         }
+        try {
+            $served = $this->servedModelIds();
+        } catch (\Throwable $e) {
+            // Undocumented permissions or response shape: show the control
+            // plane's list unfiltered rather than none.
+            $this->logger->info('AIquila SDK: Could not list the models this Bedrock endpoint serves', ['provider' => $this->getId(), 'error' => $e->getMessage()]);
+            $served = null;
+        }
         $summaries = is_array($models['modelSummaries'] ?? null) ? array_values(array_filter($models['modelSummaries'], 'is_array')) : [];
-        return BedrockModelCatalog::build($summaries, $profiles, $this->getLabel(), $this->streamsChat(), new \DateTimeImmutable());
+        return BedrockModelCatalog::build($summaries, $profiles, $this->getLabel(), $this->streamsChat(), new \DateTimeImmutable(), $served, $this->unservedModelMessage());
     }
+
+    /**
+     * The model IDs this route's data-plane endpoint lists, or null when it
+     * has no listing.
+     *
+     * @return list<string>|null
+     */
+    protected function servedModelIds(): ?array {
+        return null;
+    }
+
+    /** Why a model servedModelIds() leaves out can't be used on this card. */
+    protected function unservedModelMessage(): string {
+        return '';
+    }
+
+    /** Where to go for a model this route does not serve. */
+    abstract protected function otherRouteHint(): string;
 
     /**
      * Both profile types: system-defined (cross-Region, `us.` / `eu.` /
@@ -156,9 +185,10 @@ abstract class AbstractBedrockClaudeProvider extends AbstractAwsClaudeProvider {
 
     protected function modelNotFoundMessage(string $model): string {
         return sprintf(
-            '%s isn\'t available on Bedrock in %s. Check the model or inference profile ID, and that the model is offered in this Region.',
+            '%s isn\'t available on Bedrock in %s. Check the model or inference profile ID, and that the model is offered in this Region. %s',
             $model,
             $this->appValue('region'),
+            $this->otherRouteHint(),
         );
     }
 

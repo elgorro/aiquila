@@ -7,9 +7,11 @@ use Anthropic\Core\Exceptions\APIStatusException;
 use OCA\AIquila\Service\AppSettings;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\Provider\Cloud\AbstractCloudClaudeProvider;
+use OCA\AIquila\Service\Provider\Cloud\BedrockInvokeProvider;
 use OCA\AIquila\Service\Provider\Cloud\BedrockModelCatalog;
 use OCA\AIquila\Service\Provider\Cloud\BedrockProvider;
 use OCA\AIquila\Service\Provider\Cloud\ClaudePlatformAwsProvider;
+use OCA\AIquila\Service\Provider\Cloud\CloudEndpoints;
 use OCA\AIquila\Service\Provider\Cloud\CloudSdk;
 use OCA\AIquila\Service\Provider\Cloud\FoundryProvider;
 use OCA\AIquila\Service\Provider\Cloud\VertexProvider;
@@ -31,6 +33,17 @@ class FixtureBedrockProvider extends BedrockProvider {
     public array $responses = [];
     /** @var list<string> */
     public array $requested = [];
+    /** Mantle's `/v1/models` answer; a throwable by default, as with no listing permission. */
+    public array|\Throwable $mantle;
+
+    protected function callMantleModels(): array {
+        $this->requested[] = 'mantle v1/models';
+        $answer = $this->mantle ?? new \RuntimeException('no Mantle fixture');
+        if ($answer instanceof \Throwable) {
+            throw $answer;
+        }
+        return $answer;
+    }
 
     protected function controlPlaneClient(): BaseClient {
         return (new \ReflectionClass(\Anthropic\Bedrock\Client::class))->newInstanceWithoutConstructor();
@@ -113,7 +126,97 @@ class CloudModelCatalogTest extends TestCase {
             'inference-profiles?SYSTEM_DEFINED',
             'inference-profiles?SYSTEM_DEFINED&page-2',
             'inference-profiles?APPLICATION',
+            'mantle v1/models',
         ], $provider->requested);
+    }
+
+    // ── Which route serves a model (Mantle `/v1/models`) ──────────────────
+
+    /** @param list<string> $ids */
+    private function catalogServing(array $ids): ModelCatalog {
+        $provider = $this->bedrock();
+        $provider->mantle = ['object' => 'list', 'data' => array_map(fn (string $id) => ['id' => $id, 'object' => 'model'], $ids)];
+        $catalog = $provider->fetchModelCatalog();
+        $this->assertNotNull($catalog);
+        $this->assertFalse($catalog->isFailure(), $catalog->error);
+        return $catalog;
+    }
+
+    public function testModelMantleDoesNotListIsUnavailableAndPointsAtInvokeModel(): void {
+        $catalog = $this->catalogServing(['anthropic.claude-opus-5-5', 'openai.gpt-oss-120b']);
+        $sonnet = $catalog->find('anthropic.claude-sonnet-4-5-20250929-v1:0');
+        $this->assertSame(ModelCompatibility::STATUS_UNAVAILABLE, $sonnet?->status);
+        $this->assertFalse($sonnet->isSelectable());
+        $this->assertStringContainsString('isn\'t listed by the Bedrock Mantle endpoint in this Region, so this provider can\'t call it. If Bedrock serves it on bedrock-runtime, use the "Claude on Amazon Bedrock (InvokeModel)" provider.', $sonnet->message);
+    }
+
+    public function testProfilesOfAnUnservedModelAreUnavailableToo(): void {
+        $catalog = $this->catalogServing(['anthropic.claude-opus-5-5']);
+        $profile = $catalog->find('eu.anthropic.claude-haiku-4-5-20251001-v1:0');
+        $this->assertSame(ModelCompatibility::STATUS_UNAVAILABLE, $profile?->status);
+        $this->assertSame(ModelCompatibility::STATUS_UNAVAILABLE, $catalog->find('anthropic.claude-haiku-4-5-20251001-v1:0')?->status);
+    }
+
+    public function testServedModelKeepsItsOwnVerdictAndProfiles(): void {
+        $catalog = $this->catalogServing(['anthropic.claude-opus-5-5', 'anthropic.claude-haiku-4-5-20251001-v1:0']);
+        $this->assertSame(ModelCompatibility::STATUS_OK, $catalog->find('anthropic.claude-haiku-4-5-20251001-v1:0')?->status);
+        $this->assertSame(ModelCompatibility::STATUS_OK, $catalog->find('global.anthropic.claude-opus-5-5')?->status);
+        // Profile-only, and served: still points at its profiles.
+        $this->assertStringContainsString('served only through an inference profile', (string)$catalog->find('anthropic.claude-opus-5-5')?->message);
+    }
+
+    public function testAModelListedOnlyByAProfileIdCountsAsServed(): void {
+        $catalog = $this->catalogServing(['global.anthropic.claude-opus-5-5']);
+        $this->assertSame(ModelCompatibility::STATUS_OK, $catalog->find('eu.anthropic.claude-opus-5-5')?->status);
+        $this->assertSame(ModelCompatibility::STATUS_UNAVAILABLE, $catalog->find('anthropic.claude-haiku-4-5-20251001-v1:0')?->status);
+    }
+
+    public function testAListingWithNoMatchingIdDoesNotFilter(): void {
+        // IDs in a form the control plane never uses: reading them as "serves
+        // nothing" would disable every model.
+        $catalog = $this->catalogServing(['claude-opus-5-5', 'claude-sonnet-5']);
+        $this->assertSame(ModelCompatibility::STATUS_OK, $catalog->find('anthropic.claude-haiku-4-5-20251001-v1:0')?->status);
+    }
+
+    public function testAMantleListingThatFailsOrHasNoDataDoesNotFilter(): void {
+        $provider = $this->bedrock();
+        $provider->mantle = self::apiError(403);
+        $this->assertSame(ModelCompatibility::STATUS_OK, $provider->fetchModelCatalog()?->find('anthropic.claude-haiku-4-5-20251001-v1:0')?->status);
+        $provider->mantle = ['models' => []];
+        $this->assertSame(ModelCompatibility::STATUS_OK, $provider->fetchModelCatalog()?->find('anthropic.claude-haiku-4-5-20251001-v1:0')?->status);
+    }
+
+    public function testRetiredModelStaysRetiredWhenUnserved(): void {
+        $built = BedrockModelCatalog::build([[
+            'modelId' => 'anthropic.claude-old',
+            'modelArn' => 'arn:aws:bedrock:eu-central-1::foundation-model/anthropic.claude-old',
+            'outputModalities' => ['TEXT'],
+            'modelLifecycle' => ['status' => 'LEGACY', 'endOfLifeTime' => '2026-01-01T00:00:00Z'],
+        ], [
+            'modelId' => 'anthropic.claude-new',
+            'modelArn' => 'arn:aws:bedrock:eu-central-1::foundation-model/anthropic.claude-new',
+            'outputModalities' => ['TEXT'],
+        ]], [], 'Bedrock', true, new \DateTimeImmutable('2026-11-15'), ['anthropic.claude-new'], 'is off this route.');
+        $this->assertSame(['anthropic.claude-new'], $built->ids());
+        $this->assertSame(ModelCompatibility::STATUS_RETIRED, $built->hidden[0]->status);
+    }
+
+    public function testMantleRootUrlIsTheRegionalMantleHost(): void {
+        $this->assertSame('https://bedrock-mantle.eu-central-1.api.aws', CloudEndpoints::bedrockMantleRootUrl('eu-central-1'));
+    }
+
+    public function testBedrockNotFoundSentencesPointAtTheOtherRoute(): void {
+        $this->app['region'] = 'eu-central-1';
+        $mantle = new \ReflectionMethod(BedrockProvider::class, 'modelNotFoundMessage');
+        $invoke = new \ReflectionMethod(BedrockInvokeProvider::class, 'modelNotFoundMessage');
+        $this->assertStringEndsWith(
+            'Some models are served only on bedrock-runtime: use the "Claude on Amazon Bedrock (InvokeModel)" provider for them.',
+            $mantle->invoke($this->provider(BedrockProvider::class), 'anthropic.claude-x'),
+        );
+        $this->assertStringEndsWith(
+            'Some models are served only on the Bedrock Mantle endpoint: use the "Claude in Amazon Bedrock" provider for them.',
+            $invoke->invoke($this->provider(BedrockInvokeProvider::class), 'global.anthropic.claude-x'),
+        );
     }
 
     public function testOnDemandModelIsAChatModelWithVisionFromItsModalities(): void {

@@ -8,8 +8,8 @@ Cloud or Azure account, billing and IAM:
 |---|---|---|---|
 | `claude_aws` | Claude Platform on AWS | [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws) (Anthropic-operated) | `aws-external-anthropic.{region}.api.aws` |
 | `claude_gcp` | Claude on Google Cloud (Anthropic managed) | [Claude Models on Google Cloud, Anthropic managed](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed) | `claude.googleapis.com` |
-| `bedrock` | Claude in Amazon Bedrock | [Claude in Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock) — Opus 4.7 and later | `bedrock-mantle.{region}.api.aws/anthropic` |
-| `bedrock_invoke` | Claude on Amazon Bedrock (InvokeModel) | [Bedrock InvokeModel](https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy) — Opus 4.6 and earlier | `bedrock-runtime.{region}.amazonaws.com` |
+| `bedrock` | Claude in Amazon Bedrock | [Claude in Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock) — Opus 4.7 and later; not every model | `bedrock-mantle.{region}.api.aws/anthropic` |
+| `bedrock_invoke` | Claude on Amazon Bedrock (InvokeModel) | [Bedrock InvokeModel](https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy) — Opus 4.6 and earlier, and most newer models | `bedrock-runtime.{region}.amazonaws.com` |
 | `vertex` | Claude on Vertex AI (Google managed) | [Claude Models on Google Cloud, Google managed](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed) | `aiplatform.googleapis.com` and regional hosts |
 | `foundry` | Claude in Microsoft Foundry | [Claude in Microsoft Foundry](https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry) | `{resource}.services.ai.azure.com/anthropic` |
 
@@ -18,6 +18,13 @@ Providers**, can be the instance default or a user's choice, and is subject to
 the same per-provider access lists as every other provider. Chat, streaming, the
 tool loop, vision, PDFs, citations, thinking, effort and prompt caching behave as
 on the Claude API card.
+
+The two Bedrock cards reach different endpoints, and AWS serves most current
+Claude models on both but some on only one. AWS's
+[endpoint availability by model](https://docs.aws.amazon.com/bedrock/latest/userguide/models-endpoint-availability.html)
+table says which. A model served only on `bedrock-runtime` needs the InvokeModel
+card, and one served only on `bedrock-mantle` needs the Claude in Amazon Bedrock
+card.
 
 ## What each platform serves
 
@@ -62,8 +69,9 @@ Where a feature is off:
   model as a `<system-reminder>` block in the user's turn instead.
 - **InvokeModel** — explicit cache breakpoints still go out; only the top-level
   automatic one is left off, because that route rejects it. Requests carry
-  `anthropic_version: bedrock-2023-05-31`: Bedrock serves the SDK's current API
-  version only for Claude 4.7 and later, which this route does not carry.
+  `anthropic_version: bedrock-2023-05-31`, the value AWS documents for
+  InvokeModel: Bedrock does not accept the SDK's current API version for the
+  models numbered 4.6 or lower.
 
 ## Setting one up
 
@@ -158,12 +166,23 @@ shows, and why, is in
 - **Both Bedrock cards** ask the Bedrock control plane
   (`bedrock.{region}.amazonaws.com`) with the card's credentials:
   `ListFoundationModels` for the Anthropic models and `ListInferenceProfiles` for
-  the profiles that reach them. Neither the Mantle nor the runtime endpoint has a
-  models route. A model offered only through an inference profile is shown
-  disabled with its profile IDs, and the profiles are offered instead. Listing
-  needs `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles`. A
-  credential without them, such as a key allowed only on the Mantle endpoint,
-  keeps the free-text field, and the card says why.
+  the profiles that reach them. A model offered only through an inference
+  profile is shown disabled with its profile IDs, and the profiles are offered
+  instead. Listing needs `bedrock:ListFoundationModels` and
+  `bedrock:ListInferenceProfiles`. A credential without them, such as a key
+  allowed only on the Mantle endpoint, keeps the free-text field, and the card
+  says why.
+
+  The control plane does not say which endpoint serves a model. The Claude in
+  Amazon Bedrock card also asks Mantle's
+  [model discovery](https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-mantle.html)
+  (`GET /v1/models` on `bedrock-mantle.{region}.api.aws`). A model that listing
+  leaves out, by its ID or any of its profiles, is shown disabled and points at
+  the InvokeModel card. If that call fails, or none of its IDs matches a
+  control-plane model, the card shows the control-plane list unfiltered.
+  `bedrock-runtime` has no listing, so the InvokeModel card offers every model,
+  and a request for one it does not serve gets the model-not-found sentence
+  pointing at the other card.
 - **Vertex AI** has no call that lists the models enabled for a project and
   location: Model Garden's list is the global catalogue. The card keeps the
   free-text field, an ID the registry does not know is marked "not verified", and

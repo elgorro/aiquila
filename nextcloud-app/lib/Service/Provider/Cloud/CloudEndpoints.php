@@ -109,6 +109,15 @@ final class CloudEndpoints {
         return 'https://bedrock-mantle.' . self::requireAwsRegion($region) . '.api.aws/anthropic';
     }
 
+    /**
+     * The Mantle host root, where `/v1/models` lists what every Mantle API serves.
+     *
+     * @return non-empty-string
+     */
+    public static function bedrockMantleRootUrl(string $region): string {
+        return 'https://bedrock-mantle.' . self::requireAwsRegion($region) . '.api.aws';
+    }
+
     /** @return non-empty-string */
     public static function claudePlatformAwsUrl(string $region): string {
         return 'https://aws-external-anthropic.' . self::requireAwsRegion($region) . '.api.aws';
