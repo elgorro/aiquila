@@ -141,6 +141,9 @@
 					<NcNoteCard type="warning">
 						{{ t('aiquila', 'Your MCP servers must be publicly reachable over HTTPS for this path. Servers on localhost or a private network will not work.') }}
 					</NcNoteCard>
+					<NcNoteCard type="info">
+						{{ t('aiquila', 'Requests that use the connector are not covered by zero data retention: Anthropic keeps the tool definitions and results exchanged with the MCP servers under its standard retention policy. Leave it off where data must not be retained.') }}
+					</NcNoteCard>
 
 					<NcCheckboxRadioSwitch v-model="nativeMcp.enabled">
 						{{ t('aiquila', 'Enable the native MCP connector by default') }}

@@ -21,11 +21,54 @@ Providers report support through `supportsNativeMcp()`:
 
 | Provider | Mechanism |
 |----------|-----------|
-| Claude (Anthropic API), Claude Platform on AWS, Claude on Google Cloud (Anthropic managed) | Beta header `mcp-client-2025-11-20` and the `mcp_servers` parameter on `$client->beta->messages->createStream()`, built by `NativeMcpService::buildServerDefinitions()`. The response carries `mcp_tool_use` and `mcp_tool_result` blocks inline. |
+| Claude (Anthropic API), Claude on Google Cloud (Anthropic managed) | Beta header `mcp-client-2026-09-15` and the `mcp_servers` parameter on `$client->beta->messages->createStream()`, built by `NativeMcpService::buildServerDefinitions()`, with one `mcp_toolset` per server in `tools`. The response carries `mcp_tool_use` and `mcp_tool_result` blocks inline. |
+| Claude Platform on AWS | The same, with beta header `mcp-client-2025-11-20`. The platform does not take the newer header. |
 | Mistral | Pre-registered connectors on the Conversations API, built by `NativeMcpService::buildMistralConnectorTools()` from `mistral_connector_ids`. See [Mistral provider](mistral-provider.md#native-mcp-connector-mistral-connectors--conversations-api). |
 | Bedrock, Vertex AI, Microsoft Foundry, OpenAI-compatible providers | Not supported. The local loop always runs. |
 
 The rest of this page describes the Anthropic path.
+
+## Request shape
+
+Every server in `mcp_servers` must be referenced by exactly one `mcp_toolset`, so
+the request's `tools` holds one per server, with all of its tools enabled:
+
+```json
+"mcp_servers": [{"type": "url", "name": "files", "url": "https://…", "authorization_token": "…"}],
+"tools": [{"type": "mcp_toolset", "mcp_server_name": "files"}]
+```
+
+The server's `name` is its display name, lower-cased, with each run of other
+characters turned into `_`.
+
+`mcp-client-2026-09-15` includes everything `mcp-client-2025-11-20` does and goes in
+its place, never beside it. `ClaudeSDKService::nativeMcpBetas()` picks one per
+platform (`FEATURE_MCP_CLIENT_2026_09_15`).
+
+Under `mcp-client-2026-09-15`, a response that asks a server for its tools starts
+with an `mcp_tool_listing` block, which the API expects back unchanged with the rest
+of the assistant message. AIquila does not send it back. The native path replays the
+conversation as text (`ToolTrace::flatten()`), never as the assistant's blocks, so
+each request lists the servers' tools again.
+
+## Servers added mid-conversation
+
+With `inline-tools-2026-09-15` as well, a conversation can take an MCP server that
+was enabled after it started without changing its `tools`, so the prompt cache still
+hits. `McpToolsetChanges` keeps the toolsets the conversation first declared. A new
+server goes into `mcp_servers` and is offered from that turn on by a system message:
+
+```json
+{"role": "system", "content": [{"type": "tool_addition", "tool": {"type": "tool_definition",
+  "definition": {"type": "mcp_toolset", "mcp_server_name": "calendar"}}}]}
+```
+
+A server that is disabled or renamed starts the state over. See
+[Prompt caching](prompt-caching.md#mcp-servers-on-the-native-connector) for how the
+state is stored and when it starts over. This needs the Claude API and a model that
+takes mid-conversation system messages. Claude Platform on AWS lacks the newer
+header, and Google Cloud (Anthropic managed) lacks the system messages. There, and
+on other models, every turn declares a toolset for each server it sends.
 
 ## When this works
 
@@ -35,8 +78,10 @@ The rest of this page describes the Anthropic path.
   AIquila's reachability probe (admin settings → "Refresh reachability")
   HEADs the URL from the Nextcloud server, which proves the URL resolves
   but does **not** prove Anthropic can reach it.
-- The feature is **beta** and **not Zero Data Retention eligible**.
-  Strict-data-retention deployments must leave the flag off.
+- The feature is **beta** and **not Zero Data Retention eligible**: Anthropic
+  keeps the tool definitions and results exchanged with the MCP servers under its
+  standard retention policy. Strict-data-retention deployments must leave the flag
+  off. The admin settings say so next to the switch.
 - Plaintext `http://` URLs are filtered out of the descriptor list — both
   because Anthropic requires HTTPS and because forwarding a bearer token
   over plaintext leaks credentials.

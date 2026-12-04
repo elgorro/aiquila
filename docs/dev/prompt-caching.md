@@ -190,6 +190,27 @@ after the first user message, `available_tools_limit_exceeded`). It starts over,
 when the conversation moves to a model or provider without the feature. There the
 tools go out as they are, and earlier changes are replayed as text.
 
+### MCP servers on the native connector
+
+On the [native MCP connector](native-mcp-connector.md) the conversation declares one
+`mcp_toolset` per MCP server instead of the tools themselves, and Anthropic lists each
+server's tools. `McpToolsetChanges` keeps those toolsets as the conversation first
+sent them, the same way. It needs `mcp-client-2026-09-15` and
+`inline-tools-2026-09-15`, so it applies on the Claude API, on models that take
+mid-conversation system messages:
+
+- **A server enabled later** is listed in `mcp_servers` and offered by a
+  `tool_addition` that carries its `mcp_toolset` by value. The block is stored and
+  replayed like the local loop's changes.
+- **A server that goes away** starts the state over. Its toolset names it, so it
+  cannot leave `mcp_servers` while the toolset is still declared, and the
+  `tool_removal` reference to a whole toolset is not documented.
+
+`tool_state` holds one kind of state at a time, marked by `kind`. A conversation
+that moves between the local loop and the native connector starts over, and the
+other path's change rows become text. Elsewhere, each turn declares a toolset for
+every server it sends.
+
 Two turns of one conversation can run at once (two tabs, or a retry while a stream
 is still running). Every write of `tool_state` is a compare-and-swap on
 `aiquila_conversations.tool_state_version`, so a turn that planned from a state

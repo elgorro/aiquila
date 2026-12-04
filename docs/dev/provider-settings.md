@@ -196,7 +196,8 @@ which parts of the Claude API besides the Messages endpoint their platform
 serves. `platformFeatures()` lists them — `files_api`, `batches`, `models_api`,
 `native_mcp`, `fast_mode`, `extended_batch_output`, `service_tier`, `metadata`,
 `auto_cache`, `mid_conversation_system`, `server_fallback`, `task_budget`,
-`mid_conversation_tool_changes` — and every code path that touches one asks `hasFeature()` first:
+`mid_conversation_tool_changes`, `inline_tools`, `mcp_client_2026_09_15` — and every
+code path that touches one asks `hasFeature()` first:
 
 - `supportsBatch()` decides whether summaries and coworkers take the Batch API;
 - `supportsFilesApi()` decides whether attachments are uploaded
@@ -209,6 +210,11 @@ serves. `platformFeatures()` lists them — `files_api`, `batches`, `models_api`
 - `mid_conversation_system` decides, together with the model, whether `system`
   messages inside the conversation are sent as such or folded into the user turn
   (see [Prompt caching](prompt-caching.md#context-the-model-learns-mid-conversation)).
+- `mid_conversation_tool_changes`, `inline_tools` and `mcp_client_2026_09_15`
+  decide how a conversation's tools change between turns
+  (see [Prompt caching](prompt-caching.md#tools-that-change-between-turns)), and
+  `mcp_client_2026_09_15` also which header the
+  [native MCP connector](native-mcp-connector.md) sends.
 
 The Claude API card has every feature. The cloud cards switch off what their
 platform lacks; see [Claude on cloud platforms](cloud-providers.md). The same
