@@ -2,10 +2,12 @@
 
 namespace OCA\AIquila\Tests\Unit;
 
+use Anthropic\Beta\AnthropicBeta;
 use Anthropic\Client;
 use Anthropic\Core\Contracts\BaseStream;
 use OCA\AIquila\Service\ClaudeModels;
 use OCA\AIquila\Service\ClaudeSDKService;
+use OCA\AIquila\Service\McpToolsetChanges;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\RequestMetadataService;
 use OCP\ICache;
@@ -33,6 +35,11 @@ class NativeMcpTestableService extends ClaudeSDKService {
     public ?array $lastParams = null;
     public ?array $lastMcpServers = null;
     public bool $shouldThrowOnOpen = false;
+
+    /** @return list<AnthropicBeta> */
+    public function betasFor(array $params): array {
+        return $this->nativeMcpBetas($params);
+    }
 
     public function setStubStream(BaseStream $stream): void {
         $this->stubStream = $stream;
@@ -270,7 +277,7 @@ class ClaudeSDKServiceNativeMcpTest extends TestCase {
         $ref = new \ReflectionMethod(ClaudeSDKService::class, 'callBetaCreateStreamWithMcp');
         $source = implode('', array_slice(file($ref->getFileName()), $ref->getStartLine() - 1, $ref->getEndLine() - $ref->getStartLine() + 1));
         $this->assertStringContainsString('fallbacks: $fallbacks', $source);
-        $this->assertStringContainsString('SERVER_SIDE_FALLBACK_2026_07_01', $source);
+        $this->assertContains(AnthropicBeta::SERVER_SIDE_FALLBACK_2026_07_01, $service->betasFor($service->lastParams));
     }
 
     /** A refusal ends the stream as a refused error, and its partial text is not an answer. */
@@ -321,7 +328,82 @@ class ClaudeSDKServiceNativeMcpTest extends TestCase {
 
         $ref = new \ReflectionMethod(ClaudeSDKService::class, 'callBetaCreateStreamWithMcp');
         $source = implode('', array_slice(file($ref->getFileName()), $ref->getStartLine() - 1, $ref->getEndLine() - $ref->getStartLine() + 1));
-        $this->assertStringContainsString('TASK_BUDGETS_2026_03_13', $source);
+        $this->assertContains(AnthropicBeta::TASK_BUDGETS_2026_03_13, $service->betasFor($service->lastParams));
         $this->assertStringContainsString("'taskBudget'", $source);
+    }
+
+    /**
+     * Every server in mcp_servers is referenced by exactly one mcp_toolset,
+     * or the API refuses the request. The system prompt's breakpoint covers
+     * them, so they carry no cache_control of their own.
+     */
+    public function testEachServerIsReferencedByOneToolset(): void {
+        $service = new NativeMcpTestableService($this->config, $this->logger, $this->credentials, $this->cacheFactory, $this->requestMetadata);
+        $service->setStubStream($this->streamFromEvents([]));
+        iterator_to_array($service->chatWithNativeMcp(
+            messages: [['role' => 'user', 'content' => 'hi']],
+            mcpServers: [
+                ['type' => 'url', 'url' => 'https://a.example/mcp', 'name' => 'files'],
+                ['type' => 'url', 'url' => 'https://b.example/mcp', 'name' => 'calendar'],
+            ],
+            system: 'be helpful',
+            userId: 'alice',
+        ), false);
+
+        $this->assertSame(McpToolsetChanges::toolsets(['files', 'calendar']), $service->lastParams['tools']);
+    }
+
+    /** A conversation's declared toolsets go out as given, not rebuilt from the servers. */
+    public function testAConversationsToolsetsAreSentAsGiven(): void {
+        $service = new NativeMcpTestableService($this->config, $this->logger, $this->credentials, $this->cacheFactory, $this->requestMetadata);
+        $service->setStubStream($this->streamFromEvents([]));
+        iterator_to_array($service->chatWithNativeMcp(
+            messages: [['role' => 'user', 'content' => 'hi']],
+            mcpServers: [
+                ['type' => 'url', 'url' => 'https://a.example/mcp', 'name' => 'files'],
+                ['type' => 'url', 'url' => 'https://b.example/mcp', 'name' => 'calendar'],
+            ],
+            userId: 'alice',
+            options: ['mcp_toolsets' => McpToolsetChanges::toolsets(['files'])],
+        ), false);
+
+        $this->assertSame(McpToolsetChanges::toolsets(['files']), $service->lastParams['tools']);
+        $this->assertArrayNotHasKey('mcp_toolsets', $service->lastParams);
+    }
+
+    /** The successor header includes the old one and goes in its place, never beside it. */
+    public function testTheSuccessorHeaderReplacesTheOldOne(): void {
+        $service = new NativeMcpTestableService($this->config, $this->logger, $this->credentials, $this->cacheFactory, $this->requestMetadata);
+
+        $betas = $service->betasFor([]);
+
+        $this->assertSame([AnthropicBeta::MCP_CLIENT_2026_09_15], $betas);
+    }
+
+    /** A toolset added by value needs inline-tools on the request that adds it and every one that replays it. */
+    public function testAnAddedToolsetNeedsInlineTools(): void {
+        $service = new NativeMcpTestableService($this->config, $this->logger, $this->credentials, $this->cacheFactory, $this->requestMetadata);
+        $addition = McpToolsetChanges::plan(McpToolsetChanges::plan(null, ['files'])['state'], ['files', 'calendar'])['blocks'];
+
+        $betas = $service->betasFor(['messages' => [
+            ['role' => 'user', 'content' => 'hi'],
+            ['role' => 'system', 'content' => $addition],
+        ]]);
+
+        $this->assertSame([AnthropicBeta::MCP_CLIENT_2026_09_15, AnthropicBeta::INLINE_TOOLS_2026_09_15], $betas);
+    }
+
+    /** Fast mode, refusal fallback and task budgets each add their flag. */
+    public function testTheOtherFlagsAccumulate(): void {
+        $service = new NativeMcpTestableService($this->config, $this->logger, $this->credentials, $this->cacheFactory, $this->requestMetadata);
+
+        $betas = $service->betasFor(['speed' => 'fast', 'fallbacks' => 'default', 'task_budget' => 50000]);
+
+        $this->assertSame([
+            AnthropicBeta::MCP_CLIENT_2026_09_15,
+            AnthropicBeta::FAST_MODE_2026_02_01,
+            AnthropicBeta::SERVER_SIDE_FALLBACK_2026_07_01,
+            AnthropicBeta::TASK_BUDGETS_2026_03_13,
+        ], $betas);
     }
 }

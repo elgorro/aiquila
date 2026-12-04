@@ -48,6 +48,7 @@ class ClaudePlatformGoogleCloudProvider extends AbstractGoogleClaudeProvider {
             self::FEATURE_BATCHES => true,
             self::FEATURE_MODELS_API => true,
             self::FEATURE_NATIVE_MCP => true,
+            self::FEATURE_MCP_CLIENT_2026_09_15 => true,
             self::FEATURE_FAST_MODE => true,
             self::FEATURE_METADATA => true,
             // Server-side refusal fallback is in beta here as on the Claude API.
