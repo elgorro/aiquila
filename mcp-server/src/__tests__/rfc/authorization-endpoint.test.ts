@@ -287,6 +287,51 @@ describe('the sign-in page', () => {
     expect(s.nc.flows.get(token)?.deviceName).toBe('AIquila MCP (RFC test client)');
   });
 
+  describe('MCP 2026-07-28, Authorization › Security Considerations › Localhost Redirect URI Risks', () => {
+    const WARNING = 'Any program on this device can use this name';
+
+    it('SHOULD warn when every registered redirect URI is loopback (RFC 8252 §8.6)', async () => {
+      const own = await register(s, {
+        redirect_uris: ['http://127.0.0.1:9999/callback', 'http://localhost/cb', 'http://[::1]/cb'],
+      });
+      const res = await fetch(
+        authorizeUrl(validParams({ client_id: own.client_id, redirect_uri: 'http://localhost/cb' }))
+      );
+      const html = await res.text();
+      expect(html).toContain(WARNING);
+      expect(html).toContain('<code>localhost</code>');
+    });
+
+    it('the warning persists on the reloads of the waiting page', async () => {
+      const first = await fetch(authorizeUrl(validParams()));
+      const { flowId } = flowPage(await first.text());
+      const reload = await fetch(`${s.base}/auth/flow/${flowId}`, {
+        headers: { cookie: cookieHeader(first) },
+        redirect: 'manual',
+      });
+      expect(await reload.text()).toContain(WARNING);
+    });
+
+    it('does not warn for a client with any non-loopback redirect URI', async () => {
+      const own = await register(s, {
+        redirect_uris: [REDIRECT_URI, 'https://claude.ai/api/mcp/auth_callback'],
+      });
+      for (const uri of [REDIRECT_URI, 'https://claude.ai/api/mcp/auth_callback']) {
+        const res = await fetch(
+          authorizeUrl(validParams({ client_id: own.client_id, redirect_uri: uri }))
+        );
+        const html = await res.text();
+        expect(html, uri).toContain('Redirecting to:');
+        expect(html, uri).not.toContain(WARNING);
+      }
+    });
+
+    it('MUST display the redirect URI hostname', async () => {
+      const html = await (await fetch(authorizeUrl(validParams()))).text();
+      expect(html).toContain(`<code>${REDIRECT_URI}</code>`);
+    });
+  });
+
   it('an unknown or malformed flow id is refused', async () => {
     for (const id of ['x'.repeat(43), 'not-a-flow']) {
       const res = await fetch(`${s.base}/auth/flow/${id}`, { redirect: 'manual' });

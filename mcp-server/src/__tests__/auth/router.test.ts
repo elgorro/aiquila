@@ -325,6 +325,38 @@ describe('/authorize', () => {
     expect(fetchDocument).toHaveBeenCalledTimes(1);
   });
 
+  it('warns on the sign-in page for a CIMD client that only redirects to loopback', async () => {
+    const LOOPBACK_CIMD = 'https://cli.example.org/oauth/client.json';
+    fetchDocument.mockResolvedValueOnce({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_id: LOOPBACK_CIMD,
+        client_name: 'Some CLI',
+        redirect_uris: ['http://127.0.0.1/callback'],
+        token_endpoint_auth_method: 'none',
+      }),
+    });
+    const res = await authorize({
+      ...valid,
+      client_id: LOOPBACK_CIMD,
+      redirect_uri: 'http://127.0.0.1:43123/callback',
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('runs on this device');
+    expect(html).toContain('<code>127.0.0.1:43123</code>');
+  });
+
+  it('does not warn for a CIMD client with an https redirect', async () => {
+    const res = await authorize({
+      ...valid,
+      client_id: CIMD_CLIENT,
+      redirect_uri: 'https://app.example.org/callback',
+    });
+    expect(await res.text()).not.toContain('runs on this device');
+  });
+
   it('refuses a CIMD client_id pointing at cloud metadata, with no outbound request', async () => {
     const store = new ClientsStore({ clientIdDocuments: new ClientIdDocumentResolver() });
     const own = await serve();

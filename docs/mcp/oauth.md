@@ -552,6 +552,14 @@ come from the environment, so they are not affected.
   completes only when that cookie comes back, so a flow started by someone else issues no code
   (login CSRF, RFC 6749 §10.12). A script that drives the flow with `curl` must keep cookies
   between `/authorize` and `/auth/flow/…` (`-c` / `-b`).
+- **The sign-in page warns about clients that only redirect to this device.** It always
+  shows the redirect URI. When every redirect URI a client registered is loopback
+  (`127.0.0.1`, `[::1]`, `localhost`), whether by dynamic registration or a Client ID
+  Metadata Document, it also says that the application runs on this device, that any
+  program here can use that name, and that you should continue only if you started the
+  sign-in yourself. A metadata document cannot stop a local process from presenting another
+  client's `client_id` and receiving the code on its own loopback port (MCP `2026-07-28`,
+  Authorization › Security Considerations › Localhost Redirect URI Risks; RFC 8252 §8.6).
 - **Granting access is a decision on Nextcloud's page.** Like any device-style sign-in (see
   RFC 8628 §5.4), someone could start a flow and send you its Nextcloud link. Nextcloud's
   grant page names the requesting device, `AIquila MCP (<client>)`: grant access only to
