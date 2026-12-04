@@ -30,6 +30,7 @@ import {
 } from './login-flow.js';
 import type { NextcloudUserCredential } from '../nc-context.js';
 import { looksLikeClientIdUrl } from './cimd.js';
+import { isLoopbackRedirect } from './redirect-uri.js';
 import { isInternalToken } from './internal-token.js';
 import { grantScopes, REQUIRED_SCOPES } from './scopes.js';
 import { LOGIN_STYLESHEET_PATH } from './login-page-css.js';
@@ -163,6 +164,8 @@ export type FlowPage =
       kind: 'waiting';
       clientName?: string;
       redirectUri: string;
+      /** Every redirect URI the client registered is loopback; see loopbackOnly(). */
+      loopbackOnly?: boolean;
       loginUrl: string;
       scope?: string;
       flowId: string;
@@ -187,6 +190,7 @@ export function renderFlowPage(page: FlowPage): string {
       <strong>${page.clientName ? escapeHtml(page.clientName) : 'An application'}</strong> is requesting access to your Nextcloud account.
       ${page.scope ? `<span class="detail">Scopes: <code>${escapeHtml(page.scope)}</code></span>` : ''}
       <span class="detail">Redirecting to: <code>${escapeHtml(page.redirectUri)}</code></span>
+      ${page.loopbackOnly ? `<span class="detail warning"><strong>Check before you continue:</strong> this application runs on this device and receives the sign-in at <code>${escapeHtml(redirectHost(page.redirectUri))}</code>. Any program on this device can use this name, so continue only if you started this sign-in yourself.</span>` : ''}
     </div>
     <p>Sign in on your Nextcloud and grant access. This page continues on its own once you have.</p>
     <a class="button" href="${escapeHtml(page.loginUrl)}" target="_blank" rel="noopener noreferrer">Open Nextcloud</a>`;
@@ -208,6 +212,37 @@ export function renderFlowPage(page: FlowPage): string {
   </div>
 </body>
 </html>`;
+}
+
+/** The host[:port] of a redirect URI, for the loopback warning. */
+function redirectHost(uri: string): string {
+  try {
+    return new URL(uri).host;
+  } catch {
+    return uri;
+  }
+}
+
+/**
+ * Whether every redirect URI the client registered is loopback. Any local
+ * process can listen on a loopback port and present another client's
+ * metadata, so the consent page warns about such clients: MCP 2026-07-28,
+ * Authorization › Security Considerations › Localhost Redirect URI Risks
+ * ("SHOULD display additional warnings for localhost-only redirect URIs"),
+ * and RFC 8252 §8.6 (client impersonation).
+ */
+export function loopbackOnly(client: OAuthClientInformationFull): boolean {
+  const uris = client.redirect_uris ?? [];
+  return (
+    uris.length > 0 &&
+    uris.every((uri) => {
+      try {
+        return isLoopbackRedirect(new URL(String(uri)));
+      } catch {
+        return false;
+      }
+    })
+  );
 }
 
 // Access tokens are valid for 1 hour; refresh tokens handle longer sessions.
@@ -278,6 +313,7 @@ interface PendingFlow {
   flow: StartedFlow;
   clientId: string;
   clientName?: string;
+  loopbackOnly: boolean;
   params: AuthorizationParams;
   expiresAt: number;
   lastPolledAt: number;
@@ -335,6 +371,7 @@ export class NextcloudOAuthProvider {
     res: Response
   ): Promise<void> {
     const clientName = clientDisplayName(client);
+    const isLoopbackOnly = loopbackOnly(client);
     const fromAddress = params.clientAddress
       ? [...this.flows.values()].filter((f) => f.params.clientAddress === params.clientAddress)
           .length
@@ -362,6 +399,7 @@ export class NextcloudOAuthProvider {
       flow,
       clientId: client.client_id,
       clientName,
+      loopbackOnly: isLoopbackOnly,
       params,
       expiresAt: Date.now() + FLOW_TTL_MS,
       lastPolledAt: 0,
@@ -371,6 +409,7 @@ export class NextcloudOAuthProvider {
       kind: 'waiting',
       clientName,
       redirectUri: params.redirectUri,
+      loopbackOnly: isLoopbackOnly,
       loginUrl: flow.loginUrl,
       scope: params.scopes.join(' ') || undefined,
       flowId,
@@ -426,6 +465,7 @@ export class NextcloudOAuthProvider {
         kind: 'waiting',
         clientName: pending.clientName,
         redirectUri: pending.params.redirectUri,
+        loopbackOnly: pending.loopbackOnly,
         loginUrl: pending.flow.loginUrl,
         scope: pending.params.scopes.join(' ') || undefined,
         flowId,

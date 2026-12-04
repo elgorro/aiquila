@@ -13,6 +13,8 @@ h1 { font-size: 1.3rem; margin: 0 0 .25rem; }
 .consent-banner { background: #eef6fc; border: 1px solid #b3d7f0; border-radius: 4px; padding: .75rem 1rem; margin-bottom: 1.25rem; font-size: .85rem; color: #333; line-height: 1.6; }
 .consent-banner strong { color: #0082c9; }
 .consent-banner .detail { display: block; margin-top: .25rem; }
+.consent-banner .warning { background: #fff4e5; border-left: 3px solid #e9a23b; padding: .4rem .6rem; margin-top: .6rem; }
+.consent-banner .warning strong { color: #8a5300; }
 .consent-banner code { background: #d6ecf9; border-radius: 3px; padding: 0 .3em; font-size: .85em; word-break: break-all; }
 p { font-size: .9rem; line-height: 1.5; color: #333; }
 .button { display: block; box-sizing: border-box; width: 100%; padding: .65rem; background: #0082c9; color: #fff; border-radius: 4px; font-size: 1rem; text-align: center; text-decoration: none; }
