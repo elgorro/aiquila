@@ -49,6 +49,18 @@ describe('Note Tools', () => {
       expect(result.content[0].text).toContain('Notes (2)');
     });
 
+    it('lists a note without a modified date', async () => {
+      mockFetchNotesAPI.mockResolvedValue([
+        { id: 1, title: 'Dated', modified: 1734220800 },
+        { id: 2, title: 'Undated' },
+      ]);
+      const { listNotesTool } = await import('../tools/apps/notes.js');
+      const result = await listNotesTool.handler({});
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain('[1] Dated — modified: 2024-12-15T00:00:00.000Z');
+      expect(result.content[0].text).toMatch(/\[2\] Undated$/m);
+    });
+
     it('should filter notes by search term', async () => {
       mockFetchNotesAPI.mockResolvedValue([
         {
@@ -139,6 +151,16 @@ describe('Note Tools', () => {
       const { createNoteTool } = await import('../tools/apps/notes.js');
       const result = await createNoteTool.handler({ title: 'Bare', content: '' });
       expect(expectStructured(result, createNoteTool)).toMatchObject({ id: 13, etag: null });
+    });
+
+    it('shows a note without a modified date instead of failing', async () => {
+      mockFetchNotesAPI.mockResolvedValue({ id: 14, title: 'Undated' });
+      const { createNoteTool } = await import('../tools/apps/notes.js');
+      const result = await createNoteTool.handler({ title: 'Undated', content: '' });
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain('Note created: [14] Undated');
+      expect(result.content[0].text).not.toContain('modified');
+      expect(expectStructured(result, createNoteTool)).toMatchObject({ id: 14, modified: null });
     });
   });
 

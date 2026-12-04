@@ -17,14 +17,17 @@ const notesStatusMap: Record<number, string> = {
 };
 
 function formatNote(note: Note): string {
-  const date = new Date(note.modified * 1000).toISOString();
+  // A note without `modified` (or with a non-numeric one) is shown without a
+  // date; new Date(NaN).toISOString() would throw RangeError.
+  const ms = typeof note.modified === 'number' ? note.modified * 1000 : NaN;
+  const date = Number.isFinite(ms) ? new Date(ms).toISOString() : null;
   const flags = [note.favorite ? 'favorite' : null, note.readonly ? 'readonly' : null]
     .filter(Boolean)
     .join(', ');
   const meta = [note.category ? `category: ${note.category}` : null, flags || null]
     .filter(Boolean)
     .join(' | ');
-  return `[${note.id}] ${note.title}${meta ? ` (${meta})` : ''} — modified: ${date}`;
+  return `[${note.id}] ${note.title}${meta ? ` (${meta})` : ''}${date ? ` — modified: ${date}` : ''}`;
 }
 
 /** A note as Notes API v1 returns it (GET/POST /notes). */

@@ -495,32 +495,6 @@ describe('MCP Tools', () => {
     });
   });
 
-  describe('create_task', () => {
-    it('should generate valid VTODO', () => {
-      const uid = 'test-123';
-      const title = 'Buy groceries';
-      const description = 'Milk, eggs, bread';
-      const due = '20241225';
-
-      let vtodo = `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//AIquila//MCP//EN
-BEGIN:VTODO
-UID:${uid}
-DTSTAMP:20241201T120000Z
-SUMMARY:${title}`;
-      if (description) vtodo += `\nDESCRIPTION:${description}`;
-      if (due) vtodo += `\nDUE;VALUE=DATE:${due}`;
-      vtodo += `\nEND:VTODO\nEND:VCALENDAR`;
-
-      expect(vtodo).toContain('BEGIN:VCALENDAR');
-      expect(vtodo).toContain('SUMMARY:Buy groceries');
-      expect(vtodo).toContain('DESCRIPTION:Milk, eggs, bread');
-      expect(vtodo).toContain('DUE;VALUE=DATE:20241225');
-      expect(vtodo).toContain('END:VCALENDAR');
-    });
-  });
-
   describe('create_recipe', () => {
     it('should create recipe folder and recipe.json', async () => {
       mockClient.getDirectoryContents.mockResolvedValue([]);
@@ -608,19 +582,6 @@ SUMMARY:${title}`;
       expect(writtenJson.keywords).toBe('test,simple');
       expect(writtenJson.id).toBeDefined();
       expect(writtenJson.dateCreated).toBeDefined();
-    });
-  });
-
-  describe('create_note', () => {
-    it('should generate markdown note', () => {
-      const title = 'Meeting Notes';
-      const noteContent = 'Discussed project timeline';
-
-      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      const content = `# ${title}\n\n${noteContent}`;
-
-      expect(slug).toBe('meeting-notes');
-      expect(content).toBe('# Meeting Notes\n\nDiscussed project timeline');
     });
   });
 });
