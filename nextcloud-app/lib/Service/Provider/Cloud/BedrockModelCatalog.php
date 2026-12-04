@@ -24,7 +24,14 @@ use OCA\AIquila\Service\Provider\ModelCompatibility;
  *
  * A model whose `inferenceTypesSupported` lacks `ON_DEMAND` cannot be called
  * by its bare id; its profiles are offered instead and the bare id says so.
- * Every verdict comes from these fields — nothing is read from the id.
+ *
+ * Neither listing says which data-plane endpoint serves a model, and the two
+ * Bedrock routes serve overlapping but different sets
+ * (https://docs.aws.amazon.com/bedrock/latest/userguide/models-endpoint-availability.html).
+ * A route that can list what it serves passes those IDs as $served; a model
+ * neither listed by ID nor through one of its profiles is then shown as
+ * unavailable on this route. Every verdict comes from these listings —
+ * nothing is read from the id.
  */
 final class BedrockModelCatalog {
     public const SOURCE = 'bedrock-control-plane';
@@ -35,8 +42,15 @@ final class BedrockModelCatalog {
      *                                            types; null when they could not be listed
      * @param bool $streams whether the provider streams chat, so a model
      *                      without `responseStreamingSupported` gets a note
+     * @param list<string>|null $served the IDs the route's own endpoint lists;
+     *                                  null when it has no listing or it failed.
+     *                                  Ignored when none of them matches a listed
+     *                                  model or profile: the IDs are then in a
+     *                                  form this cannot read, and filtering on
+     *                                  them would disable every model.
+     * @param string $unservedWhy the sentence for a model $served leaves out
      */
-    public static function build(array $models, ?array $profiles, string $providerLabel, bool $streams, \DateTimeImmutable $now): ModelCatalog {
+    public static function build(array $models, ?array $profiles, string $providerLabel, bool $streams, \DateTimeImmutable $now, ?array $served = null, string $unservedWhy = ''): ModelCatalog {
         $byArn = [];
         foreach ($models as $model) {
             if (is_string($model['modelArn'] ?? null)) {
@@ -44,6 +58,7 @@ final class BedrockModelCatalog {
             }
         }
         $profilesFor = self::profilesByModelArn($profiles ?? [], $byArn);
+        $servedSet = self::servedSet($served, $models, $profilesFor);
 
         $listed = [];
         $retired = [];
@@ -61,6 +76,15 @@ final class BedrockModelCatalog {
                 continue;
             }
             $profileIds = array_keys($profilesFor[$arn] ?? []);
+            if ($servedSet !== null && !self::isServed($id, $profileIds, $servedSet)) {
+                // Off this route, the bare id and every profile fail alike.
+                foreach ([$id => $verdict, ...self::profileVerdicts($profilesFor[$arn] ?? [], $model, $streams, $now)] as $offId => $offVerdict) {
+                    $listed[] = $offVerdict->isSelectable()
+                        ? ModelCompatibility::unavailable((string)$offId, $offVerdict->label, $unservedWhy)
+                        : $offVerdict;
+                }
+                continue;
+            }
             if ($verdict->isSelectable() && !self::onDemand($model)) {
                 $verdict = ModelCompatibility::unavailable(
                     $id,
@@ -73,8 +97,8 @@ final class BedrockModelCatalog {
             $listed[] = $verdict;
 
             // Each profile is the same model reached through other Regions.
-            foreach ($profilesFor[$arn] ?? [] as $profileId => $profileLabel) {
-                $listed[] = self::assess($profileId, $profileLabel, $model, $streams, $now);
+            foreach (self::profileVerdicts($profilesFor[$arn] ?? [], $model, $streams, $now) as $profileVerdict) {
+                $listed[] = $profileVerdict;
             }
         }
 
@@ -85,6 +109,64 @@ final class BedrockModelCatalog {
             'Check the model or inference profile ID, and that it is offered in this Region.',
             $retired,
         );
+    }
+
+    /**
+     * @param array<string, string> $profiles profile id → name
+     * @param array<array-key, mixed> $model
+     * @return array<string, ModelCompatibility> profile id → verdict
+     */
+    private static function profileVerdicts(array $profiles, array $model, bool $streams, \DateTimeImmutable $now): array {
+        $out = [];
+        foreach ($profiles as $profileId => $profileLabel) {
+            $out[$profileId] = self::assess($profileId, $profileLabel, $model, $streams, $now);
+        }
+        return $out;
+    }
+
+    /**
+     * $served as a set, or null when it should not filter: absent, or sharing
+     * no ID with the control plane's models and profiles.
+     *
+     * @param list<string>|null $served
+     * @param list<array<array-key, mixed>> $models
+     * @param array<string, array<string, string>> $profilesFor
+     * @return array<string, true>|null
+     */
+    private static function servedSet(?array $served, array $models, array $profilesFor): ?array {
+        if ($served === null) {
+            return null;
+        }
+        $set = array_fill_keys($served, true);
+        foreach ($models as $model) {
+            if (is_string($model['modelId'] ?? null) && isset($set[$model['modelId']])) {
+                return $set;
+            }
+        }
+        foreach ($profilesFor as $profiles) {
+            foreach (array_keys($profiles) as $profileId) {
+                if (isset($set[$profileId])) {
+                    return $set;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param list<string> $profileIds
+     * @param array<string, true> $served
+     */
+    private static function isServed(string $id, array $profileIds, array $served): bool {
+        if (isset($served[$id])) {
+            return true;
+        }
+        foreach ($profileIds as $profileId) {
+            if (isset($served[$profileId])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @param array<array-key, mixed> $model */
