@@ -342,6 +342,40 @@ describe('Cowork Tools', () => {
       expect(res.content[0].text).toContain('Run finished: error — processed 0/10, 10 failed.');
       expect(res.content[0].text).toContain('⚠ All 10 item(s) failed');
     });
+
+    it('reports skipped items next to failed ones', async () => {
+      mockFetchAiquilaAPI.mockResolvedValue({
+        id: 4,
+        coworkerId: 7,
+        status: 'success',
+        itemsTotal: 10,
+        itemsProcessed: 3,
+        itemsFailed: 3,
+        itemsSkipped: 4,
+        startedAt: 1700000000,
+        finishedAt: 1700000050,
+      });
+      const res = await runCoworkerTool.handler({ id: 7 });
+      expect(res.content[0].text).toContain('processed 3/10, 3 failed, 4 skipped.');
+    });
+
+    it('omits skipped items when there are none or the app does not report them', async () => {
+      const base = {
+        id: 5,
+        coworkerId: 7,
+        status: 'success',
+        itemsTotal: 2,
+        itemsProcessed: 2,
+        startedAt: 1700000000,
+        finishedAt: 1700000050,
+      };
+      for (const run of [{ ...base, itemsSkipped: 0 }, base]) {
+        mockFetchAiquilaAPI.mockResolvedValue(run);
+        const res = await runCoworkerTool.handler({ id: 7 });
+        expect(res.content[0].text).toContain('processed 2/2.');
+        expect(res.content[0].text).not.toContain('skipped');
+      }
+    });
   });
 
   describe('get_coworker_runs', () => {
@@ -440,6 +474,23 @@ describe('Cowork Tools', () => {
       expect(out).toContain('Provider timeout');
       expect(out).toContain('[info] /Photos/a.jpg: Tagged: beach');
       expect(out).toContain('Log (2 entries)');
+    });
+
+    it('shows skipped items in the run line', async () => {
+      mockFetchAiquilaAPI.mockResolvedValue({
+        id: 6,
+        coworkerId: 7,
+        status: 'success',
+        itemsTotal: 5,
+        itemsProcessed: 3,
+        itemsFailed: 0,
+        itemsSkipped: 2,
+        startedAt: 1700000000,
+        finishedAt: 1700000010,
+        log: [],
+      });
+      const res = await getCoworkerRunTool.handler({ id: 7, runId: 6 });
+      expect(res.content[0].text).toContain('#6 success — 3/5, 2 skipped');
     });
 
     it('explains a 404', async () => {
