@@ -326,7 +326,7 @@ class ChatControllerTest extends TestCase {
         $this->assertArrayHasKey('error', $response->getData());
     }
 
-    public function testSummarizeDelegatesToClaudeService(): void {
+    public function testSummarizeDelegatesToClaudeServiceAndRecordsUsage(): void {
         $this->claude = $this->createMock(ClaudeSDKService::class);
         $this->buildCtrl();
 
@@ -340,5 +340,9 @@ class ChatControllerTest extends TestCase {
         $response = $this->ctrl->summarize('Long text to summarize.');
         $this->assertEquals(200, $response->getStatus());
         $this->assertEquals(['response' => 'Summary here.'], $response->getData());
+        $this->assertCount(1, $this->usageRecorded);
+        $this->assertSame('testuser', $this->usageRecorded[0][0]);
+        $this->assertSame(['response' => 'Summary here.'], $this->usageRecorded[0][2]);
+        $this->assertSame(UsageStatService::TYPE_API, $this->usageRecorded[0][3]);
     }
 }

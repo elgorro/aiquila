@@ -436,7 +436,7 @@ class ChatController extends Controller {
             return $this->clientError(413, 'Content too large. Maximum size is ' . (self::MAX_CONTENT_LENGTH / (1024 * 1024)) . 'MB');
         }
 
-        $result = $this->provider()->summarize($content, $this->userId);
+        $result = $this->counted($this->provider()->summarize($content, $this->userId));
         return new JSONResponse($result);
     }
 

@@ -96,7 +96,7 @@ class AIquilaService implements IAIquila {
         ]);
 
         try {
-            return $this->claudeSDKService->summarize($content, $userId);
+            return $this->counted($this->claudeSDKService->summarize($content, $userId), $userId);
         } catch (\Exception $e) {
             $this->logger->error('AIquila: Exception in summarize()', ['exception' => $e->getMessage()]);
             return ['error' => 'Internal error: ' . $e->getMessage()];
