@@ -51,6 +51,16 @@ cd nextcloud-app && composer psalm
 `OC\` classes the app touches are stubbed in `tests/stubs/`. There is no baseline — fix
 findings rather than adding one.
 
+## Nextcloud app — frontend lint and tests
+
+The Vue frontend is linted with `@nextcloud/eslint-config` and **CI fails on any error**
+(no baseline, as with Psalm). Component tests are Vitest in `src/__tests__/`:
+
+```bash
+cd nextcloud-app && npm run lint   # npm run lint:fix applies what it can
+cd nextcloud-app && npm test
+```
+
 ## Nextcloud app — OpenAPI spec
 
 The specs are **OpenAPI 3.1.0** (JSON Schema 2020-12). `composer openapi` runs

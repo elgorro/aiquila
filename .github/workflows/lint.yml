@@ -4,7 +4,8 @@ name: Lint
 # check, and a required check that never runs is never reported — GitHub then
 # blocks the PR forever on "Expected — Waiting for status to be reported".
 # So the job always runs, and decides internally whether there is anything to
-# lint. A PR that touches no MCP server code reports green in a few seconds.
+# lint. A PR that touches neither the MCP server nor the Nextcloud frontend
+# reports green in a few seconds.
 on:
   pull_request:
     branches: [main]
@@ -23,37 +24,50 @@ jobs:
           # Needed to diff against the base commit.
           fetch-depth: 0
 
-      # Mirrors the path filter this workflow used to carry on its trigger:
-      # mcp-server/**, excluding Markdown and tests/.
-      - name: Detect MCP server changes
+      # One flag per component. MCP server: mcp-server/**, excluding Markdown
+      # and tests/. Nextcloud frontend: the Vue sources and the files that
+      # configure their lint. A workflow change lints both.
+      - name: Detect changes
         id: filter
         working-directory: ${{ github.workspace }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          changed=$(git diff --name-only "$BASE_SHA" HEAD \
+          files=$(git diff --name-only "$BASE_SHA" HEAD)
+          all=false
+          if printf '%s\n' "$files" | grep -qE '^\.github/workflows/'; then all=true; fi
+
+          changed=$(printf '%s\n' "$files" \
             | { grep -E '^mcp-server/' || true; } \
             | { grep -vE '\.md$' || true; } \
             | { grep -vE '/tests/' || true; })
+          frontend=$(printf '%s\n' "$files" \
+            | { grep -E '^nextcloud-app/(src/|package(-lock)?\.json$|[^/]+\.config\.js$)' || true; })
 
-          if [ -n "$changed" ]; then
+          if [ -n "$changed" ] || [ "$all" = true ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "Linting. Changed MCP server files:" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            echo "$changed" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            echo "Linting the MCP server." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "No MCP server changes — nothing to lint." >> "$GITHUB_STEP_SUMMARY"
+            echo "No MCP server changes — nothing to lint there." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$frontend" ] || [ "$all" = true ]; then
+            echo "nextcloud=true" >> "$GITHUB_OUTPUT"
+            echo "Linting the Nextcloud frontend." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "nextcloud=false" >> "$GITHUB_OUTPUT"
+            echo "No Nextcloud frontend changes — nothing to lint there." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Setup Node.js
-        if: steps.filter.outputs.changed == 'true'
+        if: steps.filter.outputs.changed == 'true' || steps.filter.outputs.nextcloud == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '26'
           cache: 'npm'
-          cache-dependency-path: mcp-server/package-lock.json
+          cache-dependency-path: |
+            mcp-server/package-lock.json
+            nextcloud-app/package-lock.json
 
       - name: Install dependencies
         if: steps.filter.outputs.changed == 'true'
@@ -72,3 +86,15 @@ jobs:
       - name: Check Prettier formatting
         if: steps.filter.outputs.changed == 'true'
         run: npx prettier --check src/
+
+      # @nextcloud/eslint-config covers style too, so there is no separate
+      # Prettier step for the frontend.
+      - name: Install Nextcloud frontend dependencies
+        if: steps.filter.outputs.nextcloud == 'true'
+        working-directory: nextcloud-app
+        run: npm ci
+
+      - name: Run ESLint (Nextcloud frontend)
+        if: steps.filter.outputs.nextcloud == 'true'
+        working-directory: nextcloud-app
+        run: npm run lint

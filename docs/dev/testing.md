@@ -8,6 +8,7 @@ AIquila is tested in layers. Each layer answers a question the one below it cann
 |---|---|---|---|
 | MCP server unit tests | `mcp-server/src/__tests__/` | mocks, and a fake Nextcloud for the [RFC suite](mcp-server-architecture.md) | `npm test` |
 | Nextcloud app unit tests | `nextcloud-app/tests/Unit/` | `nextcloud/ocp` interfaces, mocked mappers | `composer test` |
+| Nextcloud frontend component tests | `nextcloud-app/src/__tests__/` | mocked API modules, happy-dom | `npm test` |
 | Nextcloud app integration tests | `nextcloud-app/tests/Integration/` | a real Nextcloud and its database (the dev stack) | `composer test:integration` |
 | MCP end-to-end scripts | `docker/standalone/scripts/` | a live MCP server and Nextcloud | `make test-oauth`, `make test-tools`, `make test-mcp-protocol` |
 | Hetzner integration test | `hetzner/scripts/integration-test.ts` | two freshly provisioned servers | [Hetzner Integration Test](../hetzner/integration-test.md) |

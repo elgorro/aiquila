@@ -7,7 +7,7 @@ AIquila uses GitHub Actions for continuous integration and deployment.
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
 | `test.yml` | PR to main | Run tests, per component |
-| `lint.yml` | PR to main | ESLint, type check and Prettier on the MCP server |
+| `lint.yml` | PR to main | ESLint, type check and Prettier on the MCP server; ESLint on the Nextcloud app's Vue frontend |
 | `php-images.yml` | Weekly, manual, PRs touching `docker/**` / `hetzner/docker/**` | Flag images that ship an outdated PHP |
 | `claude-code-review.yml` | PR to main | Automatic code review (internal PRs and bots) |
 | `manual-code-review.yml` | Manual dispatch | Maintainer-triggered review, for fork PRs |
@@ -30,7 +30,7 @@ component; each test job then gates its steps on the relevant one.
 | Job (status check) | Runs when | Does |
 |---|---|---|
 | `MCP Server Tests` | `mcp-server/**` changed (excluding `*.md`), or `docs/mcp/upstream-apis.md`, which a test checks against the tool registry | `npm ci`, `npm run test:coverage` ([coverage](#coverage)), `npm run build`, [dependency audit](#dependency-audit) |
-| `Nextcloud App Tests` | `nextcloud-app/**` changed (excluding `*.md`) | Composer install, `composer coverage` (the tests, with [coverage](#coverage)), `composer psalm`, regenerate the OpenAPI spec and fail if it differs, [dependency audit](#dependency-audit) |
+| `Nextcloud App Tests` | `nextcloud-app/**` changed (excluding `*.md`) | Composer install, `composer coverage` (the tests, with [coverage](#coverage)), `composer psalm`, regenerate the OpenAPI spec and fail if it differs, [dependency audit](#dependency-audit), `npm ci` and the frontend component tests (`npm test`) |
 | `Hetzner CLI Tests` | `hetzner/**` changed (excluding `*.md`) | `go vet ./...`, fail if `gofmt -l .` lists any file (fix with `gofmt -w .` in `hetzner/`), `scripts/coverage.sh` (`go test ./...` with [coverage](#coverage)) |
 | `Nextcloud App Tests (PHP 8.6, experimental)` | as `Nextcloud App Tests` | `composer test` with `--fail-on-deprecation`, and `composer psalm` targeting that version, on the next PHP minor. `continue-on-error`, and not a required check |
 | `Nextcloud App Integration Tests` | as `Nextcloud App Tests` | Builds the dev stack from the checkout on an empty database and runs `composer test:integration` ([Testing](testing.md#integration-tests)). Not a required check |
@@ -112,10 +112,15 @@ through Dependabot alerts first, then fails the next PR that touches the compone
 ## Lint Workflow (`lint.yml`)
 
 Runs on every pull request to `main`. The `ESLint & Prettier` job is a required
-status check, so it always runs, and uses the same inline change detection: it lints
-only when a non-Markdown file under `mcp-server/` outside `tests/` changed.
+status check, so it always runs, and uses the same inline change detection, one flag
+per component. A change under `.github/workflows/` sets both.
 
-**Checks:**
+- **MCP server**: linted when a non-Markdown file under `mcp-server/` outside `tests/`
+  changed.
+- **Nextcloud frontend**: linted when something under `nextcloud-app/src/`,
+  `nextcloud-app/package.json`, its lockfile or a `nextcloud-app/*.config.js` changed.
+
+**MCP server checks:**
 - ESLint for TypeScript errors (warnings are allowed, errors fail). `no-explicit-any` is
   an error in production code and off under `src/__tests__/`, where mocks are cast to
   `any`; a needed `any` elsewhere takes an `eslint-disable-next-line` comment
@@ -123,11 +128,21 @@ only when a non-Markdown file under `mcp-server/` outside `tests/` changed.
   `npm run build` emits with `--noCheck` and vitest transpiles without checking
 - Prettier for formatting consistency
 
+**Nextcloud frontend check:** ESLint with `@nextcloud/eslint-config`
+(`recommendedJavascript`: Vue 3, with the `<script>` blocks read as JavaScript), from
+`nextcloud-app/eslint.config.js`. The config also enforces code style, so there is no
+separate Prettier step. Errors fail; there is no baseline, as with Psalm. A finding is
+fixed, or its rule is turned off in `eslint.config.js` with a comment on why. The JSDoc
+completeness rules are off: this is app code, not a library.
+
 **Fix locally before pushing:**
 ```bash
 cd mcp-server
 npm run lint:fix
 npm run format
+
+cd nextcloud-app
+npm run lint:fix
 ```
 
 ## PHP Images Workflow (`php-images.yml`)
@@ -499,6 +514,10 @@ npm run lint       # Check for errors
 npm run lint:fix   # Auto-fix errors
 npm run typecheck  # Type check (tsc --noEmit)
 npm run format     # Format with Prettier
+
+cd nextcloud-app
+npm run lint       # ESLint on the Vue frontend
+npm run lint:fix   # Auto-fix what it can
 ```
 
 ### Pre-commit Checklist
