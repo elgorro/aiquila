@@ -166,13 +166,14 @@ All Nextcloud emails are caught by Mailpit. View them at http://localhost:8025.
 
 ### Environment Variables
 
-Edit `docker/installation/.env`:
+Edit `docker/installation/.env` (copied from `.env.example`, which lists every key with
+its default):
 
 ```bash
 POSTGRES_PASSWORD=nextcloud_secure_password
 NEXTCLOUD_ADMIN_USER=admin
 NEXTCLOUD_ADMIN_PASSWORD=admin123
-NEXTCLOUD_TRUSTED_DOMAINS=localhost localhost:8080
+NEXTCLOUD_TRUSTED_DOMAINS=localhost localhost:8080 nextcloud
 NEXTCLOUD_TEST_USER=testuser
 NEXTCLOUD_TEST_PASSWORD=testpass123
 CLAUDE_API_KEY=sk-ant-api03-xxxxx
@@ -184,6 +185,12 @@ After changing `.env`, restart: `make down && make up`
 `.env`. `PHP_UPLOAD_LIMIT` sets `upload_max_filesize` and `post_max_size`; keep it in
 step with `request_body max_size` in `docker/caddy/Caddyfile`, which rejects larger
 bodies before they reach PHP.
+
+Keep `nextcloud` in `NEXTCLOUD_TRUSTED_DOMAINS`: the MCP container reaches Nextcloud at
+`http://nextcloud`. The stack creates `NEXTCLOUD_TEST_USER` with
+`NEXTCLOUD_TEST_PASSWORD` when the account does not exist yet, and the MCP server signs in
+with the same pair; changing the password later does not update an existing account. `COLLABORA_PASSWORD` sets the
+Collabora admin password for `make up-office`.
 
 ### PHP settings
 
