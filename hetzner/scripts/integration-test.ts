@@ -23,6 +23,7 @@ const groups = {
   mcpProtocol: flag("RUN_MCP_PROTOCOL_TEST", true),
   ncApp: flag("RUN_NC_APP_TEST", true),
   connector: flag("RUN_CONNECTOR_TEST", false),
+  inference: flag("RUN_INFERENCE_TEST", false),
   infra: flag("RUN_INFRA_TEST", true),
   agent: flag("RUN_AGENT_EXPLORE", false),
 };
@@ -38,6 +39,14 @@ const NC_SERVER_TYPE = env.NC_SERVER_TYPE || "cpx21";
 const MCP_SERVER_TYPE = env.MCP_SERVER_TYPE || "cpx11";
 const BIN = "/tmp/aiquila-hetzner";
 const SSH_KEY = env.SSH_KEY_PATH || join(homedir(), ".ssh", "aiquila_ed25519");
+// Monthly consumption cap of the Inference Token the inference group creates.
+// €1 is the lowest Hetzner accepts; it bounds the spend even if a token leaks.
+const INFERENCE_COST_CAP = env.INFERENCE_COST_CAP || "1.00";
+// Inference Tokens live on the Hetzner API, not the Cloud API. The override is
+// the same variable aiquila-hetzner reads.
+const HETZNER_API = (
+  env.HETZNER_ENDPOINT || "https://api.hetzner.com/v1"
+).replace(/\/+$/, "");
 
 const ts = Math.floor(Date.now() / 1000);
 const ncName = `nc-inttest-${ts}`;
@@ -260,6 +269,13 @@ async function main(): Promise<number> {
             "--dns-zone",
             DNS_ZONE,
             "--ssh-allow-any",
+            ...(groups.inference
+              ? [
+                  "--hetzner-inference-create-token",
+                  "--hetzner-inference-cost-cap",
+                  INFERENCE_COST_CAP,
+                ]
+              : []),
           ],
           { prefix: "[nc] " },
         );
@@ -439,20 +455,13 @@ async function main(): Promise<number> {
     "CrowdSec runs on the MCP server",
     { group: "infra", enabled: groups.infra, after: [mcpUp] },
     async () => {
-      const out = await runOk("ssh", [
-        "-i",
-        SSH_KEY,
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "StrictHostKeyChecking=no",
-        "-o",
-        "UserKnownHostsFile=/dev/null",
-        "-o",
-        "LogLevel=ERROR",
-        `root@${MCP_DOMAIN}`,
-        "docker ps --filter name=^aiq-crowdsec$ --filter status=running --format '{{.Names}}'",
-      ]);
+      const out = await runOk(
+        "ssh",
+        sshArgs(
+          MCP_DOMAIN,
+          "docker ps --filter name=^aiq-crowdsec$ --filter status=running --format '{{.Names}}'",
+        ),
+      );
       check(
         out.split("\n").some((l) => l.trim() === "aiq-crowdsec"),
         "aiq-crowdsec is not running",
@@ -460,10 +469,37 @@ async function main(): Promise<number> {
     },
   );
 
+  await step(
+    15,
+    "Hetzner Inference answers through the AIquila app",
+    {
+      group: "inference",
+      enabled: groups.inference,
+      after: [ncReady, appInstalled],
+    },
+    async () => {
+      // The same path a chat takes: the provider reads the token `create`
+      // stored through occ aiquila:configure and calls the default model.
+      const out = await runOk(
+        "ssh",
+        sshArgs(
+          NC_DOMAIN,
+          "docker compose -f /opt/aiquila/docker-compose.yml exec -T -u www-data nc " +
+            "php occ aiquila:test --provider hetzner --no-ansi " +
+            "--prompt 'Reply with the single word: pong'",
+        ),
+      );
+      const answer = testResponse(out);
+      check(answer !== "", "aiquila:test printed no response");
+      const model = /Model: (\S+)/.exec(out)?.[1] ?? "?";
+      return `${model}: ${answer.slice(0, 60)}`;
+    },
+  );
+
   if (groups.agent && ncReady && mcpReady) await agentExplore();
 
   // Runs whatever happened above; the workflow's safety-net step covers a crash.
-  await step(15, "Destroy both servers", { after: [built] }, async () => {
+  await step(16, "Destroy both servers", { after: [built] }, async () => {
     const errors: string[] = [];
     for (const name of [ncName, mcpName]) {
       const { code } = await run(BIN, [
@@ -478,9 +514,92 @@ async function main(): Promise<number> {
     check(errors.length === 0, `destroy failed for ${errors.join(", ")}`);
   });
 
+  await step(
+    17,
+    "No Inference Token is left behind",
+    // Not gated on step 16: a failed destroy may still have left the token.
+    { group: "inference", enabled: groups.inference, after: [built] },
+    async () => {
+      const left = await inferenceTokens(ncName);
+      if (left.length === 0) return;
+      // A leftover token keeps billing up to its cap, so delete it, but
+      // still fail: destroy should have done it.
+      for (const t of left) await deleteInferenceToken(t.id);
+      throw new StepFailure(
+        `destroy left ${left.map((t) => t.name).join(", ")}; deleted it here`,
+      );
+    },
+  );
+
   return results.some((r) => r.outcome === "fail" || r.outcome === "blocked")
     ? 1
     : 0;
+}
+
+function sshArgs(host: string, command: string): string[] {
+  return [
+    "-i",
+    SSH_KEY,
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=no",
+    "-o",
+    "UserKnownHostsFile=/dev/null",
+    "-o",
+    "LogLevel=ERROR",
+    `root@${host}`,
+    command,
+  ];
+}
+
+/** The text `occ aiquila:test` prints between its two response rules. */
+function testResponse(output: string): string {
+  const lines = output.split("\n");
+  const start = lines.findIndex((l) => l.trim() === "Response:");
+  if (start < 0) return "";
+  const body: string[] = [];
+  for (const line of lines.slice(start + 2)) {
+    if (/^─+$/.test(line.trim())) break;
+    body.push(line);
+  }
+  return body.join("\n").trim();
+}
+
+// ── Hetzner API: Inference Tokens ────────────────────────────────────────────
+// https://docs.hetzner.cloud/reference/hetzner#tag/inference-tokens
+
+async function hetznerApi(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const res = await fetch(`${HETZNER_API}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${required("HCLOUD_TOKEN")}` },
+  });
+  check(
+    res.ok,
+    `Hetzner API ${init.method ?? "GET"} ${path.split("?")[0]} returned HTTP ${res.status}`,
+  );
+  return res;
+}
+
+/** Inference Tokens `create` labelled for the server (aiquila-server=<name>). */
+async function inferenceTokens(
+  server: string,
+): Promise<{ id: number; name: string }[]> {
+  const selector = encodeURIComponent(`aiquila-server=${server}`);
+  const res = await hetznerApi(
+    `/inference_tokens?label_selector=${selector}&per_page=50`,
+  );
+  const body = (await res.json()) as {
+    inference_tokens?: { id: number; name: string }[];
+  };
+  return body.inference_tokens ?? [];
+}
+
+async function deleteInferenceToken(id: number): Promise<void> {
+  await hetznerApi(`/inference_tokens/${id}`, { method: "DELETE" });
 }
 
 // ── Optional exploratory agent ───────────────────────────────────────────────
