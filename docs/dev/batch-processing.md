@@ -444,10 +444,11 @@ reasons above. Their nightly walk still passes over other file types silently.
 `batch_run_error`, object `batch_run` / run id) with the counts and, for a
 failure, the error. Its link opens the run in **Cowork → Runs from Files**. A
 **Show results** action opens the outputs' folder when all of them are in one
-folder, and otherwise the first output. The personal task notification switches
-apply: `task_success_notifications` (off by default) for a finished run,
-`task_failure_notifications` (on by default) for a failed one. A cancelled run
-is not announced, and neither is a `pending` one.
+folder, and otherwise the first output. One personal switch,
+`batch_run_notifications` (on by default), governs both outcomes. The task
+notification switches do not apply: a task another app scheduled is shown by
+that app, but nothing else tells the user that a run they started from Files
+has ended. A cancelled run is not announced, and neither is a `pending` one.
 
 A run carries `status`, the item counts, `summary`, `error`, `outputs` (paths
 in the user's Files) and `pollIntervalSeconds`. That interval is 30 while

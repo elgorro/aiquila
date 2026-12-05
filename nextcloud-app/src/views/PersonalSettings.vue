@@ -54,7 +54,7 @@
 
 				<NcSettingsSection
 					:name="t('aiquila', 'Notifications')"
-					:description="t('aiquila', 'AIquila answers AI tasks that other apps start, and those apps normally show you the result themselves. Successful tasks stay quiet unless you ask for them; failures are reported because they usually point at your AIquila configuration. The same switches apply to runs you start with “Process with AIquila…” in Files.')">
+					:description="t('aiquila', 'AIquila answers AI tasks that other apps start, and those apps normally show you the result themselves. Successful tasks stay quiet unless you ask for them; failures are reported because they usually point at your AIquila configuration. Runs you start with “Process with AIquila…” in Files have their own switch, on by default, because nothing else tells you when they end.')">
 					<NcCheckboxRadioSwitch
 						:modelValue="taskSuccessNotifications"
 						@update:modelValue="v => { taskSuccessNotifications = v; dirty = true }">
@@ -65,6 +65,12 @@
 						:modelValue="taskFailureNotifications"
 						@update:modelValue="v => { taskFailureNotifications = v; dirty = true }">
 						{{ t('aiquila', 'Notify me when an AI task fails') }}
+					</NcCheckboxRadioSwitch>
+
+					<NcCheckboxRadioSwitch
+						:modelValue="batchRunNotifications"
+						@update:modelValue="v => { batchRunNotifications = v; dirty = true }">
+						{{ t('aiquila', 'Notify me when a run I started from Files ends') }}
 					</NcCheckboxRadioSwitch>
 
 					<div class="aiquila-personal__actions">
@@ -234,6 +240,7 @@ export default {
 			defaultVerbose: false,
 			taskSuccessNotifications: false,
 			taskFailureNotifications: true,
+			batchRunNotifications: true,
 			nativeMcpOverride: '',
 			nativeMcpAdminDefault: false,
 			nativeMcpEffective: false,
@@ -302,6 +309,7 @@ export default {
 				this.defaultVerbose = !!settings.defaultVerbose
 				this.taskSuccessNotifications = !!settings.taskSuccessNotifications
 				this.taskFailureNotifications = !!settings.taskFailureNotifications
+				this.batchRunNotifications = !!settings.batchRunNotifications
 				this.nativeMcpOverride = settings.nativeMcpUserOverride ?? ''
 				this.nativeMcpAdminDefault = !!settings.nativeMcpAdminDefault
 				this.nativeMcpEffective = !!settings.nativeMcpEffective
@@ -341,6 +349,7 @@ export default {
 					default_verbose: this.defaultVerbose ? '1' : '0',
 					task_success_notifications: this.taskSuccessNotifications ? '1' : '0',
 					task_failure_notifications: this.taskFailureNotifications ? '1' : '0',
+					batch_run_notifications: this.batchRunNotifications ? '1' : '0',
 				})
 				this.dirty = false
 				this.messageType = 'success'

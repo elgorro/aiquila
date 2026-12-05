@@ -18,14 +18,19 @@ use Psr\Log\LoggerInterface;
  * Nextcloud notification ({@see \OCA\AIquila\Notifier\AIquilaNotifier} renders
  * it). Cancelled runs are not announced: the user stopped them.
  *
- * The opt-ins are the ones task notifications use, so one switch in the
- * personal settings governs both: `task_success_notifications` for a run that
- * finished, `task_failure_notifications` for one that failed.
+ * One personal switch, `batch_run_notifications`, governs both outcomes and is
+ * on by default. The task notification switches do not apply: those tasks are
+ * scheduled by another app that shows the result itself, so a successful one
+ * stays quiet by default. A run from Files was started by the user, who closed
+ * the dialog and may wait a day for it, so this notification is the only way
+ * they hear that it ended.
  */
 class BatchRunNotifications {
     public const SUBJECT_SUCCESS = 'batch_run_success';
     public const SUBJECT_ERROR = 'batch_run_error';
     public const OBJECT_TYPE = 'batch_run';
+    /** Personal opt-out, '1' (default) or '0'. */
+    public const SETTING = 'batch_run_notifications';
 
     public function __construct(
         private readonly INotificationManager $notificationManager,
@@ -57,10 +62,7 @@ class BatchRunNotifications {
             return;
         }
         $userId = $run->getUserId();
-        [$key, $default] = $subject === self::SUBJECT_SUCCESS
-            ? ['task_success_notifications', '0']
-            : ['task_failure_notifications', '1'];
-        if ($this->config->getUserValue($userId, 'aiquila', $key, $default) !== '1') {
+        if ($this->config->getUserValue($userId, 'aiquila', self::SETTING, '1') !== '1') {
             return;
         }
 
