@@ -3,6 +3,7 @@
 
 namespace OCA\AIquila\Controller;
 
+use OCA\AIquila\Service\BatchRunNotifications;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\InstructionsService;
 use OCA\AIquila\Service\NativeMcpService;
@@ -135,6 +136,9 @@ class SettingsController extends Controller {
         // failure defaults on because it points at AIquila's own configuration.
         $taskSuccessNotifications = $this->config->getUserValue($this->requireUserId(), $this->appName, 'task_success_notifications', '0') === '1';
         $taskFailureNotifications = $this->config->getUserValue($this->requireUserId(), $this->appName, 'task_failure_notifications', '1') === '1';
+        // Runs the user started from Files: on by default, since nothing else
+        // tells them that a run they may have waited a day for has ended.
+        $batchRunNotifications = $this->config->getUserValue($this->requireUserId(), $this->appName, BatchRunNotifications::SETTING, '1') === '1';
 
         // Native MCP connector toggle. User value is '1', '0', or '' (inherit admin).
         $userNativeMcp = $this->config->getUserValue($this->requireUserId(), $this->appName, 'native_mcp_enabled', '');
@@ -155,6 +159,7 @@ class SettingsController extends Controller {
             'defaultVerbose'      => $defaultVerbose,
             'taskSuccessNotifications' => $taskSuccessNotifications,
             'taskFailureNotifications' => $taskFailureNotifications,
+            'batchRunNotifications' => $batchRunNotifications,
             'nativeMcpUserOverride' => $userNativeMcp,         // '', '1', or '0'
             'nativeMcpAdminDefault' => $adminNativeMcp,
             'nativeMcpEffective'    => $this->nativeMcp->isEnabledForUser($this->userId),
@@ -172,6 +177,7 @@ class SettingsController extends Controller {
      * @param string|null $task_success_notifications Notify when an AI task completes ('1'/'0', null to keep unchanged)
      * @param string|null $task_failure_notifications Notify when an AI task fails ('1'/'0', null to keep unchanged)
      * @param string|null $native_mcp_enabled User override for native-MCP ('1' opt in, '0' opt out, '' clears override, null keeps unchanged)
+     * @param string|null $batch_run_notifications Notify when a run started from Files ends ('1'/'0', null to keep unchanged)
      *
      * 200: Settings saved successfully
      * 400: Unknown provider, or the default instructions are too long
@@ -191,7 +197,8 @@ class SettingsController extends Controller {
         ?string $default_verbose = null,
         ?string $task_success_notifications = null,
         ?string $task_failure_notifications = null,
-        ?string $native_mcp_enabled = null
+        ?string $native_mcp_enabled = null,
+        ?string $batch_run_notifications = null
     ): JSONResponse {
         // Validate before anything is written, so a rejected call changes nothing.
         $tooLong = InstructionsService::tooLong($default_system_prompt, InstructionsService::MAX_LENGTH, 'Default instructions');
@@ -273,6 +280,10 @@ class SettingsController extends Controller {
 
         if ($task_failure_notifications !== null) {
             $this->config->setUserValue($this->requireUserId(), $this->appName, 'task_failure_notifications', $task_failure_notifications === '1' ? '1' : '0');
+        }
+
+        if ($batch_run_notifications !== null) {
+            $this->config->setUserValue($this->requireUserId(), $this->appName, BatchRunNotifications::SETTING, $batch_run_notifications === '1' ? '1' : '0');
         }
 
         if ($native_mcp_enabled !== null) {

@@ -7019,6 +7019,14 @@
                                         ],
                                         "default": null,
                                         "description": "User override for native-MCP ('1' opt in, '0' opt out, '' clears override, null keeps unchanged)"
+                                    },
+                                    "batch_run_notifications": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "default": null,
+                                        "description": "Notify when a run started from Files ends ('1'/'0', null to keep unchanged)"
                                     }
                                 }
                             }

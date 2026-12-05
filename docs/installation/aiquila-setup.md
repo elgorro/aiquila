@@ -200,10 +200,11 @@ e.g. `Settings → Administration → AIquila#mcp`.
    your default. Cloud platform credentials are instance-only. Where a card has effort or thinking, you can also set
    your own default for them. Leave a field blank to inherit the instance setting.
    Endpoint URLs are administrator-only.
-3. **Defaults** sets verbose mode for new conversations and holds the two
-   notification toggles: completed AI tasks are silent unless you switch them
-   on, failed ones are reported by default. They also govern the notification
-   for a run started from Files (see
+3. **Defaults** sets verbose mode for new conversations and holds the
+   notification toggles. For AI tasks other apps start, completed ones are
+   silent unless you switch them on and failed ones are reported by default. A
+   run you start from Files has its own toggle, on by default, that covers both
+   outcomes (see
    [Summarizing or translating files and folders](#summarizing-or-translating-files-and-folders-from-the-files-app)).
    **Prompts** holds your default instructions, your prompt library and your
    project templates; see
@@ -677,8 +678,8 @@ and results. **Cancel** stops a run that is still going.
 
 When a run ends you get a Nextcloud notification with its counts. **Show results**
 opens the folder the results were written to, or the result itself when there is
-one, and **View run** opens the run. A failed run is announced by default, a
-finished one only once you turn on *Notify me when an AI task completes* under
+one, and **View run** opens the run. Finished and failed runs are both announced
+unless you turn off *Notify me when a run I started from Files ends* under
 **Settings → Personal → AIquila → Defaults**. A cancelled run is not announced.
 
 A run takes up to 200 files. A larger folder is processed in part, and running it

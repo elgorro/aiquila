@@ -110,6 +110,7 @@ class SettingsControllerTest extends TestCase {
                 ['testuser', 'aiquila', 'native_mcp_enabled', '', ''],
                 ['testuser', 'aiquila', 'task_success_notifications', '0', '0'],
                 ['testuser', 'aiquila', 'task_failure_notifications', '1', '1'],
+                ['testuser', 'aiquila', 'batch_run_notifications', '1', '1'],
             ]);
         $this->provider->method('listModels')->willReturn(null);
 
@@ -216,6 +217,33 @@ class SettingsControllerTest extends TestCase {
             ->with('testuser', 'mistral-key', 'mistral');
 
         $response = $this->ctrl->save('mistral-key', '', 'mistral');
+        $this->assertEquals('ok', $response->getData()['status']);
+    }
+
+    /** Runs from Files notify by default, unlike tasks other apps schedule. */
+    public function testGetReportsNotificationDefaults(): void {
+        $this->credentials->method('hasApiKey')->willReturn(false);
+        $this->config->method('getUserValue')->willReturnCallback(
+            fn (string $user, string $app, string $key, string $default = ''): string => $default
+        );
+        $this->provider->method('listModels')->willReturn(null);
+
+        $data = $this->ctrl->get()->getData();
+
+        $this->assertFalse($data['taskSuccessNotifications']);
+        $this->assertTrue($data['taskFailureNotifications']);
+        $this->assertTrue($data['batchRunNotifications']);
+    }
+
+    public function testSaveStoresTheBatchRunSwitch(): void {
+        $this->config = $this->createMock(AppSettings::class);
+        $this->buildCtrl();
+
+        $this->config->expects($this->once())
+            ->method('setUserValue')
+            ->with('testuser', 'aiquila', 'batch_run_notifications', '0');
+
+        $response = $this->ctrl->save(batch_run_notifications: '0');
         $this->assertEquals('ok', $response->getData()['status']);
     }
 }

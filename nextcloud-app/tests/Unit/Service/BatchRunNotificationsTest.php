@@ -90,12 +90,9 @@ class BatchRunNotificationsTest extends TestCase {
         return $run;
     }
 
-    public function testAFinishedRunIsAnnouncedOnlyWhenTheUserOptedIn(): void {
-        // Off by default, like task success notifications.
-        $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_SUCCESS));
-        $this->assertSame([], $this->sent);
-
-        $this->settings['task_success_notifications'] = '1';
+    public function testAFinishedRunIsAnnouncedByDefault(): void {
+        // The task success switch is off by default and does not apply here:
+        // the user started the run and has no other way to hear that it ended.
         $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_SUCCESS));
         $this->assertCount(1, $this->sent);
         $this->assertSame(BatchRunNotifications::SUBJECT_SUCCESS, $this->sent[0]['subject']);
@@ -112,15 +109,35 @@ class BatchRunNotificationsTest extends TestCase {
         ], $this->sent[0]['params']);
     }
 
-    public function testAFailedRunIsAnnouncedUnlessTheUserOptedOut(): void {
+    public function testAFailedRunIsAnnouncedByDefault(): void {
         $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_ERROR, [], 'API down'));
         $this->assertCount(1, $this->sent);
         $this->assertSame(BatchRunNotifications::SUBJECT_ERROR, $this->sent[0]['subject']);
         $this->assertSame('API down', $this->sent[0]['params']['error']);
+    }
 
-        $this->settings['task_failure_notifications'] = '0';
+    public function testTheBatchRunSwitchSilencesBothOutcomes(): void {
+        $this->settings['batch_run_notifications'] = '0';
+        $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_SUCCESS));
         $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_ERROR, [], 'API down'));
-        $this->assertCount(1, $this->sent);
+        $this->assertSame([], $this->sent);
+    }
+
+    /** The task notification switches govern tasks other apps schedule, not runs from Files. */
+    public function testTheTaskSwitchesDoNotApply(): void {
+        $this->settings['task_success_notifications'] = '0';
+        $this->settings['task_failure_notifications'] = '0';
+        $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_SUCCESS));
+        $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_ERROR, [], 'API down'));
+        $this->assertCount(2, $this->sent);
+
+        $this->sent = [];
+        $this->settings['batch_run_notifications'] = '0';
+        $this->settings['task_success_notifications'] = '1';
+        $this->settings['task_failure_notifications'] = '1';
+        $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_SUCCESS));
+        $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_ERROR, [], 'API down'));
+        $this->assertSame([], $this->sent);
     }
 
     /** "All 2 item(s) failed" repeats the counts; the first failure says why. */
@@ -137,7 +154,6 @@ class BatchRunNotificationsTest extends TestCase {
     }
 
     public function testRunsThatHaveNotEndedOrWereCancelledAreNotAnnounced(): void {
-        $this->settings['task_success_notifications'] = '1';
         foreach ([CoworkerRun::STATUS_QUEUED, CoworkerRun::STATUS_RUNNING, CoworkerRun::STATUS_PENDING, CoworkerRun::STATUS_CANCELLED] as $status) {
             $this->notifications->runFinished($this->batchRun($status));
         }
@@ -145,7 +161,6 @@ class BatchRunNotificationsTest extends TestCase {
     }
 
     public function testOutputsInOneFolderLinkToTheFolder(): void {
-        $this->settings['task_success_notifications'] = '1';
         $this->notifications->runFinished($this->batchRun(CoworkerRun::STATUS_SUCCESS, ['/Docs/a.summary.md', '/Docs/b.summary.md']));
 
         $this->assertSame('/Docs', $this->sent[0]['params']['outputDir']);
@@ -153,7 +168,6 @@ class BatchRunNotificationsTest extends TestCase {
     }
 
     public function testOneOutputOrOutputsInSeveralFoldersLinkToTheFirstFile(): void {
-        $this->settings['task_success_notifications'] = '1';
         $file = $this->createStub(File::class);
         $file->method('getId')->willReturn(777);
         $this->userFolder->method('get')->willReturnCallback(
