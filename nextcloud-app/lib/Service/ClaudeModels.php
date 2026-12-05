@@ -583,9 +583,10 @@ class ClaudeModels {
 
     /**
      * Models documented to take JSON outputs (`output_config.format`), per
-     * the structured outputs guide. Opus 4.7 / 4.6 and Sonnet 4.6 / 4.5 are
-     * not listed there, so they get a prompted answer that is checked in code
-     * like every other one.
+     * the structured outputs guide
+     * (https://platform.claude.com/docs/en/build-with-claude/structured-outputs).
+     * Sonnet 4.5 is not listed there, so it gets a prompted answer that is
+     * checked in code like every other one.
      */
     private const SUPPORTS_STRUCTURED_OUTPUTS = [
         self::FABLE_5_2  => true,
@@ -597,8 +598,11 @@ class ClaudeModels {
         self::OPUS_5_5   => true,
         self::OPUS_5     => true,
         self::OPUS_4_8   => true,
+        self::OPUS_4_7   => true,
+        self::OPUS_4_6   => true,
         self::SONNET_5_5 => true,
         self::SONNET_5   => true,
+        self::SONNET_4_6 => true,
         self::HAIKU_5_5  => true,
         self::HAIKU_4_5  => true,
         self::OPUS_4_5   => true,

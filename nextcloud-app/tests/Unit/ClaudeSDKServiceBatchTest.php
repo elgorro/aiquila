@@ -297,9 +297,9 @@ class ClaudeSDKServiceBatchTest extends TestCase {
         $this->assertSame(['type' => 'json_schema', 'schema' => $schema], $format);
     }
 
-    /** Opus 4.6 is not documented to take JSON outputs: the answer is prompted and checked instead. */
+    /** Sonnet 4.5 is not documented to take JSON outputs: the answer is prompted and checked instead. */
     public function testBatchParamsLeaveTheSchemaOutWhereTheModelLacksStructuredOutputs(): void {
-        $svc = $this->makeService(['model' => 'claude-opus-4-6']);
+        $svc = $this->makeService(['model' => 'claude-sonnet-4-5-20250929']);
         $svc->submitBatch([['custom_id' => 'f1', 'messages' => [['role' => 'user', 'content' => 'q']], 'options' => ['json_schema' => ['type' => 'object']]]]);
 
         $this->assertArrayNotHasKey('format', $svc->lastBatchRequests[0]['params']['outputConfig'] ?? []);
