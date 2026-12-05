@@ -188,6 +188,346 @@
                     }
                 }
             },
+            "ConversationStats": {
+                "type": "object",
+                "required": [
+                    "conversation_id",
+                    "turns",
+                    "model_calls",
+                    "tool_calls",
+                    "tokens",
+                    "cache_hit_rate",
+                    "duration",
+                    "context",
+                    "costs",
+                    "costs_by_kind",
+                    "costs_without_cache",
+                    "priced_tokens",
+                    "unpriced_tokens",
+                    "unpriced_models",
+                    "models",
+                    "turn_list"
+                ],
+                "properties": {
+                    "conversation_id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "turns": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "model_calls": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "tool_calls": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "tokens": {
+                        "type": "object",
+                        "required": [
+                            "input",
+                            "output",
+                            "cache_write",
+                            "cache_read"
+                        ],
+                        "properties": {
+                            "input": {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            "output": {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            "cache_write": {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            "cache_read": {
+                                "type": "integer",
+                                "format": "int64"
+                            }
+                        }
+                    },
+                    "cache_hit_rate": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    },
+                    "duration": {
+                        "type": "object",
+                        "required": [
+                            "total_ms",
+                            "recorded_turns"
+                        ],
+                        "properties": {
+                            "total_ms": {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            "recorded_turns": {
+                                "type": "integer",
+                                "format": "int64"
+                            }
+                        }
+                    },
+                    "context": {
+                        "type": [
+                            "object",
+                            "null"
+                        ],
+                        "required": [
+                            "model",
+                            "tokens",
+                            "window",
+                            "approximate"
+                        ],
+                        "properties": {
+                            "model": {
+                                "type": "string"
+                            },
+                            "tokens": {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            "window": {
+                                "type": [
+                                    "integer",
+                                    "null"
+                                ],
+                                "format": "int64"
+                            },
+                            "approximate": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "costs": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CostAmount"
+                        }
+                    },
+                    "costs_by_kind": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CostByKind"
+                        }
+                    },
+                    "costs_without_cache": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CostAmount"
+                        }
+                    },
+                    "priced_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "unpriced_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "unpriced_models": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "models": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ConversationStatsModel"
+                        }
+                    },
+                    "turn_list": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ConversationStatsTurn"
+                        }
+                    }
+                }
+            },
+            "ConversationStatsModel": {
+                "type": "object",
+                "required": [
+                    "provider",
+                    "model",
+                    "service_tier",
+                    "speed",
+                    "requests",
+                    "input_tokens",
+                    "output_tokens",
+                    "cache_creation_tokens",
+                    "cache_read_tokens",
+                    "cost",
+                    "currency"
+                ],
+                "properties": {
+                    "provider": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "model": {
+                        "type": "string"
+                    },
+                    "service_tier": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "speed": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "requests": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "input_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "output_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "cache_creation_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "cache_read_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "cost": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    },
+                    "currency": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
+            "ConversationStatsTurn": {
+                "type": "object",
+                "required": [
+                    "index",
+                    "message_id",
+                    "created_at",
+                    "provider",
+                    "model",
+                    "service_tier",
+                    "speed",
+                    "input_tokens",
+                    "output_tokens",
+                    "cache_creation_tokens",
+                    "cache_read_tokens",
+                    "model_calls",
+                    "tool_calls",
+                    "duration_ms",
+                    "cost",
+                    "currency"
+                ],
+                "properties": {
+                    "index": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "message_id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "created_at": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "provider": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "model": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "service_tier": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "speed": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "input_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "output_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "cache_creation_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "cache_read_tokens": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "model_calls": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "tool_calls": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "duration_ms": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "format": "int64"
+                    },
+                    "cost": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "format": "double"
+                    },
+                    "currency": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
             "CostAmount": {
                 "type": "object",
                 "required": [
@@ -199,6 +539,37 @@
                         "type": "string"
                     },
                     "amount": {
+                        "type": "number",
+                        "format": "double"
+                    }
+                }
+            },
+            "CostByKind": {
+                "type": "object",
+                "required": [
+                    "currency",
+                    "input",
+                    "output",
+                    "cache_write",
+                    "cache_read"
+                ],
+                "properties": {
+                    "currency": {
+                        "type": "string"
+                    },
+                    "input": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "output": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "cache_write": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "cache_read": {
                         "type": "number",
                         "format": "double"
                     }
@@ -2433,6 +2804,98 @@
                     },
                     "404": {
                         "description": "Conversation not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "error",
+                                        "errorId"
+                                    ],
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "errorId": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/index.php/apps/aiquila/api/conversations/{id}/stats": {
+            "get": {
+                "operationId": "conversation_stats-show",
+                "summary": "Token usage, timings and estimated cost of one conversation",
+                "description": "Totals, the per-model breakdown and the cost come from the usage ledger; the per-turn list from the conversation's answers. Costs are estimates from the model pricing table, one total per currency, never converted; a model without a price has `cost: null` and its tokens count in `unpriced_tokens`.",
+                "tags": [
+                    "conversation_stats"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Conversation ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The conversation's figures",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConversationStats"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Conversation not found, or not the caller's",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -17658,6 +18121,10 @@
         {
             "name": "stream_probe",
             "description": "A miniature Server-Sent Events endpoint whose only job is to be measured. The chat stream cannot double as a diagnostic: it needs a configured provider, a conversation and an LLM round trip, and it bills the account. This one emits a few empty ticks a fixed interval apart, so the StreamingNotBuffered setup check can tell whether something between PHP and the client is holding the response back — the failure that turns streaming chat into a long wait followed by the whole reply at once. It is a public page because the setup check requests it over the loopback without a session. It reveals nothing: the payload is a tick index and a server timestamp."
+        },
+        {
+            "name": "conversation_stats",
+            "description": "What one of the caller's chat conversations consumed, for `/stats` in the chat. See ConversationStats and docs/analytics.md."
         },
         {
             "name": "project_template",

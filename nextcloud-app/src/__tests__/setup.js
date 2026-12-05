@@ -15,6 +15,8 @@ vi.mock('@nextcloud/l10n', async (importOriginal) => {
 		...(await importOriginal()),
 		translate: (app, text, vars) => fill(text, vars),
 		translatePlural: (app, one, many, count, vars) => fill(count === 1 ? one : many, vars).replace('%n', String(count)),
+		// Numbers and money format the same on every machine.
+		getCanonicalLocale: () => 'en-US',
 	}
 })
 

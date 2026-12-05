@@ -38,6 +38,15 @@ export function getConversationThinking(id) {
 }
 
 /**
+ * Token usage, timings and estimated cost of one conversation (`/stats`).
+ *
+ * @param {number} id conversation id
+ */
+export function getConversationStats(id) {
+	return axios.get(url(`/api/conversations/${id}/stats`))
+}
+
+/**
  * Pin a provider and/or model on a conversation.
  *
  * An empty `provider` unpins it, so the conversation follows the user's

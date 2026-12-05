@@ -131,6 +131,10 @@
 				✕
 			</button>
 		</div>
+		<ConversationStatsDialog
+			v-if="showStats"
+			:conversationId="conversation.id"
+			@close="showStats = false" />
 		<ChatInput
 			:disabled="sending"
 			@send="onSend"
@@ -147,6 +151,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import ChatIcon from 'vue-material-design-icons/Chat.vue'
 import ChatInput from './ChatInput.vue'
 import ConversationModelPicker from './ConversationModelPicker.vue'
+import ConversationStatsDialog from './ConversationStatsDialog.vue'
 import MessageBubble from './MessageBubble.vue'
 import { getConversationThinking, sendMessage, sendMessageStream, updateConversation } from '../api.js'
 import logger from '../logger.js'
@@ -179,6 +184,7 @@ export default {
 		MessageBubble,
 		ChatInput,
 		ConversationModelPicker,
+		ConversationStatsDialog,
 	},
 
 	props: {
@@ -202,6 +208,7 @@ export default {
 			dotIndex: 0,
 			dotTimer: null,
 			showSearch: false,
+			showStats: false,
 			searchQuery: '',
 			showProjectPicker: false,
 			notice: null,
@@ -304,6 +311,7 @@ export default {
 			handler() {
 				// Reset verbose on conversation switch (keep user preference via settings default)
 				this.showSearch = false
+				this.showStats = false
 				this.searchQuery = ''
 				this.showProjectPicker = false
 				// A newly opened conversation starts at its latest message. The
@@ -511,6 +519,9 @@ export default {
 			switch (type) {
 				case 'toggle-verbose':
 					this.verbose = !this.verbose
+					break
+				case 'show-stats':
+					this.showStats = true
 					break
 				case 'search':
 					this.showSearch = true

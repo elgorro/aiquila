@@ -34,7 +34,7 @@ class UsageCost {
     }
 
     /**
-     * @param iterable<array{model: string, service_tier?: ?string, speed?: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens?: ?int, cache_read_tokens?: ?int}> $rows
+     * @param iterable<array{model: string, service_tier?: ?string, speed?: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens?: ?int, cache_read_tokens?: ?int, ...}> $rows
      */
     public function estimate(iterable $rows): CostEstimate {
         /** @var array<string, float> $costs */
@@ -68,25 +68,65 @@ class UsageCost {
     /**
      * The cost of one row in its model's currency, or null when the model is unpriced.
      *
-     * @param array{model: string, service_tier?: ?string, speed?: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens?: ?int, cache_read_tokens?: ?int} $row
+     * @param array{model: string, service_tier?: ?string, speed?: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens?: ?int, cache_read_tokens?: ?int, ...} $row
      * @return array{currency: string, amount: float}|null
      */
     public function rowCost(array $row): ?array {
+        $kinds = $this->rowCostByKind($row);
+        if ($kinds === null) {
+            return null;
+        }
+        return [
+            'currency' => $kinds['currency'],
+            'amount' => $kinds['input'] + $kinds['output'] + $kinds['cache_write'] + $kinds['cache_read'],
+        ];
+    }
+
+    /**
+     * The cost of one row split by token kind, in its model's currency, or
+     * null when the model is unpriced. The batch and fast-mode multipliers
+     * apply to every kind.
+     *
+     * @param array{model: string, service_tier?: ?string, speed?: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens?: ?int, cache_read_tokens?: ?int, ...} $row
+     * @return array{currency: string, input: float, output: float, cache_write: float, cache_read: float}|null
+     */
+    public function rowCostByKind(array $row): ?array {
         $rate = $this->pricing->rateFor($row['model']);
         if ($rate === null) {
             return null;
         }
-        $cost = ((float)$row['input_tokens'] * $rate->input
-            + (float)$row['output_tokens'] * $rate->output
-            + (float)($row['cache_creation_tokens'] ?? 0) * $rate->cacheWrite
-            + (float)($row['cache_read_tokens'] ?? 0) * $rate->cacheRead) / (float)self::PER;
-
+        $factor = 1.0 / (float)self::PER;
         if (($row['speed'] ?? null) === 'fast' && $rate->fastMultiplier !== null) {
-            $cost *= $rate->fastMultiplier;
+            $factor *= $rate->fastMultiplier;
         }
         if (($row['service_tier'] ?? null) === 'batch') {
-            $cost *= $this->pricing->batchMultiplier();
+            $factor *= $this->pricing->batchMultiplier();
         }
-        return ['currency' => $rate->currency, 'amount' => $cost];
+        return [
+            'currency' => $rate->currency,
+            'input' => (float)$row['input_tokens'] * $rate->input * $factor,
+            'output' => (float)$row['output_tokens'] * $rate->output * $factor,
+            'cache_write' => (float)($row['cache_creation_tokens'] ?? 0) * $rate->cacheWrite * $factor,
+            'cache_read' => (float)($row['cache_read_tokens'] ?? 0) * $rate->cacheRead * $factor,
+        ];
+    }
+
+    /**
+     * What one row would have cost without the prompt cache: every cache
+     * write and cache read billed as plain input. Null when the model is unpriced.
+     *
+     * @param array{model: string, service_tier?: ?string, speed?: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens?: ?int, cache_read_tokens?: ?int, ...} $row
+     * @return array{currency: string, amount: float}|null
+     */
+    public function rowCostWithoutCache(array $row): ?array {
+        return $this->rowCost([
+            'model' => $row['model'],
+            'service_tier' => $row['service_tier'] ?? null,
+            'speed' => $row['speed'] ?? null,
+            'input_tokens' => $row['input_tokens'] + ($row['cache_creation_tokens'] ?? 0) + ($row['cache_read_tokens'] ?? 0),
+            'output_tokens' => $row['output_tokens'],
+            'cache_creation_tokens' => 0,
+            'cache_read_tokens' => 0,
+        ]);
     }
 }
