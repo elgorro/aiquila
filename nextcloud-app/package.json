@@ -1,6 +1,6 @@
 {
   "name": "aiquila",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Private AI in your Nextcloud — chat, Coworkers and MCP tools",
   "keywords": [
     "nextcloud",
@@ -31,6 +31,9 @@
     "esbuild": ">=0.28.1",
     "fast-xml-parser": "^5.12.0",
     "follow-redirects": "^1.16.2",
+    "js-beautify": {
+      "glob": "^14.0.6"
+    },
     "minimatch": {
       ".": "^11.0.1",
       "brace-expansion": "^5.0.12"
