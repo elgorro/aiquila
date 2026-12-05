@@ -28,6 +28,19 @@ abstract class AbstractBedrockClaudeProvider extends AbstractAwsClaudeProvider {
     /** ListInferenceProfiles pages; one page holds up to 1000 profiles. */
     private const MAX_PROFILE_PAGES = 10;
 
+    /**
+     * Both routes take reference-only mid-conversation tool changes
+     * (`mid-conversation-tool-changes-2026-07-01`), not inline tools. The
+     * docs list "Amazon Bedrock" (Mantle, the Messages API) and "Amazon
+     * Bedrock (bedrock-runtime)" through InvokeModel, not Converse; the
+     * InvokeModel route sends betas as `anthropic_beta` in the body, which the
+     * SDK's Bedrock middleware does.
+     * https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+     */
+    protected function platformFeatures(): array {
+        return [self::FEATURE_MID_CONVERSATION_TOOL_CHANGES => true] + parent::platformFeatures();
+    }
+
     protected function listsModels(): bool {
         return true;
     }

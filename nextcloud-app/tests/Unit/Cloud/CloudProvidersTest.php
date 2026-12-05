@@ -403,20 +403,49 @@ class CloudProvidersTest extends TestCase {
         };
         $this->assertSame([AnthropicBeta::MCP_CLIENT_2026_09_15], $betas($this->provider(ClaudePlatformGoogleCloudProvider::class)));
         $this->assertSame([AnthropicBeta::MCP_CLIENT_2025_11_20], $betas($this->provider(ClaudePlatformAwsProvider::class)));
-        // Neither adds a toolset mid-conversation: AWS lacks the header, Google Cloud the system messages.
-        foreach ([ClaudePlatformAwsProvider::class, ClaudePlatformGoogleCloudProvider::class] as $class) {
-            $this->assertFalse($this->provider($class)->supportsMcpToolsetChanges('alice', ['model' => ClaudeModels::OPUS_4_8]), $class);
-        }
+        // Only Google Cloud adds a toolset mid-conversation; AWS lacks the header.
+        $this->assertTrue($this->provider(ClaudePlatformGoogleCloudProvider::class)->supportsMcpToolsetChanges('alice', ['model' => ClaudeModels::OPUS_4_8]));
+        $this->assertFalse($this->provider(ClaudePlatformAwsProvider::class)->supportsMcpToolsetChanges('alice', ['model' => ClaudeModels::OPUS_4_8]));
     }
 
+    private const ALL_CLOUD_PROVIDERS = [
+        ClaudePlatformAwsProvider::class,
+        ClaudePlatformGoogleCloudProvider::class,
+        BedrockProvider::class,
+        BedrockInvokeProvider::class,
+        VertexProvider::class,
+        FoundryProvider::class,
+    ];
+
+    /**
+     * The mid-conversation system messages page lists every platform.
+     * https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+     */
     public function testMidConversationSystemMessagesFollowThePlatformList(): void {
-        // GA on the Claude API, Claude Platform on AWS, Bedrock and Google-managed Vertex.
-        foreach ([ClaudePlatformAwsProvider::class, BedrockProvider::class, BedrockInvokeProvider::class, VertexProvider::class] as $class) {
+        foreach (self::ALL_CLOUD_PROVIDERS as $class) {
             $this->assertTrue($this->provider($class)->supportsMidConversationSystem(ClaudeModels::OPUS_4_8), $class);
             $this->assertFalse($this->provider($class)->supportsMidConversationSystem(ClaudeModels::SONNET_5), $class);
         }
-        foreach ([FoundryProvider::class, ClaudePlatformGoogleCloudProvider::class] as $class) {
-            $this->assertFalse($this->provider($class)->supportsMidConversationSystem(ClaudeModels::OPUS_4_8), $class);
+    }
+
+    /** A Foundry deployment name is judged by the base model the admin names. */
+    public function testFoundryJudgesSystemMessagesByTheBaseModel(): void {
+        $this->assertFalse($this->provider(FoundryProvider::class)->supportsMidConversationSystem('my-claude'));
+        $this->app['base_model_foundry'] = ClaudeModels::OPUS_5_5;
+        $this->assertTrue($this->provider(FoundryProvider::class)->supportsMidConversationSystem('my-claude'));
+    }
+
+    /**
+     * `mid-conversation-tool-changes-2026-07-01` works on every platform;
+     * `inline-tools-2026-09-15` on Claude Platform on AWS, Google Cloud
+     * (Anthropic managed) and Foundry, not Bedrock or Google-managed Vertex.
+     */
+    public function testToolChangeHeadersFollowThePlatformList(): void {
+        $inline = [ClaudePlatformAwsProvider::class, ClaudePlatformGoogleCloudProvider::class, FoundryProvider::class];
+        foreach (self::ALL_CLOUD_PROVIDERS as $class) {
+            $provider = $this->provider($class);
+            $this->assertTrue($provider->hasFeature(ClaudeSDKService::FEATURE_MID_CONVERSATION_TOOL_CHANGES), $class);
+            $this->assertSame(in_array($class, $inline, true), $provider->hasFeature(ClaudeSDKService::FEATURE_INLINE_TOOLS), $class);
         }
     }
 

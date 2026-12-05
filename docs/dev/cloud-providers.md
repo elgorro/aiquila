@@ -41,10 +41,11 @@ platform lacks, so a request never fails on a missing endpoint:
 | Files API uploads | ✓ | — | — | — | — | — | — |
 | Service tier, extended batch output | ✓ | — | — | — | — | — | — |
 | Automatic prompt caching | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ |
-| Mid-conversation system messages | ✓ | ✓ | — | ✓ | ✓ | ✓ | — |
+| Mid-conversation system messages | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Server-side refusal fallback | ✓ | — | ✓ | — | — | — | — |
 | Task budgets | ✓ | ✓ | — | — | — | ✓ | ✓ |
-| Mid-conversation tool changes | ✓ | — | — | ✓ | — | ✓ | — |
+| Mid-conversation tool changes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Changed tools redefined in place (`inline-tools-2026-09-15`) | ✓ | ✓ | ✓ | — | — | — | ✓ |
 
 Where a feature is off:
 
@@ -63,11 +64,18 @@ Where a feature is off:
   [Refusals and fallback](refusals.md)).
 - **Mid-conversation tool changes** — a conversation whose MCP tools change sends
   the new list as is and rebuilds its prompt cache on that turn (see
-  [Prompt caching](prompt-caching.md#tools-that-change-between-turns)).
+  [Prompt caching](prompt-caching.md#tools-that-change-between-turns)). Every
+  platform takes them on the models that take mid-conversation system messages.
+- **Changed tools redefined in place** — on Bedrock and Vertex AI, which take tool
+  changes by reference only, a tool whose definition changed starts the
+  conversation's tool state over, and that one turn rebuilds the prompt cache.
 - **Task budgets** — tool-using answers carry no budget, and the card does not
   offer the setting.
-- **Mid-conversation system messages** — the date and time-zone note goes to the
-  model as a `<system-reminder>` block in the user's turn instead.
+- **Mid-conversation system messages** — every platform takes them. On a model
+  that does not (see [Prompt caching](prompt-caching.md#context-the-model-learns-mid-conversation)),
+  the date and time-zone note goes to the model as a `<system-reminder>` block in
+  the user's turn instead. Foundry judges this by the card's base model, since a
+  deployment name does not identify one.
 - **InvokeModel** — explicit cache breakpoints still go out; only the top-level
   automatic one is left off, because that route rejects it. Requests carry
   `anthropic_version: bedrock-2023-05-31`, the value AWS documents for

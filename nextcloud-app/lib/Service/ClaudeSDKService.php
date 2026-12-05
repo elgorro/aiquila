@@ -100,7 +100,10 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
     public const FEATURE_METADATA = 'metadata';
     /** Top-level automatic `cache_control` (explicit breakpoints work everywhere). */
     public const FEATURE_AUTO_CACHE = 'auto_cache';
-    /** `role: "system"` entries inside `messages` (GA, model-gated). */
+    /**
+     * `role: "system"` entries inside `messages` (GA, model-gated): every
+     * platform the docs list, which is all of them.
+     */
     public const FEATURE_MID_CONVERSATION_SYSTEM = 'mid_conversation_system';
     /**
      * Server-side refusal fallback (`fallbacks: "default"`, beta
@@ -116,8 +119,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
     /**
      * Adding and removing tools mid-conversation (`tool_addition` /
      * `tool_removal` system blocks, `defer_loading` tools; beta
-     * `mid-conversation-tool-changes-2026-07-01`): the Claude API, Claude
-     * Platform on AWS, Amazon Bedrock and Vertex AI.
+     * `mid-conversation-tool-changes-2026-07-01`): every platform, Amazon
+     * Bedrock on both routes.
      */
     public const FEATURE_MID_CONVERSATION_TOOL_CHANGES = 'mid_conversation_tool_changes';
     /**
@@ -213,8 +216,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * SystemMessages folds them into the user turn.
      */
     public function supportsMidConversationSystem(string $model): bool {
+        // A Foundry deployment name says nothing; its base model does.
         return $this->hasFeature(self::FEATURE_MID_CONVERSATION_SYSTEM)
-            && ClaudeModels::supportsMidConversationSystem($model);
+            && ClaudeModels::supportsMidConversationSystem($this->capabilityModel($model));
     }
 
     /**

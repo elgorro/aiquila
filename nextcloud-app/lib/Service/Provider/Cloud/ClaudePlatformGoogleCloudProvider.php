@@ -53,6 +53,11 @@ class ClaudePlatformGoogleCloudProvider extends AbstractGoogleClaudeProvider {
             self::FEATURE_METADATA => true,
             // Server-side refusal fallback is in beta here as on the Claude API.
             self::FEATURE_SERVER_FALLBACK => true,
+            // Mid-conversation system messages and both tool-change headers.
+            // https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+            self::FEATURE_MID_CONVERSATION_SYSTEM => true,
+            self::FEATURE_MID_CONVERSATION_TOOL_CHANGES => true,
+            self::FEATURE_INLINE_TOOLS => true,
         ] + parent::platformFeatures();
     }
 
