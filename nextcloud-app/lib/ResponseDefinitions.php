@@ -158,6 +158,66 @@ namespace OCA\AIquila;
  *     unpriced_models: list<string>,
  *     groups: list<AIquilaUsageCostGroup>,
  * }
+ *
+ * @psalm-type AIquilaCostByKind = array{
+ *     currency: string,
+ *     input: float,
+ *     output: float,
+ *     cache_write: float,
+ *     cache_read: float,
+ * }
+ *
+ * @psalm-type AIquilaConversationStatsModel = array{
+ *     provider: ?string,
+ *     model: string,
+ *     service_tier: ?string,
+ *     speed: ?string,
+ *     requests: int,
+ *     input_tokens: int,
+ *     output_tokens: int,
+ *     cache_creation_tokens: int,
+ *     cache_read_tokens: int,
+ *     cost: ?float,
+ *     currency: ?string,
+ * }
+ *
+ * @psalm-type AIquilaConversationStatsTurn = array{
+ *     index: int,
+ *     message_id: int,
+ *     created_at: int,
+ *     provider: ?string,
+ *     model: ?string,
+ *     service_tier: ?string,
+ *     speed: ?string,
+ *     input_tokens: int,
+ *     output_tokens: int,
+ *     cache_creation_tokens: int,
+ *     cache_read_tokens: int,
+ *     model_calls: int,
+ *     tool_calls: int,
+ *     duration_ms: ?int,
+ *     cost: ?float,
+ *     currency: ?string,
+ * }
+ *
+ * @psalm-type AIquilaConversationStats = array{
+ *     conversation_id: int,
+ *     turns: int,
+ *     model_calls: int,
+ *     tool_calls: int,
+ *     tokens: array{input: int, output: int, cache_write: int, cache_read: int},
+ *     cache_hit_rate: ?float,
+ *     duration: array{total_ms: int, recorded_turns: int},
+ *     context: ?array{model: string, tokens: int, window: ?int, approximate: bool},
+ *     costs: list<AIquilaCostAmount>,
+ *     costs_by_kind: list<AIquilaCostByKind>,
+ *     costs_without_cache: list<AIquilaCostAmount>,
+ *     priced_tokens: int,
+ *     unpriced_tokens: int,
+ *     unpriced_models: list<string>,
+ *     models: list<AIquilaConversationStatsModel>,
+ *     turn_list: list<AIquilaConversationStatsTurn>,
+ * }
  */
 class ResponseDefinitions {
 }

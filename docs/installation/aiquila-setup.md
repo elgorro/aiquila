@@ -598,10 +598,11 @@ Features:
 - Interactive conversation with Claude
 - Conversation history with search
 - File and image attachments (see below)
-- Slash commands (`/add-file`, `/add-directory`, `/verbose`, `/search`, and more)
+- Slash commands (`/add-file`, `/add-directory`, `/verbose`, `/stats`, `/search`, and more)
 - Markdown rendering in responses
 - Clean, responsive design
 - Per-conversation provider and model picker in the header
+- `/stats`: token usage, cache hit rate, timings and estimated cost of the conversation (see [Usage analytics](../analytics.md#conversation-statistics))
 - Settings gear linking to your personal AIquila settings
 
 Usage:

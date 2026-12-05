@@ -44,6 +44,47 @@ class UsageCostTest extends TestCase {
         $this->assertEqualsWithDelta(0.5, $naive, 1e-9);
     }
 
+    public function testCostByKindSplitsTheSameTotal(): void {
+        $row = self::row('claude-opus-5-5', in: 10_000, out: 15_000, write: 2_000, read: 40_000);
+        $kinds = $this->cost()->rowCostByKind($row);
+
+        $this->assertNotNull($kinds);
+        $this->assertSame('USD', $kinds['currency']);
+        $this->assertEqualsWithDelta(0.04, $kinds['input'], 1e-9);
+        $this->assertEqualsWithDelta(0.3, $kinds['output'], 1e-9);
+        $this->assertEqualsWithDelta(0.01, $kinds['cache_write'], 1e-9);
+        $this->assertEqualsWithDelta(0.008, $kinds['cache_read'], 1e-9);
+        $this->assertEqualsWithDelta(
+            $kinds['input'] + $kinds['output'] + $kinds['cache_write'] + $kinds['cache_read'],
+            $this->amount($row),
+            1e-12,
+        );
+    }
+
+    public function testCostByKindAppliesBatchAndFastToEveryKind(): void {
+        $kinds = $this->cost()->rowCostByKind(self::row('claude-opus-5-5', in: 1_000_000, out: 1_000_000, write: 1_000_000, read: 1_000_000, tier: 'batch', speed: 'fast'));
+
+        // Fast doubles, batch halves.
+        $this->assertNotNull($kinds);
+        $this->assertEqualsWithDelta(4.0, $kinds['input'], 1e-9);
+        $this->assertEqualsWithDelta(20.0, $kinds['output'], 1e-9);
+        $this->assertEqualsWithDelta(5.0, $kinds['cache_write'], 1e-9);
+        $this->assertEqualsWithDelta(0.2, $kinds['cache_read'], 1e-9);
+    }
+
+    public function testCostWithoutCacheBillsCacheTokensAsInput(): void {
+        $cost = $this->cost()->rowCostWithoutCache(self::row('claude-opus-5-5', in: 10_000, out: 15_000, write: 2_000, read: 40_000));
+
+        // 52k input at $4 + 15k output at $20.
+        $this->assertSame('USD', $cost['currency'] ?? null);
+        $this->assertEqualsWithDelta(0.208 + 0.3, $cost['amount'] ?? null, 1e-9);
+    }
+
+    public function testCostByKindAndWithoutCacheAreNullForUnpricedModels(): void {
+        $this->assertNull($this->cost()->rowCostByKind(self::row('local-model', in: 5)));
+        $this->assertNull($this->cost()->rowCostWithoutCache(self::row('local-model', in: 5)));
+    }
+
     public function testCacheWritesAreBilledAtTheWriteRate(): void {
         // Sonnet 4.6: 1M writes at $3.75.
         $this->assertEqualsWithDelta(3.75, $this->amount(self::row('claude-sonnet-4-6', write: 1_000_000)), 1e-9);

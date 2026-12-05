@@ -106,6 +106,47 @@ final class UsageStatMapperTest extends IntegrationTestCase {
         $this->assertSame(2, $byKey['-|fast']['input_tokens']);
     }
 
+    public function testConversationRowsAreThatUsersChatRowsOldestFirst(): void {
+        $first = $this->stat(['conversationId' => 42, 'inputTokens' => 1, 'cacheReadTokens' => 7, 'speed' => 'fast']);
+        $second = $this->stat(['conversationId' => 42, 'inputTokens' => 2, 'model' => 'model-b', 'provider' => null]);
+        $this->stat(['conversationId' => 42, 'requestType' => 'task']);
+        $this->stat(['conversationId' => 43]);
+        $this->stat(['conversationId' => 42, 'userId' => $this->user . '-other']);
+
+        $rows = $this->mapper->findForConversation($this->user, 42);
+        $this->assertSame([$first->getId(), $second->getId()], array_column($rows, 'id'));
+        $this->assertSame(['id' => $first->getId(), 'created_at' => self::MONDAY, 'provider' => 'anthropic', 'model' => 'model-a',
+            'service_tier' => null, 'speed' => 'fast', 'input_tokens' => 1, 'output_tokens' => 5,
+            'cache_creation_tokens' => 0, 'cache_read_tokens' => 7], $rows[0]);
+        $this->assertNull($rows[1]['provider']);
+    }
+
+    public function testSumForConversationGroupsByProviderModelTierAndSpeed(): void {
+        $this->assertSame([], $this->mapper->sumForConversation($this->user, 42));
+
+        $this->stat(['conversationId' => 42, 'inputTokens' => 100, 'cacheCreationTokens' => 4]);
+        $this->stat(['conversationId' => 42, 'inputTokens' => 50, 'cacheReadTokens' => 9]);
+        $this->stat(['conversationId' => 42, 'inputTokens' => 1, 'provider' => 'bedrock']);
+        $this->stat(['conversationId' => 42, 'inputTokens' => 2, 'speed' => 'fast']);
+        $this->stat(['conversationId' => 42, 'inputTokens' => 1000, 'requestType' => 'api']);
+        $this->stat(['conversationId' => 43, 'inputTokens' => 1000]);
+        $this->stat(['conversationId' => 42, 'inputTokens' => 1000, 'userId' => $this->user . '-other']);
+
+        $rows = $this->mapper->sumForConversation($this->user, 42);
+        $this->assertCount(3, $rows);
+        $byKey = [];
+        foreach ($rows as $row) {
+            $byKey[($row['provider'] ?? '-') . '|' . ($row['speed'] ?? '-')] = $row;
+        }
+        $this->assertSame(
+            ['provider' => 'anthropic', 'model' => 'model-a', 'service_tier' => null, 'speed' => null, 'requests' => 2,
+                'input_tokens' => 150, 'output_tokens' => 10, 'cache_creation_tokens' => 4, 'cache_read_tokens' => 9],
+            $byKey['anthropic|-'],
+        );
+        $this->assertSame(1, $byKey['bedrock|-']['input_tokens']);
+        $this->assertSame(2, $byKey['anthropic|fast']['input_tokens']);
+    }
+
     public function testSumForCostHonoursAHalfOpenRange(): void {
         $this->stat(['createdAt' => self::MONDAY - 1, 'inputTokens' => 1000]);
         $this->stat(['createdAt' => self::MONDAY, 'inputTokens' => 30, 'outputTokens' => 3]);

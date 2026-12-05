@@ -63,6 +63,7 @@ through AIquila.
 |---|---|---|
 | Every user | Their own usage and estimated cost | The `aiquila_usage` dashboard widget, **Personal settings → AIquila → Usage**, the [usage export](#exporting-usage) and the [cost API](#where-the-estimate-appears) |
 | Every user | Token counts and latency of their own chat replies | Under each reply in the chat |
+| Every user | Tokens, cache hits, models, timings and estimated cost of one of their conversations | `/stats` in the chat; see [Conversation statistics](#conversation-statistics) |
 | Admins | Every user's usage rows and estimated cost | **Administration settings → AIquila → Usage**, `occ aiquila:usage:export` and the admin [cost API](#where-the-estimate-appears) |
 | Prometheus, from an allowlisted address | Totals across all users, by model and request type. No series is labelled by user | Nextcloud's `/metrics`; see [Monitoring](monitoring.md) |
 
@@ -288,6 +289,7 @@ client that authenticates with an app password sends `OCS-APIRequest: true`.
 | `GET /apps/aiquila/api/admin/pricing` | Admins | The effective pricing table |
 | `PUT /apps/aiquila/api/admin/pricing` | Admins | Set an override: `model`, the rates and `currency`, or `priced: false` |
 | `DELETE /apps/aiquila/api/admin/pricing?model=` | Admins | Remove an override |
+| `GET /apps/aiquila/api/conversations/{id}/stats` | The conversation's owner | One conversation; see [Conversation statistics](#conversation-statistics) |
 
 The cost endpoints take `from` and `to` with the same format as the
 [usage export](#exporting-usage): a half-open UTC range, where a bare date is
@@ -298,6 +300,34 @@ minute per user.
 
 The [usage export](#exporting-usage) carries `service_tier` and `speed` on
 per-request rows, so a spreadsheet can apply the same rates.
+
+### Conversation statistics
+
+Type `/stats` in the chat to open a panel for the current conversation. It is read-only
+and stores nothing.
+
+| Figure | Source |
+|---|---|
+| Turns, model calls, tool calls | The conversation's answers. A turn is one answer; each round of a tool loop is one more model call. Tools the provider runs itself (the native MCP connector, server tools) are not counted |
+| Tokens by kind, per model and provider, estimated cost | The `chat` [usage rows](#usage-rows) of the conversation, summed per provider × model × service tier × speed and priced as in [How cost is computed](#how-cost-is-computed) |
+| Cache hit rate | Cache reads ÷ (input + cache writes + cache reads) |
+| Batch and fast-mode share | The share of the conversation's tokens with `service_tier` `batch` or `speed` `fast` |
+| Total turn time | The sum of the answers' `latency_ms`: from sending the request to the end of the answer, tool calls included. Time to first token is not recorded |
+| Context of the last turn | The last answer's prompt (input + cache writes + cache reads) against the model's context window, for the Claude models AIquila knows. A turn's tokens are summed over its tool loop, so after a loop this is the average per call, a lower bound shown as *at least* |
+| Without prompt caching | The same tokens with every cache write and cache read billed at the input rate |
+
+The charts show tokens per turn stacked by kind, the cumulative cost (one chart per
+currency), and the cache hit rate per turn, where a drop marks a cache that was
+invalidated. A table under them lists the same figures per turn.
+
+Each answer is matched to its usage row by its token counts, to show the model and cost
+per turn. A duplicated conversation keeps the token counts of its
+answers but not their usage rows, since the original conversation spent them: its turns
+show tokens without a model or cost, and its totals are zero. Unpriced models show their
+tokens without a cost, as in the dashboard widget.
+
+`GET /apps/aiquila/api/conversations/{id}/stats` returns the same data. It answers `404`
+for a conversation the caller does not own and allows 60 requests per minute per user.
 
 ### What the estimate leaves out
 

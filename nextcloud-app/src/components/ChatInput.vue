@@ -141,6 +141,12 @@ const SLASH_COMMANDS = [
 		description: 'Toggle verbose mode (show detailed stats)',
 	},
 	{
+		id: 'stats',
+		label: '/stats',
+		icon: '📊',
+		description: 'Show token usage, cache hits, timings and estimated cost of this conversation',
+	},
+	{
 		id: 'search',
 		label: '/search',
 		icon: '🔎',
@@ -288,6 +294,9 @@ export default {
 					break
 				case 'verbose':
 					this.$emit('command', { type: 'toggle-verbose' })
+					break
+				case 'stats':
+					this.$emit('command', { type: 'show-stats' })
 					break
 				case 'search':
 					this.$emit('command', { type: 'search', args })

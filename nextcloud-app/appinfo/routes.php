@@ -16,6 +16,7 @@ return [
         ['name' => 'conversation#setModel',  'url' => '/api/conversations/{id}/model',      'verb' => 'PUT'],
         ['name' => 'conversation#thinking',  'url' => '/api/conversations/{id}/thinking',   'verb' => 'GET'],
         ['name' => 'conversation#duplicate', 'url' => '/api/conversations/{id}/duplicate', 'verb' => 'POST'],
+        ['name' => 'conversation_stats#show', 'url' => '/api/conversations/{id}/stats',   'verb' => 'GET'],
         ['name' => 'conversation#search',    'url' => '/api/conversations/search',         'verb' => 'GET'],
 
         // Project API

@@ -98,6 +98,90 @@ class UsageStatMapper extends ChangeTrackingMapper {
     }
 
     /**
+     * The chat requests $userId made in one conversation, oldest first: one
+     * row per turn the usage was recorded for.
+     *
+     * @return list<array{id: int, created_at: int, provider: ?string, model: string, service_tier: ?string, speed: ?string, input_tokens: int, output_tokens: int, cache_creation_tokens: int, cache_read_tokens: int}>
+     */
+    public function findForConversation(string $userId, int $conversationId): array {
+        $qb = $this->db->getQueryBuilder();
+        $qb->select('id', 'created_at', 'provider', 'model', 'service_tier', 'speed',
+            'input_tokens', 'output_tokens', 'cache_creation_tokens', 'cache_read_tokens')
+            ->from($this->getTableName());
+        $this->whereConversation($qb, $userId, $conversationId);
+        $qb->orderBy('id', 'ASC');
+
+        $result = $qb->executeQuery();
+        $rows = [];
+        while (($row = $result->fetch()) !== false) {
+            $rows[] = [
+                'id' => (int)$row['id'],
+                'created_at' => (int)$row['created_at'],
+                'provider' => self::nullableString($row['provider'] ?? null),
+                'model' => (string)$row['model'],
+                'service_tier' => self::nullableString($row['service_tier'] ?? null),
+                'speed' => self::nullableString($row['speed'] ?? null),
+                'input_tokens' => (int)$row['input_tokens'],
+                'output_tokens' => (int)$row['output_tokens'],
+                'cache_creation_tokens' => (int)($row['cache_creation_tokens'] ?? 0),
+                'cache_read_tokens' => (int)($row['cache_read_tokens'] ?? 0),
+            ];
+        }
+        $result->closeCursor();
+
+        return $rows;
+    }
+
+    /**
+     * Token sums of $userId's chat requests in one conversation, one row per
+     * provider × model × service tier × speed, with the number of requests.
+     *
+     * @return list<array{provider: ?string, model: string, service_tier: ?string, speed: ?string, requests: int, input_tokens: int, output_tokens: int, cache_creation_tokens: int, cache_read_tokens: int}>
+     */
+    public function sumForConversation(string $userId, int $conversationId): array {
+        $qb = $this->db->getQueryBuilder();
+        $qb->select('provider', 'model', 'service_tier', 'speed')
+            ->selectAlias($qb->func()->count(), 'requests')
+            ->selectAlias($qb->func()->sum('input_tokens'), 'total_input')
+            ->selectAlias($qb->func()->sum('output_tokens'), 'total_output')
+            ->selectAlias($qb->func()->sum('cache_creation_tokens'), 'total_cache_creation')
+            ->selectAlias($qb->func()->sum('cache_read_tokens'), 'total_cache_read')
+            ->from($this->getTableName());
+        $this->whereConversation($qb, $userId, $conversationId);
+        $qb->groupBy('provider', 'model', 'service_tier', 'speed')
+            ->orderBy('model', 'ASC')
+            ->addOrderBy('provider', 'ASC')
+            ->addOrderBy('service_tier', 'ASC')
+            ->addOrderBy('speed', 'ASC');
+
+        $result = $qb->executeQuery();
+        $rows = [];
+        while (($row = $result->fetch()) !== false) {
+            $rows[] = [
+                'provider' => self::nullableString($row['provider'] ?? null),
+                'model' => (string)($row['model'] ?? ''),
+                'service_tier' => self::nullableString($row['service_tier'] ?? null),
+                'speed' => self::nullableString($row['speed'] ?? null),
+                'requests' => (int)($row['requests'] ?? 0),
+                'input_tokens' => (int)($row['total_input'] ?? 0),
+                'output_tokens' => (int)($row['total_output'] ?? 0),
+                'cache_creation_tokens' => (int)($row['total_cache_creation'] ?? 0),
+                'cache_read_tokens' => (int)($row['total_cache_read'] ?? 0),
+            ];
+        }
+        $result->closeCursor();
+
+        return $rows;
+    }
+
+    /** The chat rows of one conversation, and only $userId's. */
+    private function whereConversation(IQueryBuilder $qb, string $userId, int $conversationId): void {
+        $qb->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
+            ->andWhere($qb->expr()->eq('conversation_id', $qb->createNamedParameter($conversationId, IQueryBuilder::PARAM_INT)))
+            ->andWhere($qb->expr()->eq('request_type', $qb->createNamedParameter('chat', IQueryBuilder::PARAM_STR)));
+    }
+
+    /**
      * Aggregate token usage across all users, grouped by model and request type.
      * Used for the server-global OpenMetrics export (no per-user breakdown).
      *
