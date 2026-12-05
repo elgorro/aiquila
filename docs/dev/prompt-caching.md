@@ -99,8 +99,11 @@ The row reaches the model as a
 
 - **Claude, natively**: on models in `ClaudeModels::supportsMidConversationSystem()`
   (Fable 5, 5.1 and 5.2, Mythos 5.2, Opus 5 and 5.5, Opus 4.8; not Sonnet 5) and on platforms with
-  `FEATURE_MID_CONVERSATION_SYSTEM` (the Claude API, Claude Platform on AWS,
-  Bedrock, Vertex AI). A system message must directly follow a user turn and be
+  `FEATURE_MID_CONVERSATION_SYSTEM`, which is every Claude platform: the Claude API,
+  Claude Platform on AWS, Claude on Google Cloud (Anthropic managed), Bedrock on both
+  routes, Vertex AI and Foundry
+  ([platform list](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages)).
+  A system message must directly follow a user turn and be
   last or followed by an assistant turn; one in any other position is folded even
   there. If the API still rejects the role, the request is retried once, folded,
   and a warning is logged.
@@ -165,7 +168,7 @@ Anthropic and are not stored.
 added, removed or offering a new tool) would rebuild its whole cache on that turn.
 Where the model and platform take mid-conversation tool changes (beta
 `mid-conversation-tool-changes-2026-07-01`; Opus 4.8 and later, the Fable models,
-not Sonnet 5; the Claude API, Claude Platform on AWS, Bedrock and Vertex AI),
+not Sonnet 5; every Claude platform, as for system messages),
 `ToolChanges` keeps `tools` as the conversation first sent it:
 
 - **A new tool** is appended with `defer_loading: true`, which keeps it out of the
@@ -182,15 +185,16 @@ not Sonnet 5; the Claude API, Claude Platform on AWS, Bedrock and Vertex AI),
 **A tool whose definition changed** (an MCP server was updated) depends on the
 platform:
 
-- **Redefined in place** where it takes `inline-tools-2026-09-15` (the Claude API and
-  Claude Platform on AWS). The change goes out as a `tool_addition` carrying a
-  `tool_definition`, which replaces the old definition from that message on, and
+- **Redefined in place** where it takes `inline-tools-2026-09-15` (the Claude API,
+  Claude Platform on AWS, Claude on Google Cloud (Anthropic managed) and Foundry).
+  The change goes out as a `tool_addition` carrying a `tool_definition`, which replaces the old definition from that message on, and
   `tools` stays byte-identical, so the cache still hits. `tool_state.current` keeps
   each tool's live definition where it differs from the declared one. A redefined
   tool that is removed and offered again comes back by value, because a reference
   names the declared definition. Any request whose history holds such a block sends
   `inline-tools-2026-09-15` in place of the reference-only header, which it covers.
-- **Started over** everywhere else (Bedrock, Vertex AI). The header changes tools
+- **Started over** everywhere else (Bedrock on both routes, Vertex AI), which take
+  only `mid-conversation-tool-changes-2026-07-01`. That header changes tools
   by reference only, so that one request misses the cache, and the stored change
   rows become plain text, so they never point at a declared list that no longer
   exists.
@@ -207,8 +211,8 @@ On the [native MCP connector](native-mcp-connector.md) the conversation declares
 `mcp_toolset` per MCP server instead of the tools themselves, and Anthropic lists each
 server's tools. `McpToolsetChanges` keeps those toolsets as the conversation first
 sent them, the same way. It needs `mcp-client-2026-09-15` and
-`inline-tools-2026-09-15`, so it applies on the Claude API, on models that take
-mid-conversation system messages:
+`inline-tools-2026-09-15`, so it applies on the Claude API and Claude on Google Cloud
+(Anthropic managed), on models that take mid-conversation system messages:
 
 - **A server enabled later** is listed in `mcp_servers` and offered by a
   `tool_addition` that carries its `mcp_toolset` by value. The block is stored and

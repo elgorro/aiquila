@@ -65,10 +65,10 @@ server goes into `mcp_servers` and is offered from that turn on by a system mess
 
 A server that is disabled or renamed starts the state over. See
 [Prompt caching](prompt-caching.md#mcp-servers-on-the-native-connector) for how the
-state is stored and when it starts over. This needs the Claude API and a model that
-takes mid-conversation system messages. Claude Platform on AWS lacks the newer
-header, and Google Cloud (Anthropic managed) lacks the system messages. There, and
-on other models, every turn declares a toolset for each server it sends.
+state is stored and when it starts over. This needs the Claude API or Claude on
+Google Cloud (Anthropic managed), and a model that takes mid-conversation system
+messages. Claude Platform on AWS lacks the newer MCP header. There, and on other
+models, every turn declares a toolset for each server it sends.
 
 ## When this works
 

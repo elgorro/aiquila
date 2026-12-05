@@ -87,7 +87,14 @@ class FoundryProvider extends AbstractCloudClaudeProvider {
     }
 
     protected function platformFeatures(): array {
-        return [self::FEATURE_TASK_BUDGET => true] + parent::platformFeatures();
+        return [
+            self::FEATURE_TASK_BUDGET => true,
+            // Mid-conversation system messages and both tool-change headers.
+            // https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+            self::FEATURE_MID_CONVERSATION_SYSTEM => true,
+            self::FEATURE_MID_CONVERSATION_TOOL_CHANGES => true,
+            self::FEATURE_INLINE_TOOLS => true,
+        ] + parent::platformFeatures();
     }
 
     protected function buildClient(string $authMode): BaseClient {
