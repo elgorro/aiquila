@@ -324,6 +324,21 @@ class ClaudeModelsTest extends TestCase {
         $this->assertFalse(ClaudeModels::supportsExtendedOutput('claude-unknown-model'));
     }
 
+    /** Exactly the models the structured outputs guide lists. */
+    public function testSupportsStructuredOutputs(): void {
+        foreach ([
+            ClaudeModels::FABLE_5_2, ClaudeModels::MYTHOS_5_2, ClaudeModels::FABLE_5_1, ClaudeModels::MYTHOS_5_1,
+            ClaudeModels::FABLE_5, ClaudeModels::MYTHOS_5, ClaudeModels::OPUS_5_5, ClaudeModels::OPUS_5,
+            ClaudeModels::SONNET_5_5, ClaudeModels::SONNET_5, ClaudeModels::HAIKU_5_5, ClaudeModels::HAIKU_4_5,
+            ClaudeModels::OPUS_4_8, ClaudeModels::OPUS_4_7, ClaudeModels::OPUS_4_6, ClaudeModels::SONNET_4_6,
+            ClaudeModels::OPUS_4_5,
+        ] as $model) {
+            $this->assertTrue(ClaudeModels::supportsStructuredOutputs($model), $model);
+        }
+        $this->assertFalse(ClaudeModels::supportsStructuredOutputs(ClaudeModels::SONNET_4_5));
+        $this->assertFalse(ClaudeModels::supportsStructuredOutputs('claude-unknown-model'));
+    }
+
     public function testGetExtendedMaxTokenCeiling(): void {
         $this->assertSame(
             ClaudeModels::EXTENDED_MAX_TOKENS,
