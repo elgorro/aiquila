@@ -637,7 +637,9 @@ func (p *upgradePlan) recreateCmd(r *remote) (string, error) {
 // MCP smoke test against the server from inside its container.
 func verify(r *remote, p *upgradePlan) error {
 	if len(p.recreate) > 0 {
-		if err := waitRunning(r, p.recreate, 2*time.Minute); err != nil {
+		// As long as nc's healthcheck start_period: a new Nextcloud image
+		// upgrades the instance before it serves status.php.
+		if err := waitRunning(r, p.recreate, 10*time.Minute); err != nil {
 			return err
 		}
 		fmt.Printf("  Recreated: %s, running\n", strings.Join(p.recreate, ", "))

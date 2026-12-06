@@ -109,6 +109,14 @@ services:
     # firewalls such as ufw. Only Caddy (443, 3340) is reachable from outside.
     ports:
       - "127.0.0.1:8080:80"
+    healthcheck:
+      # Healthy once the first-run install has finished
+      test: ["CMD-SHELL", "curl -fsS http://localhost/status.php | grep -q '\"installed\":true'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10m
+      start_interval: 10s
     networks:
       - aiquila-network
     deploy:
@@ -126,11 +134,15 @@ services:
     container_name: aiquila-nextcloud-cron
     restart: unless-stopped
     entrypoint: /cron.sh
+    # Not service_healthy on nextcloud: that would hold `make up` for the whole
+    # first-run install. cron.php does nothing until Nextcloud is installed.
     depends_on:
       - nextcloud
     environment: *nc-env
     volumes:
       - nextcloud_data:/var/www/html
+    # No healthcheck: busybox crond is PID 1, so the container exits, and is
+    # restarted, when it dies.
     networks:
       - aiquila-network
     deploy:
@@ -166,6 +178,13 @@ services:
     command: npm run dev
     ports:
       - "127.0.0.1:3339:3339"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3339/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 1m
+      start_interval: 5s
     networks:
       - aiquila-network
     deploy:
@@ -190,6 +209,13 @@ services:
       - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    healthcheck:
+      # Caddy's admin API listens on 127.0.0.1:2019 only (not ::1, which "localhost" picks first)
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - aiquila-network
     deploy:
@@ -207,6 +233,7 @@ services:
     ports:
       - "127.0.0.1:8025:8025"  # Web UI
       - "127.0.0.1:1025:1025"  # SMTP
+    # Healthcheck: the image's own (/mailpit readyz).
     networks:
       - aiquila-network
     deploy:
@@ -229,6 +256,12 @@ services:
       ADMINER_DESIGN: pepa-linha
     ports:
       - "127.0.0.1:8081:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - aiquila-network
     deploy:
@@ -253,6 +286,7 @@ services:
       extra_params: --o:ssl.enable=false --o:ssl.termination=false
       username: admin
       password: ${COLLABORA_PASSWORD:-collabora_dev_password}
+    # Healthcheck: the image's own (coolwsd --probe), with a 2-minute start period.
     networks:
       - aiquila-network
     deploy:

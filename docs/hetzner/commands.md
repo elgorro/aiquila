@@ -179,7 +179,8 @@ Over SSH it:
    services yourself.
 6. **Verifies**: the MCP healthcheck, both versions, no pending Nextcloud upgrade, an MCP
    smoke test (`server/discover`, `tools/list`) from inside the container, and that every
-   recreated service is running (and healthy, where it has a healthcheck).
+   recreated service is running and healthy within 10 minutes (see
+   [Container health](advanced.md#container-health)).
 
 It ends with the commands that restore the previous configuration, image and app from the
 backup; on a failure it prints them straight away. The MCP state is not restored. A copy
