@@ -244,6 +244,7 @@ class CoworkerRunMapper extends ChangeTrackingMapper {
             ->from($this->getTableName())
             ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
             ->andWhere($qb->expr()->eq('started_by', $qb->createNamedParameter(CoworkerRun::STARTED_BY_SELECTION, IQueryBuilder::PARAM_STR)))
+            ->andWhere($qb->expr()->eq('coworker_id', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
             ->andWhere($qb->expr()->gte('started_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)));
         $result = $qb->executeQuery();
         $count = (int)$result->fetchOne();
@@ -276,6 +277,7 @@ class CoworkerRunMapper extends ChangeTrackingMapper {
             ->from($this->getTableName())
             ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
             ->andWhere($qb->expr()->eq('started_by', $qb->createNamedParameter(CoworkerRun::STARTED_BY_SELECTION, IQueryBuilder::PARAM_STR)))
+            ->andWhere($qb->expr()->eq('coworker_id', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
             ->andWhere($qb->expr()->in('status', $qb->createNamedParameter(
                 [CoworkerRun::STATUS_QUEUED, CoworkerRun::STATUS_RUNNING, CoworkerRun::STATUS_PENDING],
                 IQueryBuilder::PARAM_STR_ARRAY,

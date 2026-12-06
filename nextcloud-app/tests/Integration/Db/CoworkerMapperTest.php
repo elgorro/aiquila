@@ -146,8 +146,8 @@ final class CoworkerMapperTest extends IntegrationTestCase {
         $this->assertSame([$done->getId(), $queued->getId()], self::ids($this->runs->findManualByUser($this->user)));
         $this->assertSame($done->getId(), $this->runs->findManual($done->getId(), $this->user)->getId());
         $this->assertSame(1, $this->runs->countManualSince($this->user, 150));
-        $this->assertSame(3, $this->runs->countManualSince($this->user, 0));
-        $this->assertCount(2, $this->runs->findOpenManualByUser($this->user));
+        $this->assertSame(2, $this->runs->countManualSince($this->user, 0), 'a selection run tied to a coworker is not a manual run');
+        $this->assertSame([$queued->getId()], self::ids($this->runs->findOpenManualByUser($this->user)));
 
         $this->assertTrue($this->runs->claimQueued($queued->getId()));
         $this->assertFalse($this->runs->claimQueued($queued->getId()), 'a claimed run cannot be claimed twice');
@@ -155,8 +155,10 @@ final class CoworkerMapperTest extends IntegrationTestCase {
 
         $this->runs->deleteManualByUser($this->user);
         $this->assertSame([], $this->runs->findManualByUser($this->user));
-        // Runs tied to a coworker are not manual runs and stay.
-        $this->assertCount(1, $this->runs->findOpenManualByUser($this->user));
+        // Runs tied to a coworker are not manual runs: they stay, and none of these queries sees them.
+        $this->assertSame([], $this->runs->findOpenManualByUser($this->user));
+        $this->assertSame(0, $this->runs->countManualSince($this->user, 0));
+        $this->assertCount(1, $this->runs->findByCoworker($cw->getId(), null));
 
         $this->expectException(DoesNotExistException::class);
         $this->runs->findManual($done->getId(), $this->user);
