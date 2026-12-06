@@ -42,7 +42,14 @@ nextcloud-app/build/
 # Temp files
 *.tmp
 *.bak
-.claude/
+
+# Claude Code: rules, skills, hooks and the shared settings are committed;
+# settings.local.json, plans/ and everything else stay local
+.claude/*
+!.claude/rules/
+!.claude/skills/
+!.claude/hooks/
+!.claude/settings.json
 
 # npm publish artifacts
 *.tgz
