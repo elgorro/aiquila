@@ -75,7 +75,8 @@ an installed release.
 
 On a long-lived dev stack the migrations ran over several upgrades rather than
 from an empty database. CI starts from an empty database every time; to do the
-same locally, `make reset` recreates the stack.
+same locally, `make reset` recreates the stack. The upgrade from the last release over seeded
+data is tested separately: [Upgrade path](ci-cd.md#upgrade-path-upgradeyml).
 
 ### Writing a test
 

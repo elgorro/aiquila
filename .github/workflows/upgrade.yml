@@ -1,0 +1,58 @@
+name: Upgrade
+
+# Not a required check, so a paths filter is safe here: a skipped run never
+# leaves a required status waiting.
+on:
+  pull_request:
+    paths:
+      - 'nextcloud-app/lib/Migration/**'
+      - 'mcp-server/src/auth/**'
+      - 'docker/upgrade/**'
+      - 'docker/standalone/scripts/nc-login-flow.sh'
+      - '.github/workflows/upgrade.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'nextcloud-app/lib/Migration/**'
+      - 'mcp-server/src/auth/**'
+      - 'docker/upgrade/**'
+      - 'docker/standalone/scripts/nc-login-flow.sh'
+      - '.github/workflows/upgrade.yml'
+  schedule:
+    # Nightly: an upgrade can break without a migration changing, through a
+    # repair step, an entity or a new nextcloud:35-apache image.
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Release to upgrade from, e.g. 0.6.2 (default: the latest nc-v* release)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    name: Upgrade from the last release with seeded data
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: docker/upgrade
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Run the upgrade test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPGRADE_FROM: ${{ inputs.from }}
+        run: ./scripts/test-upgrade.sh
+
+      - name: Logs
+        if: failure()
+        run: |
+          docker compose logs --no-color --tail 200
+          docker compose exec -T nc sh -c 'tail -n 50 /var/www/html/data/nextcloud.log' || true
