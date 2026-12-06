@@ -224,6 +224,32 @@ suite fails on how a test double is used, not only on assertions:
   `expectExceptionMessage()`, which the next PHPUnit major deprecates.
   `TestSuiteConventionsTest` fails on APIs like this before PHPUnit itself does.
 
+## Agent instructions
+
+Rules for AI coding agents live in the repository, so every contributor's agent and the CI
+review workflows read the same ones. Tool-neutral rules are in `AGENTS.md`, which defers to
+this guide and `CONTRIBUTING.md` and adds only what an agent needs on top. Claude Code
+reads these files:
+
+| Path | Loaded | Holds |
+|---|---|---|
+| `CLAUDE.md` | every session | project overview, architecture, workflow rules; imports `AGENTS.md` |
+| `.claude/rules/*.md` | when Claude reads or edits a file matching the rule's `paths:` frontmatter | rules for one area: `nextcloud-app.md`, `mcp-server.md`, `specs.md` (RFCs, OAuth 2.1, MCP spec), `mcp-tools.md`, `docs.md`, `docker.md`, `hetzner.md`, `workflows.md` |
+| `.claude/skills/<name>/SKILL.md` | when invoked as `/<name>`, or when its description fits the task | procedures: `new-mcp-tool`, `dev-stack-test` and `file-issue` (Claude may pick these itself); `review-pr`, `merge-pr`, `triage` and `release` (maintainer-only, run only when asked) |
+| `.claude/settings.json` | every session | shared permissions for the checks and the dev-stack `make` targets, and a hook that runs prettier on edited `mcp-server/src/**/*.ts` |
+| `.claude/hooks/` | from `settings.json` | the hook scripts |
+
+`.claude/settings.local.json`, `.claude/plans/` and anything else under `.claude/` stay
+local and are ignored by git.
+
+When you change a rule, keep one fact in one place: a rule or skill links to
+`CONTRIBUTING.md`, `AGENTS.md` or a page in `docs/` rather than copying it, and `CLAUDE.md`
+stays short, because every session loads it in full. Put area-specific material in a rule
+with a `paths:` list, and procedures someone runs on demand in a skill. The file formats
+are described in the Claude Code docs on
+[memory and rules](https://code.claude.com/docs/en/memory) and
+[skills](https://code.claude.com/docs/en/skills).
+
 ## Code Style
 
 ### TypeScript (MCP Server)
