@@ -4,6 +4,10 @@
 api:
   dashboard: false
 
+# /ping for the container healthcheck (traefik healthcheck --ping). Served on the
+# default `traefik` entrypoint (:8080), which is not published to the host.
+ping: {}
+
 entryPoints:
   web:
     address: ":80"

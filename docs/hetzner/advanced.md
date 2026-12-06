@@ -33,6 +33,46 @@ Adds a Prometheus + Grafana stack. Grafana is available at
 `https://<domain>/grafana`. The monitoring profile is started alongside the
 main stack and can be re-enabled via `rebuild --monitoring`.
 
+### Container health
+
+Every service in the three stacks has a Docker healthcheck, so `docker compose ps` shows
+`healthy`, `unhealthy` or `health: starting` for each:
+
+| Service | Probe | Start period |
+|---|---|---|
+| `nc` | `status.php` answers and reports `"installed":true`. A down database or Redis makes it answer `500` | 10 min (first-run install) |
+| `nc-db` | `pg_isready` | — |
+| `nc-redis` | `redis-cli ping` | — |
+| `mcp` | `GET /health` | 10 s |
+| `traefik` | `traefik healthcheck --ping` | 30 s |
+| `crowdsec` | `cscli lapi status` | 2 min |
+| `socket-proxy` | `GET /_ping`, passed through to the Docker socket | 10 s |
+| `prometheus` | `GET /-/healthy` | 30 s |
+| `grafana` | `GET /grafana/api/health` | 1 min |
+| `node-exporter` | `GET /metrics` | 10 s |
+| `cadvisor` | the image's own (`GET /healthz`) | 5 s |
+
+`nc-cron` has none: busybox `crond` is the container's main process, so the container
+exits, and is restarted, when it dies. Nextcloud reports whether background jobs actually
+run under *Administration settings → Basic settings*.
+
+Traefik serves `/ping` on its `traefik` entrypoint (`:8080`), which is not published to
+the host. Through the public entrypoints `/ping` answers `404`.
+
+`nc` waits for `nc-db` and `nc-redis` to be healthy before it starts. Nothing waits for
+`nc` or `crowdsec` to be healthy: that would hold `docker compose up -d` for the whole
+first-run install, and a fresh `crowdsec` container exits once on its first start, which
+compose would report as a failed dependency.
+
+With the monitoring profile, Prometheus gets each container's health from cAdvisor as
+`container_health_state`: `1` healthy, `0` unhealthy **or still starting**, `-1` no
+healthcheck. Because a starting container reads `0`, give an alert a `for:` longer than
+the longest start period, for example:
+
+```promql
+container_health_state{name=~"aiq-.*"} == 0   # for: 15m
+```
+
 ---
 
 ## Extra packages

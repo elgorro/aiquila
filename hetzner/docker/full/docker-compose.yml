@@ -18,7 +18,7 @@ services:
       nc-db:
         condition: service_healthy
       nc-redis:
-        condition: service_started
+        condition: service_healthy
     environment: &nc-env
       POSTGRES_HOST: nc-db
       POSTGRES_DB: nextcloud
@@ -60,6 +60,14 @@ services:
     configs:
       - source: php-hardening
         target: /usr/local/etc/php/conf.d/zz-aiquila-hardening.ini
+    healthcheck:
+      # Healthy once the first-run install has finished (~3-5 min on first boot)
+      test: ["CMD-SHELL", "curl -fsS http://localhost/status.php | grep -q '\"installed\":true'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10m
+      start_interval: 10s
     networks:
       - aiq-net
     deploy:
@@ -83,6 +91,8 @@ services:
     container_name: aiq-nc-cron
     restart: unless-stopped
     entrypoint: /cron.sh
+    # Not service_healthy on nc: that would hold `docker compose up -d` for the
+    # whole first-run install. cron.php does nothing until Nextcloud is installed.
     depends_on:
       - nc
       - nc-db
@@ -93,6 +103,9 @@ services:
     configs:
       - source: php-hardening
         target: /usr/local/etc/php/conf.d/zz-aiquila-hardening.ini
+    # No healthcheck: busybox crond is PID 1, so the container exits, and is
+    # restarted, when it dies. Whether cron.php actually runs is reported by
+    # Nextcloud itself (Administration settings > Basic settings > Background jobs).
     networks:
       - aiq-net
     deploy:
@@ -146,6 +159,11 @@ services:
     restart: unless-stopped
     volumes:
       - nc_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     networks:
       - aiq-net
     deploy:
@@ -248,6 +266,14 @@ services:
       EVENTS: 1
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      # /_ping is passed through to the Docker socket, so a lost socket fails it too
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:2375/_ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
     networks:
       - aiq-net
     deploy:
@@ -268,6 +294,9 @@ services:
     image: traefik:v3.8.0
     container_name: aiq-traefik
     restart: unless-stopped
+    # Not service_healthy: a fresh crowdsec container exits once on its first
+    # start (its entrypoint cannot chown the read-only acquis.d mount) and is
+    # restarted, which compose would report as a failed dependency (#1199).
     depends_on:
       - socket-proxy
       - crowdsec
@@ -278,6 +307,14 @@ services:
       - ./traefik.yml:/etc/traefik/traefik.yml:ro
       - traefik_certs:/certs
       - logs:/logs
+    healthcheck:
+      # /ping on the internal `traefik` entrypoint (:8080, not published); see ping in traefik.yml
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
     networks:
       - aiq-net
     deploy:
@@ -305,6 +342,15 @@ services:
       - crowdsec_db:/var/lib/crowdsec/data
       - ./crowdsec:/etc/crowdsec/acquis.d:ro
       - logs:/logs:ro
+    healthcheck:
+      # Healthy once the local API answers. The first boot installs the hub
+      # collections before the API starts, hence the long start period.
+      test: ["CMD", "cscli", "lapi", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 2m
+      start_interval: 5s
     networks:
       - aiq-net
     deploy:
