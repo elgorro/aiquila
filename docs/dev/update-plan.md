@@ -73,7 +73,7 @@ them.
 | Nextcloud app (app store) | `<version>` in `appinfo/info.xml` and `package.json` | A Composer or frontend fix ships in the tarball |
 | Hetzner CLI | `hetzner/VERSION` | The Go toolchain or modules change, or the embedded compose pins change |
 
-Both components share one version number ([Version Bumps](../../CLAUDE.md#version-bumps)),
+Both components share one version number ([releasing](ci-cd.md#releasing-the-mcp-server-and-the-nextcloud-app)),
 and an update round is a patch release. Lockfile-only changes to dev dependencies do
 not need a release.
 

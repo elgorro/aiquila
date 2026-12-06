@@ -356,8 +356,10 @@ MCP_CLIENT_REDIRECT_URIS=<client-callback-url>
 | `NEXTCLOUD_PASSWORD` | stdio, HTTP without auth | — | Use an app password |
 | `MCP_CREDENTIAL_KEY` | With OAuth, unless OpenBao | — | Hex, ≥ 32 bytes (`openssl rand -hex 64`); encrypts stored app passwords |
 | `MCP_OPENBAO_ADDR` / `MCP_OPENBAO_TOKEN` | No | — | Keep the credential key in OpenBao Transit instead; see [OAuth](../mcp/oauth.md#keeping-the-key-in-openbao) |
+| `MCP_OPENBAO_TRANSIT_MOUNT` / `MCP_OPENBAO_TRANSIT_KEY` | No | `transit` / `aiquila-credentials` | Transit mount and key name |
 | `MCP_TRANSPORT` | No | `stdio` | `stdio` or `http` |
 | `MCP_MAX_FILE_SIZE` | No | `1073741824` | Max `write_file` content length in UTF-8 bytes (1 GB) |
+| `MCP_MAX_EMBEDDED_FILE_SIZE` | No | `20971520` | Largest binary file or image returned as an embedded resource or image block by `read_file`, `get_file_content`, `analyze_image` and `mail_get_attachment`, in bytes (20 MB). A positive integer; any other value falls back to the default |
 | `LOG_LEVEL` | No | `info` | `trace` / `debug` / `info` / `warn` / `error` / `fatal` |
 | `MCP_OCC_ALLOWLIST` | No | *(built-in)* | Comma-separated allowlist entries for `run_occ` (`cmd` = no arguments, `cmd *` = any) |
 | `MCP_TOOLS` | No | *(auto-detect)* | Comma-separated tool categories (see [upstream APIs](../mcp/upstream-apis.md)) and/or tool names to expose. Unset or empty registers the categories whose Nextcloud app is installed |
@@ -373,8 +375,9 @@ MCP_CLIENT_REDIRECT_URIS=<client-callback-url>
 | `MCP_ALLOWED_HOSTS` | No | — | Comma-separated extra hostnames accepted by DNS rebinding protection (e.g. `mcp` for a Docker service name). The `MCP_AUTH_ISSUER` hostname plus `localhost` / `127.0.0.1` are always allowed |
 | `MCP_CORS_ORIGINS` | No | — | Comma-separated extra origins allowed to make cross-origin browser requests. The `MCP_AUTH_ISSUER` origin is allowed by default when auth is enabled. Origins are matched exactly and echoed back — `*` is never sent, because these endpoints are credentialed. A request to `/mcp` with any other `Origin` is answered `403` |
 | `MCP_ALLOW_UNAUTHENTICATED` | No | `false` | `true` lets the HTTP transport start without `MCP_AUTH_ENABLED=true`. Development only |
-| `MCP_RATE_LIMIT` | No | `300` | `tools/call` messages per minute per signed-in user (per client address without OAuth). `0` disables |
+| `MCP_RATE_LIMIT` | No | `300` | `tools/call` and `resources/read` messages per minute per signed-in user (per client address without OAuth). `0` disables |
 | `MCP_RATE_LIMIT_ANONYMOUS` | No | `60` | Unauthenticated (lazy-auth) JSON-RPC messages per minute per client address. `0` disables |
+| `MCP_METRICS_TOKEN` | No | — | Bearer token for `GET /metrics` (OpenMetrics). Unset, the endpoint answers `404`. See [monitoring](../monitoring.md#mcp-server-metrics) |
 
 ### Auth (`MCP_AUTH_ENABLED=true`)
 
