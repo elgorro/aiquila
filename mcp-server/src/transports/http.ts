@@ -157,10 +157,11 @@ export async function createHttpApp(): Promise<express.Express> {
   const host = process.env.MCP_HOST || '0.0.0.0';
   const authEnabled = process.env.MCP_AUTH_ENABLED === 'true';
 
-  // Lazy authentication is on by default: clients need to inspect a connector
-  // before signing in. Operators who treat /mcp as a fully closed endpoint can
-  // set MCP_LAZY_AUTH=false to require a bearer token on every JSON-RPC method.
-  const lazyAuthEnabled = process.env.MCP_LAZY_AUTH !== 'false';
+  // Lazy authentication is off by default: every JSON-RPC method needs a
+  // bearer token, so an anonymous scanner doesn't get the tool catalog (#1104).
+  // MCP_LAZY_AUTH=true serves the handshake, tools/list and public tools
+  // without one, for clients that inspect a connector before signing in.
+  const lazyAuthEnabled = process.env.MCP_LAZY_AUTH === 'true';
   // Set again below once OAuth is configured; an app built without it (and
   // stdio) uses the NEXTCLOUD_USER account.
   requireIdentityContext(false);
@@ -539,8 +540,8 @@ export async function createHttpApp(): Promise<express.Express> {
       // Lazy-auth gate: the handshake, capability listings, and public tools are
       // served anonymously so clients can inspect the connector before sign-in.
       // Everything else falls through to requireBearerAuth below.
-      // Omitted entirely when MCP_LAZY_AUTH=false, restoring a chain in which
-      // every JSON-RPC method requires a bearer token.
+      // Mounted only when MCP_LAZY_AUTH=true. Without it, every JSON-RPC
+      // method requires a bearer token.
       ...(lazyAuthEnabled
         ? [
             async (req: Request, res: Response, next: NextFunction) => {
@@ -665,7 +666,7 @@ export async function startHttp(): Promise<void> {
   const port = parseInt(process.env.MCP_PORT || String(DEFAULT_PORT), 10);
   const host = process.env.MCP_HOST || '0.0.0.0';
   const authEnabled = process.env.MCP_AUTH_ENABLED === 'true';
-  const lazyAuthEnabled = process.env.MCP_LAZY_AUTH !== 'false';
+  const lazyAuthEnabled = process.env.MCP_LAZY_AUTH === 'true';
   const registrationEnabled = process.env.MCP_REGISTRATION_ENABLED === 'true';
   const hasStaticClient = !!process.env.MCP_CLIENT_ID;
   const registrationToken = process.env.MCP_REGISTRATION_TOKEN;
@@ -683,8 +684,8 @@ export async function startHttp(): Promise<void> {
       logger.info(
         { lazyAuth: lazyAuthEnabled },
         lazyAuthEnabled
-          ? 'Lazy auth enabled — tools/list and public tools are readable without a token (set MCP_LAZY_AUTH=false to require one)'
-          : 'Lazy auth disabled — every JSON-RPC method requires a bearer token'
+          ? 'Lazy auth enabled — tools/list and public tools are readable without a token (unset MCP_LAZY_AUTH to require one)'
+          : 'Lazy auth disabled — every JSON-RPC method requires a bearer token (set MCP_LAZY_AUTH=true to serve tools/list without one)'
       );
       logger.info(
         { trustProxy: tp && tp !== 'false' ? tp : 'disabled' },

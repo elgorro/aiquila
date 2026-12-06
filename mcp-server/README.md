@@ -119,7 +119,7 @@ the [AIquila Nextcloud app](https://github.com/elgorro/aiquila/blob/main/docs/in
 | `MCP_AUTH_SECRET`      | If auth  | `openssl rand -hex 32`                                                                |
 | `MCP_AUTH_ISSUER`      | If auth  | public HTTPS URL of this server                                                       |
 | `MCP_AUTH_STATE_DIR`   | No       | directory for persisted OAuth state (default `/app/state`)                            |
-| `MCP_LAZY_AUTH`        | No       | `false` requires a bearer token on every JSON-RPC method (default `true`)             |
+| `MCP_LAZY_AUTH`        | No       | `true` serves `tools/list` and the handshake without a token (default `false`)        |
 | `MCP_LOCALE`           | No       | BCP 47 locale tag for `get_local_time` (e.g. `sv-SE`); defaults to the system locale  |
 | `MCP_MAX_FILE_SIZE`    | No       | max `write_file` content length in bytes (default `1073741824` = 1 GB)                |
 | `MCP_ALLOWED_HOSTS`    | No       | extra hostnames for DNS rebinding protection                                          |

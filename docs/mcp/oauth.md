@@ -54,7 +54,7 @@ regular users neither (Text, Translate, Registration, Terms of service, Assistan
 sharing apps) stay listed, and a call reports the app missing if it is. `MCP_TOOLS`
 overrides detection in every case.
 
-Before you sign in, `tools/list` shows the tools of the apps enabled on the instance, as the
+With [lazy authentication](#lazy-authentication) on, `tools/list` before you sign in shows the tools of the apps enabled on the instance, as the
 last admin detection saw them: an admin's sign-in reads the instance's enabled apps, a list
 that is the same whoever asks. A regular user's detection never shapes it. Until an admin
 has used the server since it started, the anonymous list is every tool. It shows no one's
@@ -63,19 +63,25 @@ apps the instance has enabled. Set `MCP_TOOLS` if that is too much.
 
 ## Lazy authentication
 
-MCP clients need to inspect a connector before you sign in — they must discover the
-server and read the tool list to show you what the connector can do. So AIquila does
-not demand a token for every request. It serves a small set of methods anonymously and
-challenges only when a request would actually touch your Nextcloud instance.
+By default every request to `/mcp` needs a Bearer token, including `server/discover`,
+`initialize` and `tools/list`. A request without one gets a `401` whose `WWW-Authenticate`
+header points at the [protected resource metadata](#7-confirm-protected-requests-are-rejected), so a client
+still finds the authorization server, signs you in and retries. Claude.ai works this way.
 
-**Readable without a token:**
+Some clients want to inspect a connector before you sign in, to show what it can do.
+`MCP_LAZY_AUTH=true` lets them: the server then serves a small set of methods
+anonymously and challenges only when a request would touch your Nextcloud instance.
+The price is that anyone who can reach `/mcp` can read the tool catalog, which tells
+them it is an AIquila endpoint and which tools it offers.
+
+**Readable without a token when `MCP_LAZY_AUTH=true`:**
 
 - `server/discover` (protocol `2026-07-28`)
 - `initialize`, `notifications/initialized`, `ping` (the handshake of `2025-11-25` and earlier)
 - `tools/list`, `resources/list`, `resources/templates/list`, `prompts/list`
 - the `get_local_time` tool, which reports the server's clock and timezone
 
-**Everything else requires a Bearer token** — every tool that reaches Nextcloud (files,
+**Everything else still requires a Bearer token**: every tool that reaches Nextcloud (files,
 calendar, contacts, Talk, …). Refusals are an HTTP `401` carrying a `WWW-Authenticate`
 header, which is the signal that makes a client pause, run the OAuth flow, and retry the
 same call. A JSON-RPC batch is a single HTTP request, so one protected message in a batch
@@ -93,20 +99,21 @@ limit the server answers `429` with `Retry-After`. Behind a reverse proxy, set
 `MCP_TRUST_PROXY` so the address is the client's, not the proxy's. See
 [HTTP transport](../dev/mcp-server-architecture.md#http-createmcphandler--remotenetwork-mcp-clients).
 
-> **Behaviour change (v0.3.30).** Before this release, *every* `/mcp` request required a
-> token. Anyone who can reach your `/mcp` endpoint can now enumerate tool names,
-> descriptions and input schemas, and read the server's timezone. No Nextcloud data is
-> reachable without a token. If you deliberately treat `/mcp` as a fully closed endpoint,
-> set `MCP_LAZY_AUTH=false` to restore the old behaviour.
+> **Behaviour change (v0.8.0).** From v0.3.30 to v0.7.x lazy authentication was on unless
+> you set `MCP_LAZY_AUTH=false`. It is now off unless you set `MCP_LAZY_AUTH=true`. An
+> existing stack that never set the variable stops answering `tools/list` without a token
+> after the upgrade. Clients that sign in on the `401`, Claude.ai among them, are not
+> affected. A script that lists tools without a token gets `401` now: give it a token, or
+> set `MCP_LAZY_AUTH=true`.
 
 | Variable | Default | Effect |
 |----------|---------|--------|
-| `MCP_LAZY_AUTH` | `true` | `false` requires a Bearer token on every JSON-RPC method, including `server/discover`, `initialize` and `tools/list`. Clients that cannot pre-authenticate will not be able to inspect the connector. |
+| `MCP_LAZY_AUTH` | `false` | `true` serves `server/discover`, the `initialize` handshake, the `*/list` methods and `get_local_time` without a token, so clients can inspect the connector before sign-in. Any other value, or none, requires a Bearer token on every JSON-RPC method. |
 
 The startup log tells you which mode you are in:
 
 ```
-Lazy auth enabled — tools/list and public tools are readable without a token (set MCP_LAZY_AUTH=false to require one)
+Lazy auth disabled — every JSON-RPC method requires a bearer token (set MCP_LAZY_AUTH=true to serve tools/list without one)
 ```
 
 ## Prerequisites
@@ -351,23 +358,13 @@ scope originally granted (RFC 6749 §6).
 
 ### 7. Confirm protected requests are rejected
 
-Listing the server's tools works without a token — see [Lazy authentication](#lazy-authentication):
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' https://mcp.example.com/mcp \
-  -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-# 200
-```
-
-Calling a tool that touches Nextcloud does not:
+Any request to `/mcp` without a token, listing the tools included, is refused:
 
 ```bash
 curl -i https://mcp.example.com/mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_files","arguments":{"path":"/"}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
 You should get `401 Unauthorized` with a challenge header pointing at the protected
@@ -379,7 +376,9 @@ WWW-Authenticate: Bearer error="invalid_token", error_description="Missing Autho
 ```
 
 That header is what makes an MCP client prompt you to sign in and then retry the same
-call. If you set `MCP_LAZY_AUTH=false`, the first request returns `401` too.
+call. With `MCP_LAZY_AUTH=true` ([lazy authentication](#lazy-authentication)) the
+`tools/list` above returns `200`, and you get the `401` from a tool that touches Nextcloud
+instead, such as `tools/call` with `list_files`.
 
 ## Client-Specific Setup
 
@@ -585,7 +584,7 @@ come from the environment, so they are not affected.
   origin is the `MCP_AUTH_ISSUER` origin or listed in `MCP_CORS_ORIGINS` (MCP Streamable HTTP,
   DNS rebinding protection). Requests without `Origin`, which is every server-side client,
   are unaffected.
-- **Tool names, descriptions and input schemas are readable without a token** by default, along with the server's timezone. This is [lazy authentication](#lazy-authentication); no Nextcloud data is exposed. Set `MCP_LAZY_AUTH=false` if your threat model treats the tool inventory as sensitive.
+- **Nothing on `/mcp` is readable without a token** by default. With `MCP_LAZY_AUTH=true` ([lazy authentication](#lazy-authentication)), tool names, descriptions and input schemas are, along with the server's timezone. No Nextcloud data is exposed either way, but the tool list maps the attack surface for anyone who finds the endpoint. Turn it on only if a client you use needs it.
 
 ### Client ID Metadata Documents
 
@@ -717,9 +716,9 @@ server returns the current list. Try these in order:
    metadata names the endpoint without a query, and RFC 9728 §3.3 requires the client to
    reject metadata whose `resource` differs from the URL it used. The token endpoint also
    refuses a `resource` carrying that query (RFC 8707 §2), so sign-in fails.
-3. Set `MCP_LAZY_AUTH=false` and restart. Every request then needs a token, so Claude.ai
-   has to finish sign-in before it lists tools. This rules out lazy authentication as the
-   cause.
+3. If you set `MCP_LAZY_AUTH=true`, remove it and restart. Every request then needs a
+   token, so Claude.ai has to finish sign-in before it lists tools. This rules out lazy
+   authentication as the cause.
 
 **Report it upstream if no tool list is ever requested.** Watch the server log while you
 connect. If `initialize` or `server/discover` arrives but no `tools/list` follows, the

@@ -48,7 +48,7 @@ describe('MCP 2026-07-28 Tools: sequences in tools/list and tools/call', () => {
   let alice: string;
   let bob: string;
   beforeAll(async () => {
-    s = await startStack({ MCP_TOOLS: 'status,sequences' });
+    s = await startStack({ MCP_TOOLS: 'status,sequences', MCP_LAZY_AUTH: 'true' });
     s.nc.sequences.set('alice', { etag: '"a1"', body: effective(['alpha']) });
     s.nc.sequences.set('bob', { etag: '"b1"', body: effective(['beta']) });
     const clientId = (await register(s)).client_id;

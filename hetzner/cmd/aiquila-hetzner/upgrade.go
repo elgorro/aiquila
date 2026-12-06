@@ -682,8 +682,8 @@ func verify(r *remote, p *upgradePlan) error {
 }
 
 // mcpSmokeTest asks the server what it supports (2026-07-28 server/discover)
-// and for its tools. Both are served without a token unless the operator set
-// MCP_LAZY_AUTH=false, in which case a 401 is the expected answer.
+// and for its tools. Both need a token unless the operator set
+// MCP_LAZY_AUTH=true, so a 401 is the expected answer by default.
 const mcpSmokeTest = `
 const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28',
   'io.modelcontextprotocol/clientInfo': { name: 'aiquila-hetzner', version: 'upgrade' },
@@ -702,7 +702,7 @@ const call = async (method) => {
 };
 (async () => {
   const d = await call('server/discover');
-  if (d === null) { console.log('MCP_LAZY_AUTH=false: /mcp requires a token; health check only'); return; }
+  if (d === null) { console.log('MCP: /mcp requires a token (MCP_LAZY_AUTH is not true); health check only'); return; }
   const t = await call('tools/list');
   console.log('MCP: protocol ' + d.supportedVersions.join(', ') + '; ' + t.tools.length + ' tools');
 })().catch(e => { console.error(e.message); process.exit(1); });

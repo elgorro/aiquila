@@ -34,7 +34,7 @@ describe('Caching: tool lists that vary per caller (app detection on)', () => {
   let s: Stack;
   let alice: string;
   beforeAll(async () => {
-    s = await startStack({ MCP_TOOLS: undefined });
+    s = await startStack({ MCP_TOOLS: undefined, MCP_LAZY_AUTH: 'true' });
     s.nc.enabledApps.set('alice', ['notes']);
     alice = (await obtainTokens(s, (await register(s)).client_id)).access_token;
   });
@@ -84,7 +84,7 @@ describe('Caching: a tool list MCP_TOOLS fixes for everyone', () => {
   let s: Stack;
   let token: string;
   beforeAll(async () => {
-    s = await startStack({ MCP_TOOLS: 'status,files' });
+    s = await startStack({ MCP_TOOLS: 'status,files', MCP_LAZY_AUTH: 'true' });
     token = (await obtainTokens(s, (await register(s)).client_id)).access_token;
   });
   afterAll(() => s.close());
@@ -121,7 +121,7 @@ describe('Caching: MCP_TOOLS with sequences', () => {
   let s: Stack;
   let token: string;
   beforeAll(async () => {
-    s = await startStack({ MCP_TOOLS: 'status,sequences' });
+    s = await startStack({ MCP_TOOLS: 'status,sequences', MCP_LAZY_AUTH: 'true' });
     token = (await obtainTokens(s, (await register(s)).client_id)).access_token;
   });
   afterAll(() => s.close());
