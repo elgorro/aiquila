@@ -23,8 +23,14 @@ class OccAllowlist {
     public const KEY = 'occ_allowlist';
 
     /**
-     * Read-only commands for `run_occ`, plus the commands the MCP server's
-     * dedicated tools issue (`install_app`, `uninstall_app`, `aiquila_*`).
+     * Read-only commands for `run_occ`, plus the read-only commands the MCP
+     * server's dedicated tools issue (`aiquila_show_config`, `aiquila_test`).
+     *
+     * Tool arguments come from the model, which text it reads can steer, so
+     * commands that change the instance are opt-in: `app:install *` and
+     * `app:remove *` (`install_app`, `uninstall_app`) and `aiquila:configure *`
+     * (`aiquila_configure`, which sets provider endpoints and keys).
+     * `aiquila:configure --show` returns before it writes anything.
      */
     public const DEFAULT = [
         'status *',
@@ -38,9 +44,7 @@ class OccAllowlist {
         'update:check',
         'maintenance:mode',
         'theming:config',
-        'app:install *',
-        'app:remove *',
-        'aiquila:configure *',
+        'aiquila:configure --show *',
         'aiquila:test *',
     ];
 

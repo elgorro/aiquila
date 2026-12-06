@@ -634,7 +634,7 @@
    "name": "install_app",
    "title": "Install App",
    "category": "apps",
-   "description": "Install a Nextcloud app from the App Store via occ app:install",
+   "description": "Install a Nextcloud app from the App Store via occ app:install. Requires admin privileges, and off unless the AIquila app's occ_allowlist includes \"app:install *\"",
    "annotations": {
     "readOnlyHint": false,
     "destructiveHint": false,
@@ -662,7 +662,7 @@
    "name": "uninstall_app",
    "title": "Uninstall App",
    "category": "apps",
-   "description": "Remove a Nextcloud app via occ app:remove",
+   "description": "Remove a Nextcloud app via occ app:remove. Requires admin privileges, and off unless the AIquila app's occ_allowlist includes \"app:remove *\"",
    "annotations": {
     "readOnlyHint": false,
     "destructiveHint": true,

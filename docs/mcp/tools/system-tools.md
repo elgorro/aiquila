@@ -30,13 +30,14 @@ arguments to the AIquila app's `/api/occ` endpoint, which runs `php occ <command
 nothing to copy and run by hand.
 
 `/api/occ` is admin-only, and it accepts only invocations in the app's own OCC allowlist (see
-[The allowlist](#the-allowlist)). Its default covers every command the dedicated tools run. A
-refused or failed call comes back as a tool error:
+[The allowlist](#the-allowlist)). Its default covers the commands of the dedicated tools that
+read state. `install_app`, `uninstall_app` and `aiquila_configure` change the instance, so their
+commands are opt-in. A refused or failed call comes back as a tool error:
 
 | Status | Message |
 |---|---|
 | `401` | Nextcloud no longer accepts the account's credentials; sign in again |
-| `403` | The account is not an admin, or the app's allowlist refused the invocation (the reason is included) |
+| `403` | The account is not an admin, or the app's allowlist refused the invocation (the reason is included; for an opt-in tool, how to opt in) |
 | `404` | The AIquila app is not installed or not enabled |
 | `408` | The command ran past its timeout |
 
@@ -523,6 +524,12 @@ Commands that change state are opt-in. Some of them, and what they can do:
 | `files:scan *`, `files:cleanup *` | Whole-instance file cache jobs |
 | `maintenance:mimetype:update-db`, `db:add-missing-indices`, `db:add-missing-columns`, `db:add-missing-primary-keys` | Database maintenance |
 | `config:app:get *` | Reads any app's config, including values apps store as secrets |
+| `app:install *` | Lets [`install_app`](#install_app) download any App Store app and enable it |
+| `app:remove *` | Lets [`uninstall_app`](#uninstall_app) remove any app, including security-relevant ones, and by default its data |
+| `aiquila:configure *` | Lets [`aiquila_configure`](apps/aiquila.md#aiquila_configure) change provider endpoints, models and API keys, which decide where conversations are sent |
+
+The last three are entries for the Nextcloud app's `occ_allowlist` only (see below):
+`MCP_OCC_ALLOWLIST` does not limit the dedicated tools.
 
 The list is enforced twice, and an invocation must pass both:
 
@@ -538,13 +545,15 @@ The list is enforced twice, and an invocation must pass both:
    checked by Nextcloud alone.
 
 2. **Nextcloud** — the AIquila app's `occ_allowlist` app config value guards
-   `POST /api/occ` with the same syntax. Its default is the list above plus the commands
-   the dedicated tools run (`app:install *`, `app:remove *`, `aiquila:configure *`,
-   `aiquila:test *`). Setting it replaces that default, so keep those entries if you use
-   `install_app`, `uninstall_app` or the `aiquila_*` tools:
+   `POST /api/occ` with the same syntax. Its default is the list above plus the read-only
+   commands of the dedicated tools: `aiquila:configure --show *` (`aiquila_show_config`)
+   and `aiquila:test *` (`aiquila_test`). `install_app`, `uninstall_app` and
+   `aiquila_configure` are refused until you add `app:install *`, `app:remove *` or
+   `aiquila:configure *`. Setting the value replaces the default, so repeat the default
+   entries you want to keep. To turn on all three:
 
    ```bash
-   occ config:app:set aiquila occ_allowlist --value='status *,app:list *,setupchecks *,integrity:check-core *,integrity:check-app *,user:list *,user:info *,group:list *,update:check,maintenance:mode,theming:config,app:install *,app:remove *,aiquila:configure *,aiquila:test *,maintenance:mode --on,maintenance:mode --off'
+   occ config:app:set aiquila occ_allowlist --value='status *,app:list *,setupchecks *,integrity:check-core *,integrity:check-app *,user:list *,user:info *,group:list *,update:check,maintenance:mode,theming:config,aiquila:configure --show *,aiquila:test *,app:install *,app:remove *,aiquila:configure *'
    ```
 
    An invocation it refuses returns `403` with the reason.
@@ -554,7 +563,9 @@ user; for stdio, `NEXTCLOUD_USER`.
 
 ## App management tools
 
-All six need an admin account.
+All six need an admin account. `install_app` and `uninstall_app` are also off until the
+AIquila app's `occ_allowlist` includes `app:install *` and `app:remove *` (see
+[The allowlist](#the-allowlist)); until then they return how to turn them on.
 
 ### list_apps
 
@@ -607,7 +618,7 @@ again.
 ### install_app
 
 Download an app from the App Store and enable it, via `occ app:install`. Runs with a 300-second
-timeout. Needs the AIquila app.
+timeout. Needs the AIquila app and `app:install *` in its `occ_allowlist`.
 
 **Parameters:**
 - `appId` (string, required)
@@ -620,7 +631,8 @@ Nextcloud version, is reported as an error with the command's message.
 
 ### uninstall_app
 
-Remove an app's code from the server, via `occ app:remove`. Needs the AIquila app.
+Remove an app's code from the server, via `occ app:remove`. Needs the AIquila app and
+`app:remove *` in its `occ_allowlist`.
 
 **Parameters:**
 - `appId` (string, required)

@@ -6,6 +6,7 @@ import {
   aiquilaErrorDetail,
   fetchAiquilaAPI,
   formatOccError,
+  formatOptInOccError,
 } from '../client/aiquila.js';
 
 global.fetch = vi.fn();
@@ -116,6 +117,32 @@ describe('formatOccError', () => {
   it('keeps the plain fallback without a reason', () => {
     expect(formatOccError(new ApiError(502, 'Bad Gateway', ''))).toBe(
       'Request failed (HTTP 502 Bad Gateway).'
+    );
+  });
+});
+
+describe('formatOptInOccError', () => {
+  const refused = new ApiError(403, 'Forbidden', '', {
+    detail: 'Command and arguments are not in the OCC allowlist (app config occ_allowlist)',
+  });
+
+  it('explains how to opt in when the allowlist refuses', () => {
+    const text = formatOptInOccError(refused, 'install_app', 'app:install *');
+    expect(text).toContain('install_app is off by default');
+    expect(text).toContain('`app:install *`');
+    expect(text).toContain('occ_allowlist');
+    expect(text).toContain('repeat the default entries');
+  });
+
+  it('keeps the admin message for a 403 without a reason', () => {
+    expect(
+      formatOptInOccError(new ApiError(403, 'Forbidden', ''), 'install_app', 'app:install *')
+    ).toBe(formatOccError(new ApiError(403, 'Forbidden', '')));
+  });
+
+  it('falls back to formatOccError for other errors', () => {
+    expect(formatOptInOccError(new Error('Network error'), 'install_app', 'app:install *')).toBe(
+      'Network error'
     );
   });
 });

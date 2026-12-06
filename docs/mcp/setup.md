@@ -232,6 +232,12 @@ For a remote connector in Claude.ai that signs in but lists no tools, see
 
 **Solution**: These tools run OCC on the Nextcloud server through the AIquila app, which only admins may call. Sign in as a Nextcloud admin (for stdio, set `NEXTCLOUD_USER` to one). See [How OCC-backed tools run](tools/system-tools.md#how-occ-backed-tools-run).
 
+---
+
+**Problem**: `install_app is off by default…` (or `uninstall_app`, `aiquila_configure`)
+
+**Solution**: These tools change the instance, so the AIquila app's `occ_allowlist` refuses their commands unless an admin opts in. Add `app:install *`, `app:remove *` or `aiquila:configure *` as described in [The allowlist](tools/system-tools.md#the-allowlist).
+
 ## Docker Setup (HTTP Transport)
 
 For running the MCP server in Docker with HTTP/SSE transport, see the [Docker Setup Guide](../dev/docker-setup.md).
