@@ -32,7 +32,7 @@ incoming request.
 
 | Property | Value |
 |----------|-------|
-| Image | `crowdsecurity/crowdsec:latest` |
+| Image | `crowdsecurity/crowdsec`, tag pinned in the stack's `docker-compose.yml` |
 | Container name | `aiq-crowdsec` |
 | Memory limit | 512 MiB |
 | Memory reservation | 256 MiB |
@@ -42,8 +42,10 @@ incoming request.
 
 ## Acquisition config
 
-`crowdsec/acquis.yml` is mounted read-only at `/etc/crowdsec/acquis.d/` inside the
-container:
+`crowdsec/acquis.yml` is mounted read-only as `/etc/crowdsec/acquis.d/acquis.yml` inside
+the container. Only the file is mounted: the rest of `acquis.d` stays writable, because the
+image's entrypoint copies its default configuration into `/etc/crowdsec` on every new
+container.
 
 ```yaml
 # CrowdSec acquisition — reads Traefik JSON access log

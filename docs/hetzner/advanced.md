@@ -59,10 +59,11 @@ run under *Administration settings → Basic settings*.
 Traefik serves `/ping` on its `traefik` entrypoint (`:8080`), which is not published to
 the host. Through the public entrypoints `/ping` answers `404`.
 
-`nc` waits for `nc-db` and `nc-redis` to be healthy before it starts. Nothing waits for
-`nc` or `crowdsec` to be healthy: that would hold `docker compose up -d` for the whole
-first-run install, and a fresh `crowdsec` container exits once on its first start, which
-compose would report as a failed dependency.
+`nc` waits for `nc-db` and `nc-redis` to be healthy before it starts, and `traefik` waits
+for `crowdsec`, so the bouncer has a local API to ask from the first request on. On a fresh
+container that holds `docker compose up -d` while CrowdSec installs its hub collections.
+Nothing waits for `nc` to be healthy: that would hold `docker compose up -d` for the whole
+first-run install.
 
 With the monitoring profile, Prometheus gets each container's health from cAdvisor as
 `container_health_state`: `1` healthy, `0` unhealthy **or still starting**, `-1` no

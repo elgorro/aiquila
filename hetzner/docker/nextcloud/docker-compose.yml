@@ -216,12 +216,13 @@ services:
     image: traefik:v3.8.0
     container_name: aiq-traefik
     restart: unless-stopped
-    # Not service_healthy: a fresh crowdsec container exits once on its first
-    # start (its entrypoint cannot chown the read-only acquis.d mount) and is
-    # restarted, which compose would report as a failed dependency (#1199).
+    # Waits for the CrowdSec local API, so the bouncer has an API to ask from
+    # the first request on.
     depends_on:
-      - socket-proxy
-      - crowdsec
+      socket-proxy:
+        condition: service_started
+      crowdsec:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
@@ -262,7 +263,10 @@ services:
       BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?Set CROWDSEC_BOUNCER_KEY in .env}
     volumes:
       - crowdsec_db:/var/lib/crowdsec/data
-      - ./crowdsec:/etc/crowdsec/acquis.d:ro
+      # Mount the file, not the directory: the entrypoint copies its default
+      # config into /etc/crowdsec on a fresh container and fails on a
+      # read-only acquis.d (#1199).
+      - ./crowdsec/acquis.yml:/etc/crowdsec/acquis.d/acquis.yml:ro
       - logs:/logs:ro
     healthcheck:
       # Healthy once the local API answers. The first boot installs the hub
