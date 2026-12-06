@@ -85,6 +85,7 @@ endpoint.
 | `aiquila_mcp_tool_duration_seconds` | histogram | `tool` | Tool call duration |
 | `aiquila_mcp_auth_failures_total` | counter | `reason` (`missing_token`, `invalid_token`, `insufficient_scope`) | Requests to `/mcp` answered `401` or `403` |
 | `aiquila_mcp_upstream_errors_total` | counter | `status` (the HTTP status, or `network`) | Requests to `NEXTCLOUD_URL` answered with a status of `400` or more, or that failed to connect |
+| `aiquila_mcp_internal_token_requests_total` | counter | `outcome` (`accepted`, `rejected`) | Requests to `/mcp` that presented `MCP_INTERNAL_TOKEN` (deprecated, removed in 1.1.0). `rejected` means it came from outside `MCP_INTERNAL_TOKEN_NETWORKS` or through a proxy |
 | `aiquila_mcp_build_info` | gauge | `version` | Always `1` |
 
 No series is labelled by user, path or argument. Pinned sequence tools (`seq_…`) are

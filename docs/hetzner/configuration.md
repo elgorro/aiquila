@@ -57,7 +57,7 @@ aiquila-hetzner rebuild --config hetzner/examples/deploy-mcp.yaml
 | `domain` | string | `--mcp-domain` | FQDN for the MCP server |
 | `nc_domain` | string | `--nc-domain` | FQDN for Nextcloud (nextcloud/full stacks) |
 | `nc_url` | string | `--nc-url` | External NC URL (mcp stack) |
-| `nc_user` | string | `--nc-user` | Deprecated: service account for `MCP_INTERNAL_TOKEN` (mcp stack) |
+| `nc_user` | string | `--nc-user` | Deprecated: service account for `MCP_INTERNAL_TOKEN` (mcp stack), removed in 1.1.0 |
 | `nc_password` | string | `--nc-password` | Deprecated: its app password (mcp stack) |
 | `nc_admin_user` | string | `--nc-admin-user` | NC admin username (nextcloud/full; default: `admin`) |
 | `nc_admin_password` | string | `--nc-admin-password` | NC admin password (nextcloud/full) |
@@ -149,6 +149,6 @@ directly.
 |----------|---------|-------|
 | `HCLOUD_TOKEN` | All commands (incl. DNS) | Hetzner Cloud API token |
 | `NEXTCLOUD_URL` | `create`, `rebuild` (MCP/full stacks) | Falls back to active profile |
-| `NEXTCLOUD_USER` | `create`, `rebuild` (MCP stack) | Deprecated, optional: only `MCP_INTERNAL_TOKEN` uses it; users sign in as themselves |
+| `NEXTCLOUD_USER` | `create`, `rebuild` (MCP stack) | Deprecated, optional: only `MCP_INTERNAL_TOKEN` (removed in 1.1.0) uses it; users sign in as themselves |
 | `NEXTCLOUD_PASSWORD` | `create`, `rebuild` (MCP stack) | Deprecated, optional, as above |
 | `HETZNER_STORAGE_BOX_PASSWORD` | `create --storage-box` | CIFS mount password for storage box |

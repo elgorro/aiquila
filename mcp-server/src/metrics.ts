@@ -3,7 +3,7 @@
 // Process-wide metrics for GET /metrics, in the OpenMetrics 1.0 text format
 // (https://github.com/prometheus/OpenMetrics/blob/main/specification/OpenMetrics.md).
 // Labels are bounded: tool name and outcome, auth failure reason, upstream
-// status. Never a user, path or argument.
+// status, internal-token outcome. Never a user, path or argument.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import diagnostics from 'node:diagnostics_channel';
@@ -121,6 +121,11 @@ const upstreamErrors = new Counter(
   'Nextcloud requests answered with an error status (>= 400), or that failed (network), by status.'
 );
 
+const internalTokenRequests = new Counter(
+  'aiquila_mcp_internal_token_requests',
+  'Requests to the MCP endpoint that presented MCP_INTERNAL_TOKEN (deprecated), by outcome.'
+);
+
 /** Name under which a pinned sequence tool is counted: their names are user-chosen. */
 export const SEQUENCE_TOOL_LABEL = 'seq_*';
 
@@ -135,6 +140,11 @@ export type AuthFailureReason = 'missing_token' | 'invalid_token' | 'insufficien
 
 export function recordAuthFailure(reason: AuthFailureReason): void {
   authFailures.inc({ reason });
+}
+
+/** One request that presented MCP_INTERNAL_TOKEN: let through, or refused by network. */
+export function recordInternalTokenRequest(outcome: 'accepted' | 'rejected'): void {
+  internalTokenRequests.inc({ outcome });
 }
 
 export function recordUpstreamError(status: string): void {
@@ -189,6 +199,7 @@ export function renderMetrics(version: string): string {
     ...toolDuration.render(),
     ...authFailures.render(),
     ...upstreamErrors.render(),
+    ...internalTokenRequests.render(),
     '# EOF',
   ];
   return lines.join('\n') + '\n';
@@ -206,4 +217,5 @@ export function _resetMetrics(): void {
   toolDuration.reset();
   authFailures.reset();
   upstreamErrors.reset();
+  internalTokenRequests.reset();
 }

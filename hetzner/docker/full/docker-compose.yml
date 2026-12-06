@@ -173,8 +173,8 @@ services:
       NEXTCLOUD_URL: http://nc
       # Browsers reach Nextcloud on its domain: the sign-in link points there
       NEXTCLOUD_PUBLIC_URL: https://${NC_DOMAIN}
-      # Deprecated: only MCP_INTERNAL_TOKEN (the Nextcloud app) uses this account;
-      # OAuth sign-ins act as the signed-in user.
+      # Deprecated: only MCP_INTERNAL_TOKEN (the Nextcloud app) uses this account,
+      # and it is removed in 1.1.0. OAuth sign-ins act as the signed-in user.
       NEXTCLOUD_USER: ${NC_MCP_USER}
       NEXTCLOUD_PASSWORD: ${NC_MCP_PASSWORD}
       NODE_ENV: production

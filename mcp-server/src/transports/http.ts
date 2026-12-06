@@ -40,7 +40,13 @@ import {
 import { IdentityScopedEventBus } from './tool-list-changes.js';
 import { withToolCallCharge } from '../sequences/budget.js';
 import { REQUIRED_SCOPES } from '../auth/scopes.js';
-import { internalNetworks, internalTokenAllowed, isInternalToken } from '../auth/internal-token.js';
+import {
+  INTERNAL_TOKEN_REMOVAL_VERSION,
+  internalNetworks,
+  internalTokenAllowed,
+  isInternalToken,
+  noteInternalTokenUse,
+} from '../auth/internal-token.js';
 import { logger } from '../logger.js';
 import { SUPPORT_NOTICE } from '../support.js';
 import {
@@ -469,8 +475,10 @@ export async function createHttpApp(): Promise<express.Express> {
     requireIdentityContext();
     if (process.env.MCP_INTERNAL_TOKEN) {
       logger.warn(
-        '[startup] DEPRECATED: MCP_INTERNAL_TOKEN acts as the NEXTCLOUD_USER account. This ' +
-          'service identity is being replaced; OAuth sign-ins never use it.'
+        `[startup] DEPRECATED: MCP_INTERNAL_TOKEN is removed in ${INTERNAL_TOKEN_REMOVAL_VERSION}. It acts ` +
+          'as the NEXTCLOUD_USER account for every caller; OAuth sign-ins never use it. Each ' +
+          'use is logged (at most every 10 minutes) and counted in ' +
+          'aiquila_mcp_internal_token_requests_total.'
       );
     } else if (serviceAccountConfigured()) {
       logger.warn(
@@ -565,7 +573,14 @@ export async function createHttpApp(): Promise<express.Express> {
         const header = req.headers.authorization;
         const token =
           typeof header === 'string' && /^Bearer /i.test(header) ? header.slice(7).trim() : '';
-        if (token && isInternalToken(token) && !internalTokenAllowed(req, internalTokens)) {
+        if (!token || !isInternalToken(token)) {
+          next();
+          return;
+        }
+        if (internalTokenAllowed(req, internalTokens)) {
+          noteInternalTokenUse('accepted');
+        } else {
+          noteInternalTokenUse('rejected');
           logger.warn(
             { address: req.socket?.remoteAddress },
             '[auth] MCP_INTERNAL_TOKEN used from outside the internal network — rejected'
