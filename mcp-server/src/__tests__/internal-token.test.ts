@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: MIT
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { NextcloudOAuthProvider } from '../auth/provider.js';
+import {
+  INTERNAL_TOKEN_REMOVAL_VERSION,
+  INTERNAL_TOKEN_WARNING_INTERVAL_MS,
+  _resetInternalTokenWarning,
+  noteInternalTokenUse,
+} from '../auth/internal-token.js';
+import { logger } from '../logger.js';
+import { _resetMetrics, renderMetrics } from '../metrics.js';
 
 describe('MCP_INTERNAL_TOKEN', () => {
   const INTERNAL_TOKEN = 'a'.repeat(64);
@@ -92,5 +100,41 @@ describe('MCP_INTERNAL_TOKEN network restriction', () => {
     expect(internalTokenAllowed(req('10.9.9.9'), nets)).toBe(true);
     expect(internalTokenAllowed(req('10.9.9.8'), nets)).toBe(false);
     expect(internalTokenAllowed(req('127.0.0.1'), nets)).toBe(false);
+  });
+});
+
+describe('MCP_INTERNAL_TOKEN deprecation warning', () => {
+  beforeEach(() => {
+    _resetInternalTokenWarning();
+    _resetMetrics();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('warns on the first use, then at most once per interval with the uses in between', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const t0 = 1_000_000;
+    noteInternalTokenUse('accepted', t0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toEqual({ uses: 1 });
+    expect(String(warn.mock.calls[0][1])).toContain(`removed in ${INTERNAL_TOKEN_REMOVAL_VERSION}`);
+
+    noteInternalTokenUse('accepted', t0 + 1);
+    noteInternalTokenUse('accepted', t0 + INTERNAL_TOKEN_WARNING_INTERVAL_MS - 1);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    noteInternalTokenUse('accepted', t0 + INTERNAL_TOKEN_WARNING_INTERVAL_MS);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[1][0]).toEqual({ uses: 3 });
+  });
+
+  it('counts every use, and leaves warning about a rejected one to the caller', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    noteInternalTokenUse('accepted');
+    noteInternalTokenUse('accepted');
+    noteInternalTokenUse('rejected');
+    expect(warn).toHaveBeenCalledTimes(1);
+    const metrics = renderMetrics('test');
+    expect(metrics).toContain('aiquila_mcp_internal_token_requests_total{outcome="accepted"} 2');
+    expect(metrics).toContain('aiquila_mcp_internal_token_requests_total{outcome="rejected"} 1');
   });
 });

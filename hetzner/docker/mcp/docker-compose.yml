@@ -15,8 +15,8 @@ services:
     environment:
       NEXTCLOUD_URL: ${NEXTCLOUD_URL:?Set NEXTCLOUD_URL in .env}
       NEXTCLOUD_PUBLIC_URL: ${NEXTCLOUD_PUBLIC_URL:-}
-      # Deprecated: only MCP_INTERNAL_TOKEN uses this account; OAuth sign-ins
-      # act as the signed-in user.
+      # Deprecated: only MCP_INTERNAL_TOKEN (removed in 1.1.0) uses this account;
+      # OAuth sign-ins act as the signed-in user.
       NEXTCLOUD_USER: ${NEXTCLOUD_USER:-}
       NEXTCLOUD_PASSWORD: ${NEXTCLOUD_PASSWORD:-}
       NODE_ENV: production

@@ -253,7 +253,7 @@ and what to expect from `rebuild`.
 | Variable | Source | Description |
 |----------|--------|-------------|
 | `NEXTCLOUD_URL` | `--nc-url` | Nextcloud instance URL |
-| `NEXTCLOUD_USER` | `--nc-user` | Deprecated, written only when given: service account for `MCP_INTERNAL_TOKEN` |
+| `NEXTCLOUD_USER` | `--nc-user` | Deprecated, written only when given: service account for `MCP_INTERNAL_TOKEN` (removed in 1.1.0) |
 | `NEXTCLOUD_PASSWORD` | `--nc-password` | Deprecated, as above |
 | `MCP_TRANSPORT` | static `http` | Transport mode (always HTTP in Docker) |
 | `MCP_PORT` | static `3339` | Internal MCP port |

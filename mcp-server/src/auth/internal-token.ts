@@ -3,6 +3,16 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { BlockList, isIP } from 'node:net';
 import { logger } from '../logger.js';
+import { recordInternalTokenRequest } from '../metrics.js';
+
+/**
+ * The release that removes MCP_INTERNAL_TOKEN, together with per-user MCP
+ * grants in the Nextcloud app (#739, #942, #947).
+ */
+export const INTERNAL_TOKEN_REMOVAL_VERSION = '1.1.0';
+
+/** At most one "still in use" warning per this many milliseconds. */
+export const INTERNAL_TOKEN_WARNING_INTERVAL_MS = 10 * 60 * 1000;
 
 // Loopback and private ranges: RFC 1918, RFC 4193 (unique local) and
 // RFC 6598 (shared address space, used by some container networks).
@@ -73,4 +83,35 @@ export function internalTokenAllowed(
   const family = isIP(address);
   if (!family) return false;
   return networks.check(address, family === 6 ? 'ipv6' : 'ipv4');
+}
+
+let lastWarningAt: number | undefined;
+let usesSinceWarning = 0;
+
+/**
+ * Counts one request that presented MCP_INTERNAL_TOKEN and, for an accepted
+ * one, logs a deprecation warning at most once per
+ * INTERNAL_TOKEN_WARNING_INTERVAL_MS, with the number of uses since the last
+ * one. A rejected request is logged by the caller every time.
+ */
+export function noteInternalTokenUse(outcome: 'accepted' | 'rejected', now = Date.now()): void {
+  recordInternalTokenRequest(outcome);
+  if (outcome !== 'accepted') return;
+  usesSinceWarning++;
+  if (lastWarningAt !== undefined && now - lastWarningAt < INTERNAL_TOKEN_WARNING_INTERVAL_MS) {
+    return;
+  }
+  logger.warn(
+    { uses: usesSinceWarning },
+    `[auth] DEPRECATED: a request used MCP_INTERNAL_TOKEN, which is removed in ${INTERNAL_TOKEN_REMOVAL_VERSION}. ` +
+      'It acts as the NEXTCLOUD_USER account for every caller. "uses" counts requests since the last warning.'
+  );
+  lastWarningAt = now;
+  usesSinceWarning = 0;
+}
+
+/** Tests only. */
+export function _resetInternalTokenWarning(): void {
+  lastWarningAt = undefined;
+  usesSinceWarning = 0;
 }

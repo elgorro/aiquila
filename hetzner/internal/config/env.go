@@ -116,7 +116,7 @@ func (e *Env) Render() string {
 	b.WriteString(fmt.Sprintf("NEXTCLOUD_URL=%s\n", e.NextcloudURL))
 	if e.NextcloudUser != "" || e.NextcloudPassword != "" {
 		b.WriteString("# Deprecated: with OAuth every tool call acts as the signed-in user.\n")
-		b.WriteString("# Only MCP_INTERNAL_TOKEN still uses this account.\n")
+		b.WriteString("# Only MCP_INTERNAL_TOKEN still uses this account; it is removed in 1.1.0.\n")
 		b.WriteString(fmt.Sprintf("NEXTCLOUD_USER=%s\n", e.NextcloudUser))
 		b.WriteString(fmt.Sprintf("NEXTCLOUD_PASSWORD=%s\n", e.NextcloudPassword))
 	}
@@ -282,7 +282,7 @@ func (e *FullEnv) Render() string {
 	b.WriteString(fmt.Sprintf("NC_ADMIN_PASSWORD=%s\n", e.NCAdminPassword))
 	b.WriteString("\n")
 
-	b.WriteString("# Nextcloud user for MCP_INTERNAL_TOKEN (deprecated; OAuth sign-ins act as the signed-in user)\n")
+	b.WriteString("# Nextcloud user for MCP_INTERNAL_TOKEN (deprecated, removed in 1.1.0; OAuth sign-ins act as the signed-in user)\n")
 	b.WriteString(fmt.Sprintf("NC_MCP_USER=%s\n", e.NCMCPUser))
 	b.WriteString(fmt.Sprintf("NC_MCP_PASSWORD=%s\n", e.NCMCPPassword))
 	b.WriteString("\n")

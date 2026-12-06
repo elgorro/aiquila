@@ -65,7 +65,7 @@ mcp-server/src/
 │   ├── credential-store.ts # Encrypted per-grant app passwords (AES-256-GCM or OpenBao Transit)
 │   ├── store.ts         # ClientsStore, CodeStore, RefreshStore, RevocationList
 │   ├── state-db.ts      # SQLite state database (node:sqlite) behind the stores
-│   └── internal-token.ts # Where MCP_INTERNAL_TOKEN is accepted from
+│   └── internal-token.ts # Where MCP_INTERNAL_TOKEN is accepted from; its use warning and counter
 ├── client/
 │   ├── webdav.ts        # Files over WebDAV (RFC 4918) on native fetch
 │   ├── caldav.ts        # CalDAV helper (authenticated fetch)
@@ -223,7 +223,7 @@ Under OAuth every `/mcp` request runs inside an identity context (`src/nc-contex
 | Request | Identity | Nextcloud account |
 |---|---|---|
 | OAuth bearer token | `user` | The grant's app password, decrypted for the request |
-| `MCP_INTERNAL_TOKEN` | `service` | `NEXTCLOUD_USER` (deprecated) |
+| `MCP_INTERNAL_TOKEN` | `service` | `NEXTCLOUD_USER` (deprecated, removed in 1.1.0) |
 | Lazy-auth request without a token | `anonymous` | None: `getNextcloudConfig()` throws |
 
 `getNextcloudConfig()` in `tools/types.ts` is the only place credentials come from; every
@@ -352,7 +352,7 @@ MCP_CLIENT_REDIRECT_URIS=<client-callback-url>
 |----------|----------|---------|-------|
 | `NEXTCLOUD_URL` | Yes | — | Trailing slash stripped automatically |
 | `NEXTCLOUD_PUBLIC_URL` | No | `NEXTCLOUD_URL` | Browser-facing Nextcloud URL for the sign-in link |
-| `NEXTCLOUD_USER` | stdio, HTTP without auth | — | With OAuth only used by `MCP_INTERNAL_TOKEN` (deprecated) |
+| `NEXTCLOUD_USER` | stdio, HTTP without auth | — | With OAuth only used by `MCP_INTERNAL_TOKEN` (deprecated, removed in 1.1.0) |
 | `NEXTCLOUD_PASSWORD` | stdio, HTTP without auth | — | Use an app password |
 | `MCP_CREDENTIAL_KEY` | With OAuth, unless OpenBao | — | Hex, ≥ 32 bytes (`openssl rand -hex 64`); encrypts stored app passwords |
 | `MCP_OPENBAO_ADDR` / `MCP_OPENBAO_TOKEN` | No | — | Keep the credential key in OpenBao Transit instead; see [OAuth](../mcp/oauth.md#keeping-the-key-in-openbao) |
@@ -394,7 +394,7 @@ MCP_CLIENT_REDIRECT_URIS=<client-callback-url>
 | `MCP_REFRESH_TOKEN_TTL` | No | `2592000` | Refresh token lifetime in seconds (30 days), sliding on each rotation |
 | `MCP_CLIENT_UNUSED_TTL` | No | `86400` | Seconds a registered client may go without a token before it is removed; `0` = never |
 | `MCP_CLIENT_IDLE_TTL` | No | `0` | Seconds after its last token a registered client without a live refresh token is removed; `0` = never |
-| `MCP_INTERNAL_TOKEN` | No | — | Static service-to-service bearer token; accepted only on direct connections from internal addresses |
+| `MCP_INTERNAL_TOKEN` | No | — | Deprecated, removed in 1.1.0. Static service-to-service bearer token; accepted only on direct connections from internal addresses. Each use is counted and logged |
 | `MCP_INTERNAL_TOKEN_NETWORKS` | No | loopback + private ranges | Comma-separated CIDRs / addresses `MCP_INTERNAL_TOKEN` is accepted from |
 | `MCP_CIMD_ENABLED` | No | `true` (`false` when `MCP_REGISTRATION_TOKEN` is set) | Accept Client ID Metadata Document URLs as `client_id` |
 | `MCP_CLIENT_ID` | No | — | Pre-seeded static client ID |

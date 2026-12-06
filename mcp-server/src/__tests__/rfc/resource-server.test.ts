@@ -4,6 +4,7 @@
 // RFC 8725). The MCP protocol itself is in mcp-protocol.test.ts.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { _resetMetrics, renderMetrics } from '../../metrics.js';
 import { SignJWT } from 'jose';
 import {
   startStack,
@@ -232,6 +233,7 @@ describe('MCP_INTERNAL_TOKEN at the HTTP layer', () => {
   let t: Stack;
   beforeAll(async () => {
     t = await startStack({ MCP_INTERNAL_TOKEN: INTERNAL });
+    _resetMetrics();
   });
   afterAll(() => t.close());
 
@@ -249,5 +251,13 @@ describe('MCP_INTERNAL_TOKEN at the HTTP layer', () => {
     await res.body?.cancel();
     expect(res.status).toBe(401);
     expect(res.headers.get('www-authenticate')).toContain('error="invalid_token"');
+  });
+
+  it('counts each use by outcome, and nothing for other tokens', async () => {
+    const res = await mcp(t, modernBody(1, 'tools/list'), { token: 'not-the-internal-token' });
+    await res.body?.cancel();
+    const metrics = renderMetrics('test');
+    expect(metrics).toContain('aiquila_mcp_internal_token_requests_total{outcome="accepted"} 1');
+    expect(metrics).toContain('aiquila_mcp_internal_token_requests_total{outcome="rejected"} 1');
   });
 });

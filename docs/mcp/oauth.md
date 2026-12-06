@@ -166,7 +166,7 @@ Nextcloud returns on any other origin. When `NEXTCLOUD_PUBLIC_URL` is unset and 
 `[startup]` warning; a malformed `NEXTCLOUD_PUBLIC_URL` stops it at startup.
 
 `NEXTCLOUD_USER` and `NEXTCLOUD_PASSWORD` are not needed with OAuth on. They are used only by
-`MCP_INTERNAL_TOKEN`, which is deprecated (see [Security Notes](#security-notes)).
+`MCP_INTERNAL_TOKEN`, which is deprecated and removed in 1.1.0 (see [Security Notes](#security-notes)).
 
 ### 3. Configure client registration
 
@@ -573,8 +573,13 @@ come from the environment, so they are not affected.
 - **`MCP_INTERNAL_TOKEN`** is a static bearer token for service-to-service calls (the
   Nextcloud container calling the MCP container on the Docker network). It bypasses OAuth
   entirely: anyone holding it can call every tool as `NEXTCLOUD_USER`, and it never
-  expires. **Deprecated:** this shared service identity is being replaced, and the server
-  logs a warning at startup while it is set. It is accepted only on a direct connection from a loopback or private address
+  expires. **Deprecated, removed in 1.1.0**, together with per-user MCP grants in the
+  Nextcloud app, which then calls the server as each signed-in user
+  ([#739](https://github.com/elgorro/aiquila/issues/739)). The server logs a warning at
+  startup while it is set, and another on use, at most every 10 minutes with the number
+  of uses since the last one. `aiquila_mcp_internal_token_requests_total`
+  ([metrics](../monitoring.md#mcp-server-metrics)) counts every use, so you can see
+  whether anything still relies on it. It is accepted only on a direct connection from a loopback or private address
   (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `::1`,
   `fc00::/7`) that carries no `Forwarded`, `X-Forwarded-For` or `X-Real-IP` header, so it
   never works through the public reverse proxy. `MCP_INTERNAL_TOKEN_NETWORKS` (comma-separated
