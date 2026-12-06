@@ -32,7 +32,7 @@ specific issue.
 ## Issue types and labels
 
 Issues are classified on three independent axes. There is a form for each
-type — bug report, feature request, chore, documentation — and each one sets
+type — bug report, feature request, chore (type `Task`), documentation — and each one sets
 the type for you, so opening an issue the normal way needs no picking. Questions
 and setup help go to
 [Q&A](https://github.com/elgorro/aiquila/discussions/new?category=q-a), early ideas to
@@ -40,7 +40,7 @@ and setup help go to
 
 | Axis | Values | Who sets it |
 |------|--------|-------------|
-| Type — what kind of work (exactly one) | Issue type `Bug`, `Feature`, `Docs`, `Chore` | The issue form |
+| Type — what kind of work (exactly one) | Issue type `Bug`, `Feature`, `Docs`, `Task` | The issue form |
 | Component — what it touches (one or more) | Labels `component:mcp`, `component:nextcloud`, `component:infrastructure` | A maintainer during triage |
 | Priority — how urgent (exactly one) | `Priority` field: `Urgent`, `High`, `Medium`, `Low` | A maintainer during triage |
 
@@ -173,7 +173,7 @@ Where each kind of change is documented:
 |---|---|
 | Workflows, CI behaviour | `docs/dev/ci-cd.md` |
 | MCP tools | `docs/mcp/tools/**`, the tool table in `docs/mcp/README.md`, and the category's row in `docs/mcp/upstream-apis.md` |
-| Env vars, transports, auth | `docs/mcp/setup.md` |
+| Env vars, transports, auth | `docs/mcp/setup.md`, and the reference table in `docs/dev/mcp-server-architecture.md` |
 | Nextcloud endpoints | `docs/dev/openapi.md`, plus regenerating the spec |
 | Install or deploy steps | `docs/installation/**`, `docs/hetzner/**` |
 | How to propose a change | `CONTRIBUTING.md` |
@@ -267,7 +267,9 @@ The level is context for the reviewer, not a mark against the contribution: it t
 how closely to check. A few words on the tool and what it did are a nice extra. Tests,
 docs and review are the same at every level.
 
-Coding agents will find their instructions in [AGENTS.md](AGENTS.md).
+Coding agents will find their instructions in [AGENTS.md](AGENTS.md). Claude Code also
+loads `CLAUDE.md`, rules scoped to the area you edit and on-demand skills from `.claude/`;
+[Agent instructions](docs/dev/development.md#agent-instructions) describes the layout.
 
 ## Licence
 

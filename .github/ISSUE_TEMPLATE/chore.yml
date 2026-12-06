@@ -1,6 +1,6 @@
 name: Chore
 description: Maintenance, tooling, dependencies or refactoring
-type: Chore
+type: Task
 body:
   - type: textarea
     id: what
