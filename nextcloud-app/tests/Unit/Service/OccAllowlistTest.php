@@ -21,12 +21,29 @@ class OccAllowlistTest extends TestCase {
         $this->assertTrue($list->isAllowed('user:info', ['alice']));
     }
 
-    public function testDefaultAllowsCommandsOfDedicatedTools(): void {
+    public function testDefaultAllowsReadOnlyCommandsOfDedicatedTools(): void {
         $list = $this->allowlist();
-        $this->assertTrue($list->isAllowed('app:install', ['tasks', '--keep-disabled']));
-        $this->assertTrue($list->isAllowed('app:remove', ['tasks']));
         $this->assertTrue($list->isAllowed('aiquila:configure', ['--show']));
+        $this->assertTrue($list->isAllowed('aiquila:configure', ['--show', '--target-provider', 'local']));
         $this->assertTrue($list->isAllowed('aiquila:test', ['--prompt', 'hi']));
+    }
+
+    public function testDefaultRefusesCommandsThatChangeTheInstance(): void {
+        $list = $this->allowlist();
+        $this->assertFalse($list->isAllowed('app:install', ['tasks']));
+        $this->assertFalse($list->isAllowed('app:install', ['tasks', '--keep-disabled']));
+        $this->assertFalse($list->isAllowed('app:remove', ['tasks']));
+        $this->assertFalse($list->isAllowed('app:remove', ['tasks', '--keep-data']));
+        $this->assertFalse($list->isAllowed('aiquila:configure', []));
+        $this->assertFalse($list->isAllowed('aiquila:configure', ['--api-key', 'sk-x']));
+        $this->assertFalse($list->isAllowed('aiquila:configure', ['--provider', 'local', '--show']));
+    }
+
+    public function testOptInEntriesAllowTheDedicatedTools(): void {
+        $list = $this->allowlist('status *,app:install *,app:remove *,aiquila:configure *');
+        $this->assertTrue($list->isAllowed('app:install', ['tasks', '--keep-disabled']));
+        $this->assertTrue($list->isAllowed('app:remove', ['tasks', '--keep-data']));
+        $this->assertTrue($list->isAllowed('aiquila:configure', ['--model', 'claude-sonnet-5']));
     }
 
     public function testDefaultRefusesWritesAndArguments(): void {

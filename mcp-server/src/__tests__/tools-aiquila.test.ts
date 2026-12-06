@@ -190,6 +190,37 @@ describe('AIquila Internal Tools', () => {
 
       expect(result.content[0].text).toContain('Error');
     });
+
+    it('explains how to opt in when the occ_allowlist refuses aiquila:configure', async () => {
+      const { ApiError } = await import('../client/aiquila.js');
+      mockExecuteOCC.mockRejectedValue(
+        new ApiError(403, 'Forbidden', '', {
+          detail: 'Command and arguments are not in the OCC allowlist (app config occ_allowlist)',
+        })
+      );
+
+      const { configureTool } = await import('../tools/apps/aiquila.js');
+      const result = await configureTool.handler({ model: 'claude-sonnet-5' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('aiquila_configure is off by default');
+      expect(result.content[0].text).toContain('`aiquila:configure *`');
+    });
+
+    it('reports an allowlist refusal of aiquila_show_config as a refusal', async () => {
+      const { ApiError } = await import('../client/aiquila.js');
+      mockExecuteOCC.mockRejectedValue(
+        new ApiError(403, 'Forbidden', '', {
+          detail: 'Command and arguments are not in the OCC allowlist (app config occ_allowlist)',
+        })
+      );
+
+      const { showConfigTool } = await import('../tools/apps/aiquila.js');
+      const result = await showConfigTool.handler();
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Refused by Nextcloud');
+    });
   });
 
   describe('aiquila_show_config targetProvider', () => {

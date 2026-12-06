@@ -18,9 +18,11 @@ output. The MCP server sends the command to the app's `/api/occ` endpoint, as de
 So the tools need:
 
 - an **admin** account: under OAuth, the signed-in user; for stdio, `NEXTCLOUD_USER`
-- `aiquila:configure *` and `aiquila:test *` in the app's `occ_allowlist`. Both are in its
-  default; if you set the value yourself, keep them (see [The
-  allowlist](../system-tools.md#the-allowlist))
+- the command in the app's `occ_allowlist`. The default allows `aiquila:configure --show *`
+  and `aiquila:test *`, so `aiquila_show_config` and `aiquila_test` work out of the box.
+  `aiquila_configure` changes where conversations are sent and with which key, so it is
+  opt-in: add `aiquila:configure *` (see [The allowlist](../system-tools.md#the-allowlist)).
+  If you set the value yourself, keep the default entries too
 
 `MCP_OCC_ALLOWLIST` does not apply; it limits `run_occ` only.
 
@@ -59,7 +61,8 @@ AIquila Configuration:
 
 ## aiquila_configure
 
-Change instance-wide settings, and set up any provider.
+Change instance-wide settings, and set up any provider. Off until the app's `occ_allowlist`
+includes `aiquila:configure *`; until then it returns how to turn it on.
 
 **Parameters** (all optional; only the ones given are changed):
 
@@ -188,7 +191,11 @@ is not a Nextcloud admin. Sign in as an admin, or run the [commands](#occ-comman
 the server.
 
 **`Refused by Nextcloud: Command and arguments are not in the OCC allowlist…`**: the app's
-`occ_allowlist` was set without `aiquila:configure *` or `aiquila:test *`. Add them back.
+`occ_allowlist` was set without `aiquila:configure --show *` or `aiquila:test *`. Add them back.
+
+**`aiquila_configure is off by default…`**: `aiquila:configure *` is not in the app's
+`occ_allowlist`. Add it to turn the tool on, or run the [commands](#occ-command-reference) on the
+server.
 
 **`OCC endpoint not found…`**: the AIquila app is not installed or not enabled.
 

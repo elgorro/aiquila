@@ -158,6 +158,22 @@ describe('App Management Tools', () => {
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain('App not found in App Store');
     });
+
+    it('explains how to opt in when the occ_allowlist refuses app:install', async () => {
+      const { ApiError } = await import('../client/aiquila.js');
+      mockExecuteOCC.mockRejectedValue(
+        new ApiError(403, 'Forbidden', '', {
+          detail: 'Command and arguments are not in the OCC allowlist (app config occ_allowlist)',
+        })
+      );
+
+      const { installAppTool } = await import('../tools/system/apps.js');
+      const result = await installAppTool.handler({ appId: 'tasks' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('install_app is off by default');
+      expect(result.content[0].text).toContain('`app:install *`');
+    });
   });
 
   describe('uninstall_app', () => {
@@ -193,6 +209,22 @@ describe('App Management Tools', () => {
 
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain('App is not installed');
+    });
+
+    it('explains how to opt in when the occ_allowlist refuses app:remove', async () => {
+      const { ApiError } = await import('../client/aiquila.js');
+      mockExecuteOCC.mockRejectedValue(
+        new ApiError(403, 'Forbidden', '', {
+          detail: 'Command and arguments are not in the OCC allowlist (app config occ_allowlist)',
+        })
+      );
+
+      const { uninstallAppTool } = await import('../tools/system/apps.js');
+      const result = await uninstallAppTool.handler({ appId: 'tasks' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('uninstall_app is off by default');
+      expect(result.content[0].text).toContain('`app:remove *`');
     });
   });
 });

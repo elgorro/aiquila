@@ -93,6 +93,27 @@ export function formatOccError(error: unknown): string {
 }
 
 /**
+ * Error text for a dedicated tool whose OCC command is opt-in in the Nextcloud app's
+ * `occ_allowlist` (`app:install *`, `app:remove *`, `aiquila:configure *`).
+ *
+ * An allowlist refusal is a 403 that carries the app's reason; the admin check's 403
+ * does not. Only the former gets the opt-in explanation; everything else is
+ * {@link formatOccError}.
+ */
+export function formatOptInOccError(error: unknown, tool: string, entry: string): string {
+  if (error instanceof ApiError && error.statusCode === 403 && error.detail) {
+    return (
+      `${tool} is off by default: the AIquila app's occ_allowlist does not include \`${entry}\`, ` +
+      'because a model steered by text it reads could otherwise change the instance. ' +
+      `A Nextcloud admin who wants ${tool} can add \`${entry}\` to the occ_allowlist app config value. ` +
+      'Setting the value replaces the default list, so it has to repeat the default entries ' +
+      '(see "The allowlist" in the AIquila system tools docs).'
+    );
+  }
+  return formatOccError(error);
+}
+
+/**
  * Response from the OCC execution endpoint
  */
 export interface OccExecutionResult {

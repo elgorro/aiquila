@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import { z } from 'zod';
-import { executeOCC } from '../../client/aiquila.js';
+import { executeOCC, formatOccError, formatOptInOccError } from '../../client/aiquila.js';
 
 /** Effort levels `occ aiquila:configure` accepts; each model takes a subset. */
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -69,7 +69,7 @@ export const showConfigTool = {
         content: [
           {
             type: 'text',
-            text: `Error: ${error instanceof Error ? error.message : String(error)}`,
+            text: `Error: ${formatOccError(error)}`,
           },
         ],
         isError: true,
@@ -93,7 +93,8 @@ export const configureTool = {
   description:
     'Configure AIquila settings (API key, model, tokens, timeout, effort and thinking for chat and background tasks), ' +
     'and set up any LLM provider. Use targetProvider to configure a provider without making it the instance default; ' +
-    'provider makes it the default. Run aiquila_show_config with targetProvider to list the setting ids a provider accepts.',
+    'provider makes it the default. Run aiquila_show_config with targetProvider to list the setting ids a provider accepts. ' +
+    'Requires admin privileges, and off unless the AIquila app\'s occ_allowlist includes "aiquila:configure *".',
   inputSchema: z.object({
     apiKey: z.string().optional().describe('Anthropic API key'),
     model: z
@@ -222,7 +223,7 @@ export const configureTool = {
         content: [
           {
             type: 'text',
-            text: `Error: ${error instanceof Error ? error.message : String(error)}`,
+            text: `Error: ${formatOptInOccError(error, 'aiquila_configure', 'aiquila:configure *')}`,
           },
         ],
         isError: true,
@@ -279,7 +280,7 @@ export const testTool = {
         content: [
           {
             type: 'text',
-            text: `Error: ${error instanceof Error ? error.message : String(error)}`,
+            text: `Error: ${formatOccError(error)}`,
           },
         ],
         isError: true,

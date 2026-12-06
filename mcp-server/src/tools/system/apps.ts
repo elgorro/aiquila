@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { fetchOCS } from '../../client/ocs.js';
-import { executeOCC } from '../../client/aiquila.js';
+import { executeOCC, formatOptInOccError } from '../../client/aiquila.js';
 
 /**
  * Nextcloud App Management Tools
@@ -210,7 +210,8 @@ export const installAppTool = {
     idempotentHint: false,
     openWorldHint: true,
   },
-  description: 'Install a Nextcloud app from the App Store via occ app:install',
+  description:
+    'Install a Nextcloud app from the App Store via occ app:install. Requires admin privileges, and off unless the AIquila app\'s occ_allowlist includes "app:install *"',
   inputSchema: z.object({
     appId: z.string().describe('App ID to install (e.g. "tasks", "calendar", "mail")'),
     keepDisabled: z.boolean().optional().describe('Install but keep the app disabled'),
@@ -218,7 +219,20 @@ export const installAppTool = {
   handler: async (args: { appId: string; keepDisabled?: boolean }) => {
     const occArgs = [args.appId];
     if (args.keepDisabled) occArgs.push('--keep-disabled');
-    const result = await executeOCC('app:install', occArgs, 300);
+    let result;
+    try {
+      result = await executeOCC('app:install', occArgs, 300);
+    } catch (error) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: formatOptInOccError(error, 'install_app', 'app:install *'),
+          },
+        ],
+        isError: true,
+      };
+    }
     if (!result.success) {
       const errText = result.stderr || result.stdout || 'Unknown error';
       return { content: [{ type: 'text' as const, text: errText }], isError: true };
@@ -239,7 +253,8 @@ export const uninstallAppTool = {
     idempotentHint: true,
     openWorldHint: false,
   },
-  description: 'Remove a Nextcloud app via occ app:remove',
+  description:
+    'Remove a Nextcloud app via occ app:remove. Requires admin privileges, and off unless the AIquila app\'s occ_allowlist includes "app:remove *"',
   inputSchema: z.object({
     appId: z.string().describe('App ID to remove (e.g. "tasks")'),
     keepData: z.boolean().optional().describe('Keep app data after removal'),
@@ -247,7 +262,20 @@ export const uninstallAppTool = {
   handler: async (args: { appId: string; keepData?: boolean }) => {
     const occArgs = [args.appId];
     if (args.keepData) occArgs.push('--keep-data');
-    const result = await executeOCC('app:remove', occArgs, 120);
+    let result;
+    try {
+      result = await executeOCC('app:remove', occArgs, 120);
+    } catch (error) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: formatOptInOccError(error, 'uninstall_app', 'app:remove *'),
+          },
+        ],
+        isError: true,
+      };
+    }
     if (!result.success) {
       const errText = result.stderr || result.stdout || 'Unknown error';
       return { content: [{ type: 'text' as const, text: errText }], isError: true };
