@@ -47,17 +47,19 @@ and setup help go to
 Maintainers may also set an **Effort** estimate. They set a **Target date** only
 when outside work, such as an upstream release, depends on it. It is a soft target.
 
-Two labels cut across all three axes: `security` marks anything with a security
-impact, and `question` marks an issue whose approach is still being decided
-rather than implemented.
+Three labels cut across all three axes: `security` marks anything with a security
+impact, `question` marks an issue whose approach is still being decided
+rather than implemented, and `upstream` marks an issue that waits on another
+project or an upstream release. An `upstream` issue stays open until the upstream
+change lands, so the same problem isn't reported again.
 
 **Don't set your own priority.** A new issue starts without one, and a maintainer
 sets it during triage against everything else in flight. If something is genuinely
 urgent, say so in the issue body, which carries far more than a field does.
 
-`dependencies`, `javascript`, `php`, `go`, `docker` and `github_actions` are applied
-automatically by Dependabot. `good first issue` and `help wanted` mark work we'd
-welcome an outside contributor picking up.
+`dependencies`, `javascript`, `php`, `go`, `docker`, `docker_compose` and
+`github_actions` are applied automatically by Dependabot. `good first issue` and
+`help wanted` mark work we'd welcome an outside contributor picking up.
 
 ## Repository layout
 

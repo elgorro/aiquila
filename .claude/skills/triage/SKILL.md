@@ -53,10 +53,25 @@ gh api graphql -f query='mutation{setIssueFieldValue(input:{issueId:"<issue id>"
 
 `gh` has no flag for issue fields, hence GraphQL.
 
+## 3. Review issues waiting on upstream
+
+An issue that waits on another project or an upstream release carries the `upstream` label
+and stays open, so the same problem isn't reported again. On each triage, check whether
+the upstream change has landed:
+
+```bash
+gh issue list --label upstream --json number,title,milestone \
+  --jq '.[] | "\(.number) [\(.milestone.title // "-")] \(.title)"'
+```
+
+For each one, follow the link to the upstream issue, PR or release in its body. If the
+change has landed, drop the label and plan the remaining work, or close the issue if nothing
+is left on our side. If not, leave it as it is.
+
 ## Labels
 
-- `dependencies`, `javascript`, `php`, `go`, `docker` and `github_actions` come from
-  Dependabot's defaults (`.github/dependabot.yml` sets no `labels:`). Don't rename them.
+- `dependencies`, `javascript`, `php`, `go`, `docker`, `docker_compose` and `github_actions`
+  come from Dependabot's defaults (`.github/dependabot.yml` sets no `labels:`). Don't rename them.
 - Renaming `good first issue` or `help wanted` drops the repo from GitHub's
   contributor-discovery listings.
 - Rename with `gh label edit <old> --name <new>`, which keeps every assignment; creating a

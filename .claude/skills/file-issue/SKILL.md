@@ -31,7 +31,8 @@ Pick the type by how the issue gets handled: a `Bug` needs a repro and a regress
 type: maintenance is `Task`, filed through the "Chore" form.
 
 Cross-cutting labels: `security` (but a suspected vulnerability goes through `SECURITY.md`,
-never a public issue) and `question` (the approach is still being decided).
+never a public issue), `question` (the approach is still being decided) and `upstream`
+(waits on another project or an upstream release).
 
 **Milestone:** default to the next open minor; milestones mix bug fixes, bug-finding and
 features, so don't look for a themed one.

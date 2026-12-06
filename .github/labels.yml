@@ -29,6 +29,10 @@
   color: 21ceff
   description: Pull requests that update docker code
 
+- name: docker_compose
+  color: E5F2FC
+  description: Pull requests that update docker_compose code
+
 - name: duplicate
   color: cfd3d7
   description: This issue or pull request already exists
@@ -69,7 +73,10 @@
   color: b60205
   description: Security vulnerability or hardening
 
+- name: upstream
+  color: c5def5
+  description: Waiting on an upstream project or release; kept open so it isn't reported again
+
 - name: wontfix
   color: ffffff
   description: This will not be worked on
-
