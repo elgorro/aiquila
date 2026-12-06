@@ -21,7 +21,7 @@ const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.from([0, 1, 2, 250,
 let s: Stack;
 let token: string;
 beforeAll(async () => {
-  s = await startStack({ MCP_TOOLS: 'files' });
+  s = await startStack({ MCP_TOOLS: 'files', MCP_LAZY_AUTH: 'true' });
   token = (await obtainTokens(s, (await register(s)).client_id)).access_token;
   s.nc.files.set('alice/Notes/à faire.md', {
     body: Buffer.from('# À faire'),
@@ -128,7 +128,7 @@ describe('MCP 2026-07-28 Resources', () => {
 describe('a server whose tools embed no file', () => {
   let bare: Stack;
   beforeAll(async () => {
-    bare = await startStack({ MCP_TOOLS: 'status' });
+    bare = await startStack({ MCP_TOOLS: 'status', MCP_LAZY_AUTH: 'true' });
   });
   afterAll(() => bare.close());
 

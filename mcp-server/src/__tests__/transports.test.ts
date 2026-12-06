@@ -288,6 +288,7 @@ describe('http transport with auth enabled', () => {
   });
 
   it('mounts /mcp with the lazy-auth gate ahead of the bearer middleware', async () => {
+    process.env.MCP_LAZY_AUTH = 'true';
     const { startHttp } = await import('../transports/http.js');
     await startHttp();
     expect(mockAll).toHaveBeenCalledWith(
@@ -301,8 +302,13 @@ describe('http transport with auth enabled', () => {
     );
   });
 
-  it('omits the lazy-auth gate when MCP_LAZY_AUTH=false', async () => {
-    process.env.MCP_LAZY_AUTH = 'false';
+  it.each([
+    ['is unset', undefined],
+    ['is false', 'false'],
+    ['is any value other than true', 'yes'],
+  ])('omits the lazy-auth gate when MCP_LAZY_AUTH %s', async (_label, value) => {
+    if (value === undefined) delete process.env.MCP_LAZY_AUTH;
+    else process.env.MCP_LAZY_AUTH = value;
     const { startHttp } = await import('../transports/http.js');
     await startHttp();
 
@@ -342,7 +348,8 @@ describe('http transport with auth enabled', () => {
     expect(opts.requiredScopes).toEqual(['mcp:tools']);
   });
 
-  it('serves public requests without a bearer token', async () => {
+  it('serves public requests without a bearer token when MCP_LAZY_AUTH=true', async () => {
+    process.env.MCP_LAZY_AUTH = 'true';
     const { startHttp } = await import('../transports/http.js');
     await startHttp();
 

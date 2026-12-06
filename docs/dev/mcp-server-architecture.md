@@ -136,7 +136,7 @@ Key points:
   - `2026-07-28` requests are told `tools.listChanged: true`. When a re-detection finds a different tool list, or the user's sequences come back with a new `ETag`, `notifications/tools/list_changed` goes to that user's open `subscriptions/listen` streams that asked for `toolsListChanged`, and to no other user's. The handler uses its own event bus, which records each stream's identity when it subscribes
   - While a user has a stream open, their tool list and sequences are checked every minute, so a client holding only the stream still hears of a change. The caches decide whether that reaches Nextcloud. The timer stops when the user's last stream closes
   - The stateless 2025-era leg has no stream to notify on, so it advertises `tools.listChanged: false`. Those clients see changes on their next `tools/list`
-  - The anonymous list (lazy auth, no token) is filtered by the instance's enabled apps from the last admin detection (`/ocs/v2.php/cloud/apps?filter=enabled`, an instance-wide list), and is every tool before one. A non-admin's detection is per-user and never feeds it. Each admin re-detection rebuilds it
+  - The anonymous list (`MCP_LAZY_AUTH=true`, no token) is filtered by the instance's enabled apps from the last admin detection (`/ocs/v2.php/cloud/apps?filter=enabled`, an instance-wide list), and is every tool before one. A non-admin's detection is per-user and never feeds it. Each admin re-detection rebuilds it
   - Tool lists are keyed per account (`toolSetKey`) even with `MCP_TOOLS` set, because each user's sequences are their own. With `MCP_TOOLS` set, or for the environment account (stdio, no OAuth, `MCP_INTERNAL_TOKEN`), app detection does not change the list; sequences still can
 - **Caching hints** (`src/cache-hints.ts`; MCP `2026-07-28`, Caching). `2026-07-28` results of `tools/list` and `server/discover` carry `ttlMs` and `cacheScope`, chosen per caller because each request gets its own server instance. 2025-era responses carry neither:
 
@@ -152,7 +152,7 @@ Key points:
 - No client affinity is required, so distributed clients (e.g. Claude.ai, Cursor) can connect from multiple IPs
 - **Rate limit** (MCP `2026-07-28`, Tools › Security Considerations: servers MUST rate limit tool invocations), in `src/transports/rate-limit.ts`. Two fixed one-minute windows, in memory per process:
   - **Tool calls**: `MCP_RATE_LIMIT` (default 300) `tools/call` messages per signed-in Nextcloud user, checked after the bearer token is verified. Each `tools/call` in a legacy JSON-RPC batch counts; other methods do not. All clients of one user share the budget, and other users are unaffected. `MCP_INTERNAL_TOKEN` calls share one budget, as they act as one account. Without OAuth, the key is the client address
-  - **Anonymous requests** (lazy auth): `MCP_RATE_LIMIT_ANONYMOUS` (default 60) messages per client address, every method counting. Signed-in users are never keyed by address
+  - **Anonymous requests** (`MCP_LAZY_AUTH=true`): `MCP_RATE_LIMIT_ANONYMOUS` (default 60) messages per client address, every method counting. Signed-in users are never keyed by address
   - Over the limit, the request is answered before it reaches the SDK: `429` (RFC 6585 §4) with `Retry-After` in seconds (RFC 9110 §10.2.3), `Cache-Control: no-store`, and a JSON-RPC error with no `id` and code `-32029`. Behind a reverse proxy, set `MCP_TRUST_PROXY` so the client address is the real one, not the proxy's
 - The deprecated HTTP+SSE transport (`2024-11-05`) is not served
 
@@ -386,7 +386,7 @@ MCP_CLIENT_REDIRECT_URIS=<client-callback-url>
 | `MCP_AUTH_ENABLED` | No | `false` | Enable OAuth 2.1 provider |
 | `MCP_AUTH_SECRET` | If auth | — | `openssl rand -hex 32` — signs JWT access tokens |
 | `MCP_AUTH_ISSUER` | If auth | — | Public HTTPS URL of this server |
-| `MCP_LAZY_AUTH` | No | `true` | `false` requires a bearer token on every JSON-RPC method. Otherwise `server/discover`, `initialize`, `tools/list` and `get_local_time` are served without one |
+| `MCP_LAZY_AUTH` | No | `false` | `true` serves `server/discover`, `initialize`, the `*/list` methods and `get_local_time` without a bearer token. Any other value requires one on every JSON-RPC method |
 | `MCP_AUTH_STATE_DIR` | No | `/app/state` | Directory for persisted OAuth state |
 | `MCP_REGISTRATION_ENABLED` | No | `false` | Enable dynamic client registration |
 | `MCP_REGISTRATION_TOKEN` | No | — | Bearer token to gate `POST /register` |

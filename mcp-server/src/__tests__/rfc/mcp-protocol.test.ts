@@ -33,7 +33,7 @@ const seenCodes: number[] = [];
 
 beforeAll(async () => {
   // files adds tools with required arguments, for the input-schema check.
-  s = await startStack({ MCP_TOOLS: 'status,files' });
+  s = await startStack({ MCP_TOOLS: 'status,files', MCP_LAZY_AUTH: 'true' });
   token = (await obtainTokens(s, (await register(s)).client_id)).access_token;
 });
 afterAll(() => s.close());

@@ -30,7 +30,11 @@ describe('MCP 2026-07-28 Tools › Security: tool invocations are rate limited',
   let alice: string;
   let bob: string;
   beforeAll(async () => {
-    s = await startStack({ MCP_RATE_LIMIT: '3', MCP_RATE_LIMIT_ANONYMOUS: '2' });
+    s = await startStack({
+      MCP_RATE_LIMIT: '3',
+      MCP_RATE_LIMIT_ANONYMOUS: '2',
+      MCP_LAZY_AUTH: 'true',
+    });
     const clientId = (await register(s)).client_id;
     alice = (await obtainTokens(s, clientId)).access_token;
     bob = (await obtainTokens(s, clientId, { username: 'bob' })).access_token;

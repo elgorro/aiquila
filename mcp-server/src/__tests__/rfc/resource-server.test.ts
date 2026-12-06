@@ -96,6 +96,45 @@ describe('RFC 6750 — bearer token usage', () => {
   });
 });
 
+// Without MCP_LAZY_AUTH=true (the default since #1104) the discovery and
+// listing methods are protected like any other: RFC 6750 §3 challenge, with
+// resource_metadata (RFC 9728 §5.1) so a client can still find the
+// authorization server and sign in.
+describe('RFC 6750 §3 — every JSON-RPC method needs a token by default', () => {
+  it.each([
+    ['server/discover', () => modernBody(1, 'server/discover')],
+    ['tools/list', () => modernBody(1, 'tools/list')],
+    [
+      'initialize',
+      () => ({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-11-25',
+          capabilities: {},
+          clientInfo: { name: 'rfc', version: '0' },
+        },
+      }),
+    ],
+  ])('%s without a token gets 401 and a Bearer challenge', async (_m, body) => {
+    const res = await mcp(s, body());
+    await res.body?.cancel();
+    expect(res.status).toBe(401);
+    const challenge = res.headers.get('www-authenticate') ?? '';
+    expect(challenge).toMatch(/^Bearer /);
+    expect(challenge).toContain(
+      `resource_metadata="${s.base}/.well-known/oauth-protected-resource/mcp"`
+    );
+  });
+
+  it('tools/list with a token is served', async () => {
+    const res = await mcp(s, modernBody(1, 'tools/list'), { token: accessToken });
+    expect(res.status).toBe(200);
+    await res.body?.cancel();
+  });
+});
+
 // MCP 2026-07-28, Authorization › Scope Challenge Handling › Runtime
 // Insufficient Scope Errors, on top of RFC 6750 §3.1.
 describe('MCP 2026-07-28 Authorization — scope enforcement', () => {
