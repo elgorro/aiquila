@@ -1,0 +1,78 @@
+# Upgrade-path test stack: the last released Nextcloud app and MCP server,
+# seeded with data, then replaced by the working tree's build. Driven by
+# scripts/test-upgrade.sh; nothing here is fit for production.
+#
+# PostgreSQL, because migrations behave differently per database and it is
+# what the dev stack and the Hetzner stacks run. The MCP server reaches
+# Nextcloud by its container name, as in ../e2e.
+name: aiquila-upgrade
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: upgrade-db-password
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nextcloud"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  nc:
+    image: nextcloud:35-apache
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: upgrade-db-password
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: upgrade-Admin-Passw0rd!
+      NEXTCLOUD_TRUSTED_DOMAINS: nc localhost
+    volumes:
+      - nc:/var/www/html
+    ports:
+      - "127.0.0.1:${UPGRADE_NC_PORT:-28080}:80"
+
+  # The OpenAI-compatible model the app's "local" provider talks to.
+  mock-llm:
+    image: python:3.13-alpine
+    command: ["python3", "/srv/server.py"]
+    volumes:
+      - ./mock-llm/server.py:/srv/server.py:ro
+
+  # MCP_IMAGE picks the release image or the working tree's build; the state
+  # volume (OAuth clients, grants, sealed app passwords) survives the swap.
+  mcp:
+    image: ${MCP_IMAGE:-aiquila-mcp-upgrade:working-tree}
+    build:
+      context: ../../mcp-server
+    depends_on:
+      - nc
+    environment:
+      NEXTCLOUD_URL: http://nc
+      NEXTCLOUD_PUBLIC_URL: http://localhost:${UPGRADE_NC_PORT:-28080}
+      MCP_TRANSPORT: http
+      MCP_AUTH_ENABLED: "true"
+      MCP_REGISTRATION_ENABLED: "true"
+      MCP_AUTH_ISSUER: http://localhost:${UPGRADE_MCP_PORT:-23339}
+      MCP_AUTH_SECRET: 7d2e4b9a1c6f3e8d5a0b7c4e1f9d2a6b7d2e4b9a1c6f3e8d5a0b7c4e1f9d2a6b
+      MCP_CREDENTIAL_KEY: 3c5e7a9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c
+      # Nextcloud calls it by its container name, for the seeded MCP server entry.
+      MCP_ALLOWED_HOSTS: mcp
+      LOG_LEVEL: info
+    volumes:
+      - mcp-state:/app/state
+    ports:
+      - "127.0.0.1:${UPGRADE_MCP_PORT:-23339}:3339"
+
+volumes:
+  db:
+  nc:
+  mcp-state:

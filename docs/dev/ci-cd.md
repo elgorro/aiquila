@@ -17,6 +17,7 @@ AIquila uses GitHub Actions for continuous integration and deployment.
 | `hetzner-release.yml` | Version change in `hetzner/` | Auto-release Hetzner CLI (GitHub Release + cosign) |
 | `hetzner-integration-test.yml` | Manual dispatch | Full two-server E2E integration test |
 | `e2e.yml` | PRs and pushes touching the MCP server or `docker/e2e/`, nightly, manual | Docker E2E: MCP reaching Nextcloud by its internal hostname |
+| `upgrade.yml` | PRs and pushes touching migrations, MCP auth or `docker/upgrade/`, nightly, manual | Upgrade from the last release with seeded data |
 
 ## Test Workflow (`test.yml`)
 
@@ -422,6 +423,43 @@ cd docker/e2e
 docker compose up -d --build
 ./scripts/test-internal-host.sh
 docker compose down -v
+```
+
+### Upgrade path (`upgrade.yml`)
+
+**Triggers:** pull requests and pushes to `main` touching `nextcloud-app/lib/Migration/`,
+`mcp-server/src/auth/` (the grant storage), `docker/upgrade/` or the shared Login Flow
+helper; nightly, since a repair step or a new `nextcloud:35-apache` image can break an
+upgrade without a migration changing; manual dispatch, with an optional `from` release. It
+is not a required check, so its `paths:` filter cannot leave a PR waiting.
+
+**What it does:** every other test starts from an empty database. This one starts from the
+last `nc-v*` release, in `docker/upgrade/` (PostgreSQL, stock `nextcloud:35-apache`, the
+release's `ghcr.io/elgorro/aiquila-mcp` image, and a canned OpenAI-compatible model the
+app's `local` provider talks to). `docker/upgrade/scripts/test-upgrade.sh`:
+
+1. installs the release tarball into `custom_apps` and signs a user in to the MCP server
+   (OAuth 2.1 and Login Flow v2), which leaves a grant in its state database;
+2. seeds through the app's own API (`scripts/seed.py`): conversations and messages, the
+   usage rows they write, a project, a prompt, a Coworker with a run, and an MCP server
+   with an encrypted bearer token. Seeding through the API keeps the fixtures valid as the
+   schema changes;
+3. replaces the app with the working tree's build and runs `occ upgrade`, then rebuilds the
+   MCP server from `mcp-server/` on the same state volume. When the working tree has the
+   released version, the installed copy is bumped one patch level, as Nextcloud only
+   upgrades an app whose `info.xml` is newer;
+4. checks that every shipped migration is recorded as run, that the old access token and a
+   token refreshed from the old grant still call `list_files`, that everything seeded reads
+   back unchanged, that a chat, a Coworker run and the seeded MCP server still work, and
+   that the app logged no errors.
+
+Run it locally (needs Docker with buildx, and `gh` to download the release):
+
+```bash
+cd docker/upgrade
+./scripts/test-upgrade.sh                        # builds the app tarball first
+UPGRADE_FROM=0.6.2 ./scripts/test-upgrade.sh     # start from another release
+UPGRADE_NEW_TARBALL=../installation/aiquila.tar.gz UPGRADE_KEEP=1 ./scripts/test-upgrade.sh
 ```
 
 ### Secrets

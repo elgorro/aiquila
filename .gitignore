@@ -54,3 +54,6 @@ nextcloud-app/build/
 # npm publish artifacts
 *.tgz
 .mcpregistry_*
+
+# Python bytecode (docker/upgrade scripts)
+__pycache__/
