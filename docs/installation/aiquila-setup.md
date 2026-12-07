@@ -1253,30 +1253,65 @@ chmod 644 js/*.js
 
 #### API Key Not Working
 
-**Problem:** "Invalid API key" or authentication errors
+**Problem:** "Invalid API key" or authentication errors. The provider's health light is
+red and the log line gives the reason `unauthorized`.
 
-**Solutions:**
-1. Verify API key is valid at [console.anthropic.com](https://console.anthropic.com)
-2. Check you copied the entire key (starts with `sk-ant-`)
-3. Remove any extra spaces or newlines
-4. Open the provider's card in **Settings → Administration → AIquila** and click **Test connection**
-5. Check Nextcloud logs:
+These steps work for every provider. Start with the provider the error came from: the
+instance default, a user's own choice, or the provider a conversation is pinned to.
+
+1. Open the provider's card in **Settings → Administration → AIquila** and click
+   **Test connection**. The reply, or the provider's error, appears inline.
+2. Find the log line behind the light. It carries the provider id and a `reason` field.
+   A red light logs at warning level; an orange one logs at info, which is only written
+   with `loglevel` 1 or lower in `config/config.php`:
    ```bash
-   tail -f /path/to/nextcloud/data/nextcloud.log
+   grep 'AIquila: provider status' /path/to/nextcloud/data/nextcloud.log
    ```
+3. Check the key in the provider's own console. Copy it again in full, without spaces or
+   a trailing newline, and save the card.
+4. If the error only reaches some users, check their personal key under
+   **Settings → Personal → AIquila**. It replaces the instance key for that provider.
+   `occ aiquila:test --user <uid>` sends a test prompt with exactly what that user's chat
+   would use.
+
+The cloud cards (Bedrock, Vertex AI, Foundry, Claude Platform on AWS and Claude on
+Google Cloud) authenticate with the platform's own credentials, not one key; see
+[Authentication](../dev/cloud-providers.md#authentication). For Hetzner Inference, see
+[Inference Tokens](../dev/hetzner-provider.md#inference-tokens).
 
 #### Network/Connection Errors
 
-**Problem:** "Failed to connect" or timeout errors
+**Problem:** "Failed to connect" or timeout errors. The provider's health light is red
+and the log line gives the reason `unreachable` or `tls`.
 
-**Solutions:**
-1. Verify server can reach `api.anthropic.com`:
+1. Click **Test connection** on the provider's card and read the log line, as in
+   [API Key Not Working](#api-key-not-working).
+2. Check that the Nextcloud server can reach the provider's host over HTTPS:
+
+   | Provider | Host |
+   |---|---|
+   | Claude (Anthropic) | `api.anthropic.com` |
+   | Mistral | `api.mistral.ai` |
+   | DeepSeek | `api.deepseek.com` |
+   | Hetzner Inference | `inference.hetzner.com` |
+   | Local model | the endpoint URL on its card |
+   | Cloud platforms | the platform's regional endpoint; see [Endpoint validation](../dev/cloud-providers.md#endpoint-validation) |
+
    ```bash
-   curl -I https://api.anthropic.com
+   curl -I https://api.mistral.ai     # use your provider's host
    ```
-2. Check firewall rules allow HTTPS outbound
-3. If using a proxy, configure PHP to use it
-4. Raise **Request timeout** under **Advanced** on the provider's card (default: 30s; the local endpoint defaults to 300s)
+   Run it on the server, as the web server user, not on your own machine. Any HTTP
+   status means the host is reachable. A cURL error means the request never got there.
+3. Check that firewall rules allow outbound HTTPS.
+4. Behind an outbound proxy: the Mistral, DeepSeek, Hetzner and Local model cards use
+   Nextcloud's HTTP client, which follows the `proxy` and `noproxy` settings in
+   `config/config.php`. The Claude cards use the Anthropic SDK's own HTTP client, which
+   doesn't read those settings.
+5. A `tls` reason means the server was reached but its certificate was refused. For a
+   local endpoint with a private CA, see [TLS and mTLS](../dev/local-provider.md#tls-and-mtls);
+   otherwise `occ security:certificates:import` adds a CA for every outbound request.
+6. For timeouts, raise **Request timeout** under **Advanced** on the provider's card
+   (default: 30s; the local endpoint defaults to 300s).
 
 #### Permission Errors
 
@@ -1308,18 +1343,14 @@ Edit `config/config.php`:
 tail -f /path/to/nextcloud/data/nextcloud.log | grep -i aiquila
 ```
 
-**Test Anthropic API directly:**
+**Send a test prompt from the command line:**
 ```bash
-curl -X POST https://api.anthropic.com/v1/messages \
-  -H "x-api-key: YOUR_API_KEY" \
-  -H "anthropic-version: 2023-06-01" \
-  -H "content-type: application/json" \
-  -d '{
-    "model": "claude-sonnet-4-5-20250929",
-    "max_tokens": 100,
-    "messages": [{"role": "user", "content": "Hello"}]
-  }'
+occ aiquila:test                       # the instance default provider
+occ aiquila:test --provider mistral    # a specific provider
+occ aiquila:test --user <uid>          # what that user's chat would use
 ```
+It goes through the same provider code as a chat, with the configured key and model, and
+prints each step. More options are in the [Internal API Guide](../internal-api.md).
 
 ## Resources
 
