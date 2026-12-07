@@ -1,0 +1,4 @@
+# Sign-in states and the config backup (global-setup.js), results, report
+/.state/
+/.results/
+/.report/

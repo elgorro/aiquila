@@ -1,0 +1,83 @@
+name: Frontend E2E
+
+# Playwright against the dev stack (docker/installation), with the mock model
+# of its e2e profile. Not a required check while the suite settles, so a flaky
+# selector does not block merges: nightly, on demand, and on pull requests that
+# change the suite itself. A paths filter is safe here: a skipped run never
+# leaves a required status waiting.
+on:
+  pull_request:
+    paths:
+      - 'nextcloud-app/tests/e2e/**'
+      - 'nextcloud-app/playwright.config.js'
+      - 'docker/mock-llm/**'
+      - '.github/workflows/frontend-e2e.yml'
+  schedule:
+    # Nightly: the Vue frontend changes in most app PRs, and a new
+    # nextcloud:35-apache image or @nextcloud/vue release can break it too.
+    - cron: '53 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Playwright against the dev stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: nextcloud-app/package-lock.json
+
+      - name: Install dependencies and Firefox
+        working-directory: nextcloud-app
+        run: |
+          npm ci
+          npx playwright install --with-deps firefox
+
+      - name: Start the dev stack
+        working-directory: docker/installation
+        run: |
+          make up
+          # The first-run install and the app's install hook run before
+          # Apache starts, so an installed status.php means both are done.
+          for i in $(seq 1 120); do
+            curl -fsS http://localhost:8080/status.php 2>/dev/null | grep -q '"installed":true' && exit 0
+            sleep 10
+          done
+          echo "Nextcloud did not finish installing within 20 minutes" >&2
+          exit 1
+
+      - name: Run the suite
+        working-directory: docker/installation
+        run: make test-e2e
+
+      - name: Upload traces, screenshots and the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: |
+            nextcloud-app/tests/e2e/.results/
+            nextcloud-app/tests/e2e/.report/
+          retention-days: 14
+
+      - name: Logs
+        if: failure()
+        working-directory: docker/installation
+        run: |
+          docker compose --profile e2e logs --no-color --tail 200
+          docker compose exec -T nextcloud sh -c 'tail -n 50 /var/www/html/data/nextcloud.log' || true
+
+      - name: Tear down
+        if: always()
+        working-directory: docker/installation
+        run: docker compose --profile e2e down -v

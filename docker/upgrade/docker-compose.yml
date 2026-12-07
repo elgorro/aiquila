@@ -45,7 +45,7 @@ services:
     image: python:3.13-alpine
     command: ["python3", "/srv/server.py"]
     volumes:
-      - ./mock-llm/server.py:/srv/server.py:ro
+      - ../mock-llm/server.py:/srv/server.py:ro
 
   # MCP_IMAGE picks the release image or the working tree's build; the state
   # volume (OAuth clients, grants, sealed app passwords) survives the swap.

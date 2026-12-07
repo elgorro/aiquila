@@ -8,6 +8,7 @@ on:
       - 'nextcloud-app/lib/Migration/**'
       - 'mcp-server/src/auth/**'
       - 'docker/upgrade/**'
+      - 'docker/mock-llm/**'
       - 'docker/standalone/scripts/nc-login-flow.sh'
       - '.github/workflows/upgrade.yml'
   push:
@@ -17,6 +18,7 @@ on:
       - 'nextcloud-app/lib/Migration/**'
       - 'mcp-server/src/auth/**'
       - 'docker/upgrade/**'
+      - 'docker/mock-llm/**'
       - 'docker/standalone/scripts/nc-login-flow.sh'
       - '.github/workflows/upgrade.yml'
   schedule:

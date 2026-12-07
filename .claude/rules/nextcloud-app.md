@@ -25,6 +25,10 @@ cd nextcloud-app && npm run lint   # npm run lint:fix applies what it can
 cd nextcloud-app && npm test
 ```
 
+The Playwright E2E suite in `tests/e2e/` drives Firefox against the dev stack
+(`make test-e2e` in `docker/installation/`). It changes the stack's `local` provider for
+the run and restores it after: [Frontend E2E tests](../../docs/dev/testing.md#frontend-e2e-tests).
+
 ## OpenAPI
 
 The specs are **OpenAPI 3.1.0** (JSON Schema 2020-12). `composer openapi` runs

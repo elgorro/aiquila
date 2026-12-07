@@ -17,6 +17,7 @@ AIquila uses GitHub Actions for continuous integration and deployment.
 | `hetzner-release.yml` | Version change in `hetzner/` | Auto-release Hetzner CLI (GitHub Release + cosign) |
 | `hetzner-integration-test.yml` | Manual dispatch | Full two-server E2E integration test |
 | `e2e.yml` | PRs and pushes touching the MCP server or `docker/e2e/`, nightly, manual | Docker E2E: MCP reaching Nextcloud by its internal hostname |
+| `frontend-e2e.yml` | PRs touching the E2E suite or `docker/mock-llm/`, nightly, manual | Playwright against the dev stack |
 | `upgrade.yml` | PRs and pushes touching migrations, MCP auth or `docker/upgrade/`, nightly, manual | Upgrade from the last release with seeded data |
 
 ## Test Workflow (`test.yml`)
@@ -428,15 +429,15 @@ docker compose down -v
 ### Upgrade path (`upgrade.yml`)
 
 **Triggers:** pull requests and pushes to `main` touching `nextcloud-app/lib/Migration/`,
-`mcp-server/src/auth/` (the grant storage), `docker/upgrade/` or the shared Login Flow
+`mcp-server/src/auth/` (the grant storage), `docker/upgrade/`, `docker/mock-llm/` or the shared Login Flow
 helper; nightly, since a repair step or a new `nextcloud:35-apache` image can break an
 upgrade without a migration changing; manual dispatch, with an optional `from` release. It
 is not a required check, so its `paths:` filter cannot leave a PR waiting.
 
 **What it does:** every other test starts from an empty database. This one starts from the
 last `nc-v*` release, in `docker/upgrade/` (PostgreSQL, stock `nextcloud:35-apache`, the
-release's `ghcr.io/elgorro/aiquila-mcp` image, and a canned OpenAI-compatible model the
-app's `local` provider talks to). `docker/upgrade/scripts/test-upgrade.sh`:
+release's `ghcr.io/elgorro/aiquila-mcp` image, and the canned OpenAI-compatible model in
+`docker/mock-llm/` that the app's `local` provider talks to). `docker/upgrade/scripts/test-upgrade.sh`:
 
 1. installs the release tarball into `custom_apps` and signs a user in to the MCP server
    (OAuth 2.1 and Login Flow v2), which leaves a grant in its state database;
@@ -527,6 +528,20 @@ For each:
 
 Versions to bump for a release are listed under
 [Releasing the MCP server and the Nextcloud app](#releasing-the-mcp-server-and-the-nextcloud-app).
+
+### Frontend E2E (`frontend-e2e.yml`)
+
+**Triggers:** nightly; manual dispatch; pull requests touching `nextcloud-app/tests/e2e/`,
+`nextcloud-app/playwright.config.js`, `docker/mock-llm/` or the workflow. It is not a
+required check while the suite settles, so a flaky selector does not block a merge, and
+its `paths:` filter cannot leave a PR waiting.
+
+**What it does:** starts the dev stack (`make up` in `docker/installation/`) on an empty
+database, waits for the install hook to enable the app, and runs `make test-e2e`: the
+Playwright suite in Firefox, with the `mock-llm` service as the model. On failure it
+uploads the traces, screenshots, videos and HTML report as the `playwright-results`
+artifact, and prints the container logs. No secrets are used. What the suite covers and
+how to run it locally: [Frontend E2E tests](testing.md#frontend-e2e-tests).
 
 ## Local Development
 
