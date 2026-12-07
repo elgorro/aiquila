@@ -18,12 +18,12 @@
 			v-for="conv in filteredConversations"
 			:key="conv.id"
 			:name="conv.title || t('aiquila', 'Untitled')"
+			:to="{ name: 'chat', params: { conversationId: String(conv.id) } }"
 			:class="{ active: conv.id === activeConversationId }"
 			:editable="true"
 			:editLabel="t('aiquila', 'Rename')"
 			:editPlaceholder="t('aiquila', 'Conversation name')"
-			@update:name="newName => onSaveRename(conv.id, newName)"
-			@click="$emit('selectConversation', conv.id)">
+			@update:name="newName => onSaveRename(conv.id, newName)">
 			<template #actions>
 				<NcActionButton @click.stop="$emit('duplicateConversation', conv.id)">
 					{{ t('aiquila', 'Duplicate') }}
@@ -78,7 +78,6 @@ export default {
 
 	emits: [
 		'newChat',
-		'selectConversation',
 		'deleteConversation',
 		'duplicateConversation',
 		'conversationRenamed',

@@ -15,12 +15,12 @@
 			v-for="project in projects"
 			:key="project.id"
 			:name="project.title"
+			:to="{ name: 'projects', params: { projectId: String(project.id) } }"
 			:class="{ active: project.id === activeProjectId }"
 			:editable="true"
 			:editLabel="t('aiquila', 'Rename')"
 			:editPlaceholder="t('aiquila', 'Project name')"
-			@update:name="newName => onSaveRename(project.id, newName)"
-			@click="$emit('selectProject', project.id)">
+			@update:name="newName => onSaveRename(project.id, newName)">
 			<template #actions>
 				<NcActionButton @click.stop="$emit('duplicateProject', project.id)">
 					{{ t('aiquila', 'Duplicate') }}
@@ -70,7 +70,6 @@ export default {
 	emits: [
 		'newProject',
 		'newProjectFromTemplate',
-		'selectProject',
 		'deleteProject',
 		'duplicateProject',
 		'projectRenamed',
