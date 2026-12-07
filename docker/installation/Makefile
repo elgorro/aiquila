@@ -1,4 +1,4 @@
-.PHONY: help check-buildx build-tarball build up up-tools up-office down restart logs logs-nc logs-mcp logs-follow status shell shell-mcp shell-db nc-log test test-mcp test-integration clean reset standalone-up standalone-down standalone-logs standalone-test
+.PHONY: help check-buildx build-tarball build up up-tools up-office down restart logs logs-nc logs-mcp logs-follow status shell shell-mcp shell-db nc-log test test-mcp test-integration test-e2e clean reset standalone-up standalone-down standalone-logs standalone-test
 
 SCRIPTS_DIR := ../scripts
 COMPOSE := docker compose
@@ -33,6 +33,7 @@ help:
 	@echo "  make test           - Run full test suite (NC checks + MCP tools)"
 	@echo "  make test-mcp       - Run MCP server tests"
 	@echo "  make test-integration - Run the PHP integration suite against this stack's database"
+	@echo "  make test-e2e       - Run the Playwright E2E suite of the Vue frontend (starts mock-llm)"
 	@echo "  make nc-log         - Show Nextcloud application log"
 	@echo ""
 	@echo "Standalone MCP server (external Nextcloud):"
@@ -108,7 +109,7 @@ up-office: check-buildx aiquila.tar.gz
 
 # Stop all services (including opt-in ones)
 down:
-	$(COMPOSE) --profile tools --profile office down
+	$(COMPOSE) --profile tools --profile office --profile e2e down
 
 # Restart all services
 restart:
@@ -164,9 +165,17 @@ test-mcp:
 test-integration:
 	cd ../../nextcloud-app && composer test:integration
 
+# Playwright E2E suite (nextcloud-app/tests/e2e) against this stack, with the
+# mock model of the e2e profile. Tests the installed app: make build-tarball &&
+# make up first (see docs/dev/testing.md#frontend-e2e-tests). Pass Playwright
+# arguments with ARGS, e.g. make test-e2e ARGS="chat-streaming --headed".
+test-e2e:
+	$(COMPOSE) --profile e2e up -d --wait mock-llm
+	cd ../../nextcloud-app && npx playwright install firefox && npm run test:e2e -- $(ARGS)
+
 # Clean up (stop + remove volumes + delete tarball)
 clean:
-	$(COMPOSE) --profile tools --profile office down -v --remove-orphans
+	$(COMPOSE) --profile tools --profile office --profile e2e down -v --remove-orphans
 	rm -f aiquila.tar.gz
 	@echo "Cleaned up."
 

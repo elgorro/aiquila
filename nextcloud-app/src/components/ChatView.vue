@@ -62,7 +62,7 @@
 					:message="draft.userMessage"
 					:verbose="verbose"
 					:model="conversation.model" />
-				<div v-if="draft.active" class="message-bubble message-assistant">
+				<div v-if="draft.active" class="message-bubble message-assistant draft-assistant">
 					<div class="message-header">
 						<strong>{{ t('aiquila', 'Claude') }}</strong>
 					</div>

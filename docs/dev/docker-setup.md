@@ -14,6 +14,7 @@ The Docker environment provides a complete, isolated development setup with:
 - **Mailpit** - Email testing and debugging
 - **Adminer** - Database management UI (opt-in, `make up-tools`)
 - **Collabora Online** - Document conversion and templates for the Office tools (opt-in, `make up-office`)
+- **Mock model** - A canned OpenAI-compatible endpoint for the frontend E2E suite (opt-in, started by `make test-e2e`)
 
 The AIquila app is installed automatically on first start from a pre-built tarball, along with Talk, Notes, Tasks, Tables, Team folders and Calendar Resource Management. The last comes with a building, two rooms and a projector to book, for the calendar room finder. No manual setup wizard or app installation is needed.
 
@@ -129,6 +130,7 @@ make shell-db      # PostgreSQL shell
 make test          # verify AIquila installation
 make test-mcp      # run MCP server tests
 make test-integration  # PHP integration suite against this stack's database (docs/dev/testing.md)
+make test-e2e      # Playwright E2E suite of the Vue frontend, with the mock model (docs/dev/testing.md)
 make clean         # stop + remove containers and volumes, delete tarball
 make reset         # full reset — rebuilds tarball + image from scratch
 ```

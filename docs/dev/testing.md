@@ -9,12 +9,99 @@ AIquila is tested in layers. Each layer answers a question the one below it cann
 | MCP server unit tests | `mcp-server/src/__tests__/` | mocks, and a fake Nextcloud for the [RFC suite](mcp-server-architecture.md) | `npm test` |
 | Nextcloud app unit tests | `nextcloud-app/tests/Unit/` | `nextcloud/ocp` interfaces, mocked mappers | `composer test` |
 | Nextcloud frontend component tests | `nextcloud-app/src/__tests__/` | mocked API modules, happy-dom | `npm test` |
+| Nextcloud frontend E2E tests | `nextcloud-app/tests/e2e/` | Firefox against the dev stack, with a mock model | `npm run test:e2e` |
 | Nextcloud app integration tests | `nextcloud-app/tests/Integration/` | a real Nextcloud and its database (the dev stack) | `composer test:integration` |
 | MCP end-to-end scripts | `docker/standalone/scripts/` | a live MCP server and Nextcloud | `make test-oauth`, `make test-tools`, `make test-mcp-protocol` |
 | Hetzner integration test | `hetzner/scripts/integration-test.ts` | two freshly provisioned servers | [Hetzner Integration Test](../hetzner/integration-test.md) |
 
 How the unit suite is written (stubs, mocks, the PHPUnit settings that fail on
 notices) is in [Running tests](development.md#running-tests).
+
+## Frontend E2E tests
+
+The component tests mock the API, so they cannot see what only shows in a real
+browser against a real Nextcloud: a reply that streams but reaches the page in one
+block, a sidebar link that navigates away again, a Files action that never opens.
+The Playwright suite in `nextcloud-app/tests/e2e/` drives Firefox through the app
+in the dev stack.
+
+It covers:
+
+- **Streaming chat** (`chat-streaming.spec.js`): the reply has to appear word by
+  word. The page records every text the streaming bubble shows and the test asks
+  for at least three partial ones. A buffered stream and a fall-back to the
+  non-streaming endpoint both turn it red.
+- **Conversations and projects** (`conversations.spec.js`): create, rename,
+  switch and delete in the sidebar; switch between projects.
+- **Admin settings** (`admin-settings.spec.js`): the provider's health light and
+  Test connection, a bad API key failing the test without being saved, and the
+  setup checks on the overview page.
+- **Personal settings** (`personal-settings.spec.js`): pick a provider, and
+  follow the instance default again.
+- **Dashboard** (`dashboard.spec.js`): the usage and conversations widgets.
+- **File actions** (`file-actions.spec.js`): "Ask AIquila" and "Process with
+  AIquila…" from a file's menu in Files.
+
+### How it runs
+
+The model is `docker/mock-llm/server.py`, the dev stack's `mock-llm` service
+(profile `e2e`). It answers as an OpenAI-compatible endpoint with a fixed reply,
+one word every 250 ms. The global setup (`tests/e2e/global-setup.js`):
+
+1. checks that Nextcloud is installed, AIquila is enabled and the mock answers;
+2. points the app's `local` provider at the mock and makes it the default. The
+   values it replaces are saved to `tests/e2e/.state/config-backup.json`, and the
+   global teardown puts them back. A backup left by a run that never reached its
+   teardown is kept and restored by the next one;
+3. creates or resets two accounts, `e2euser` and `e2eadmin` (in `admin`), in
+   English and without the first-run wizard, and deletes `e2euser`'s conversations
+   and projects;
+4. signs both in and keeps the sessions for the specs.
+
+During a run the stack's `local` provider answers with the mock, for everyone. The
+tests run one at a time, as they share one Nextcloud and one app config.
+
+### Running it locally
+
+The suite tests the installed app, so deploy the working tree first:
+
+```bash
+cd docker/installation
+make build-tarball && make up
+docker compose exec -T nextcloud bash /docker-entrypoint-hooks.d/post-installation/aiquila-install.sh
+make test-e2e                              # starts mock-llm, installs Firefox, runs the suite
+make test-e2e ARGS="chat-streaming --headed"   # arguments go to Playwright
+```
+
+From `nextcloud-app/`, `npm run test:e2e` runs the suite against a stack whose
+`mock-llm` is already up (`docker compose --profile e2e up -d mock-llm`).
+
+On failure Playwright keeps a trace, a screenshot and a video of each failed test
+in `tests/e2e/.results/`, and writes an HTML report to `tests/e2e/.report/`
+(`npx playwright show-trace <trace.zip>` opens a trace).
+
+| Variable | Default | |
+|---|---|---|
+| `E2E_BASE_URL` | `http://localhost:8080` | Nextcloud as the browser reaches it |
+| `E2E_NC_CONTAINER` | `aiquila-nextcloud` | container the setup runs `occ` in |
+| `E2E_MOCK_URL` | `http://mock-llm:8000` | the mock as Nextcloud reaches it |
+| `E2E_USER`, `E2E_USER_PASSWORD` | `e2euser` | the account the specs use |
+| `E2E_ADMIN_USER`, `E2E_ADMIN_PASSWORD` | `e2eadmin` | the admin account the specs use |
+| `E2E_KEEP_CONFIG` | unset | `1` leaves the mock configured after the run |
+
+### Writing a test
+
+Find elements the way a user does: by role and visible English name
+(`getByRole('button', { name: 'Send' })`). Fall back to a class only where nothing
+visible tells elements apart, such as the streaming bubble (`.draft-assistant`).
+Arrange data the test needs but does not test through the app's API
+(`api()` in `tests/e2e/helpers.js`), and give it a title the test can find.
+
+### In CI
+
+`frontend-e2e.yml` runs the suite nightly, on demand, and on pull requests that
+change the suite. It is not a required check. See
+[CI/CD](ci-cd.md#frontend-e2e-frontend-e2eyml).
 
 ## Integration tests
 

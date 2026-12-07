@@ -13,14 +13,12 @@
 						:activeProjectFilter="activeProjectFilter"
 						:activeProjectId="activeProjectIdForEditor"
 						@newChat="onNewChat"
-						@selectConversation="onSelectConversation"
 						@deleteConversation="confirmDeleteConversation"
 						@duplicateConversation="onDuplicateConversation"
 						@conversationRenamed="onConversationUpdated"
 						@updateProjectFilter="activeProjectFilter = $event"
 						@newProject="onNewProject"
 						@newProjectFromTemplate="templatePickerOpen = true"
-						@selectProject="onSelectProject"
 						@deleteProject="confirmDeleteProject"
 						@duplicateProject="onDuplicateProject"
 						@projectRenamed="onProjectRenamed" />
@@ -238,13 +236,6 @@ export default {
 			}
 		},
 
-		onSelectProject(id) {
-			if (this.activeProjectIdForEditor === id) {
-				return
-			}
-			this.$router.push({ name: 'projects', params: { projectId: String(id) } })
-		},
-
 		async onNewProject() {
 			try {
 				const { data } = await createProject({
@@ -361,13 +352,6 @@ export default {
 			} catch (err) {
 				logger.error('Failed to create conversation', { error: err })
 			}
-		},
-
-		onSelectConversation(id) {
-			if (this.activeConversationId === id) {
-				return
-			}
-			this.$router.push({ name: 'chat', params: { conversationId: String(id) } })
 		},
 
 		confirmDeleteConversation(id) {
