@@ -54,6 +54,10 @@ class ConversationController extends Controller {
 
     /** Plans of one turn's tools against a tool state other turns keep replacing, before it gives up on the state. */
     private const TOOL_STATE_ATTEMPTS = 3;
+    /** Files read from one attached folder; the rest are only listed. */
+    private const FOLDER_MAX_FILES = 20;
+    /** Bytes read from one attached folder, summed over its files. */
+    private const FOLDER_MAX_BYTES = 10 * 1024 * 1024;
 
     private ConversationMapper $conversationMapper;
     private MessageMapper $messageMapper;
@@ -1212,6 +1216,13 @@ class ConversationController extends Controller {
         $documents = [];
         foreach ($files as $filePath) {
             try {
+                $info = $this->fileService->getInfo($filePath, $this->requireUserId());
+                if (($info['type'] ?? 'file') === 'folder') {
+                    $built = $this->buildFolderContentBlocks($filePath, $indexOffset + count($documents), $useFilesApi);
+                    $blocks = array_merge($blocks, $built['blocks']);
+                    $documents = array_merge($documents, $built['documents']);
+                    continue;
+                }
                 $fileData = $this->fileService->getContent($filePath, $this->requireUserId());
                 $mimeType = $fileData['mimeType'];
 
@@ -1286,6 +1297,50 @@ class ConversationController extends Controller {
             }
         }
         return ['blocks' => $blocks, 'documents' => $documents];
+    }
+
+    /**
+     * Content blocks for an attached folder: a listing of everything directly
+     * in it, then the files at its top level, read like single attachments.
+     * Subfolders are listed, not entered. Files past FOLDER_MAX_FILES or the
+     * FOLDER_MAX_BYTES budget are listed but not read, and the listing says so.
+     *
+     * @param int $indexOffset Documents already placed earlier in the request
+     * @return array{blocks: array<int, array<string, mixed>>, documents: array<int, array{index:int,path:string,title:string,mimeType:string,fileId?:string}>}
+     */
+    private function buildFolderContentBlocks(string $folderPath, int $indexOffset, bool $useFilesApi): array {
+        $listing = $this->fileService->listDirectory($folderPath, $this->requireUserId());
+        $items = $listing['items'];
+        usort($items, static fn(array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+
+        $base = rtrim($folderPath, '/');
+        $read = [];
+        $bytes = 0;
+        $lines = [];
+        foreach ($items as $item) {
+            if ($item['type'] === 'folder') {
+                $lines[] = "- {$item['name']}/ (folder)";
+                continue;
+            }
+            $attach = count($read) < self::FOLDER_MAX_FILES && $bytes + $item['size'] <= self::FOLDER_MAX_BYTES;
+            if ($attach) {
+                $read[] = $base . '/' . $item['name'];
+                $bytes += $item['size'];
+            }
+            $lines[] = "- {$item['name']} ({$item['mimeType']}, {$item['size']} bytes)" . ($attach ? '' : ' [not read: folder limit reached]');
+        }
+
+        $name = basename($base) !== '' ? basename($base) : '/';
+        $header = "--- Folder: {$name} ({$base}, " . count($items) . ' items) ---';
+        $text = $items === []
+            ? $header . "\n(empty)"
+            : $header . "\n" . implode("\n", $lines);
+
+        $built = $this->buildFileContentBlocks($read, $indexOffset, $useFilesApi);
+        return [
+            'blocks' => array_merge([['type' => 'text', 'text' => $text]], $built['blocks']),
+            'documents' => $built['documents'],
+        ];
     }
 
     /**

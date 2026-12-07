@@ -120,7 +120,7 @@ const SLASH_COMMANDS = [
 		id: 'add-directory',
 		label: '/add-directory',
 		icon: '📁',
-		description: 'Attach a directory listing as context',
+		description: 'Attach a folder from Nextcloud',
 	},
 	{
 		id: 'add-project',

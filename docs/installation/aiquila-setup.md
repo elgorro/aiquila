@@ -620,11 +620,13 @@ You can attach files to your message so Claude can read or analyze them:
 |--------|-----|
 | **Attachment button** | Click the 📎 button next to Send to open the Nextcloud file picker |
 | **Slash command** | Type `/add-file` and press Enter to open the file picker (multi-select) |
-| **Directory context** | Type `/add-directory` to attach a directory listing |
+| **Folder** | Type `/add-directory` to attach a folder: Claude gets a listing of what is in it and reads the files at its top level (see below) |
 | **Drag & drop** | Drag files from your desktop or browser into the chat input area |
 | **Clipboard paste** | Press `Ctrl+V` to paste an image from your clipboard |
 
 Attached files appear as chips above the text input (with thumbnails for images). Pasted and dropped images are automatically uploaded to the `/AIquila Uploads` folder in your Nextcloud files.
+
+An attached folder is listed in full: its files with type and size, and its subfolders. Claude also reads the files directly in the folder, as if you had attached each one, up to 20 files and 10 MB per folder. Subfolders are listed but not opened. Files past the limit are marked as not read; attach them separately or pick a smaller folder.
 
 An attached file stays in context for the rest of the conversation, so you can ask follow-up questions without attaching it again. Each turn reads the file's current version from Nextcloud. If you delete the file, Claude is told it can no longer be read.
 

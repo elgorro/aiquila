@@ -67,8 +67,10 @@ class ConversationControllerFileHistoryTest extends TestCase {
     /**
      * @param array<string, array{name: string, mimeType: string, size: int, content: string}> $nextcloudFiles
      *        files readable in Nextcloud, by path; any other path throws
+     * @param array<string, list<string>> $folders folders by path, each with the names of
+     *        what is directly in it; a name ending in '/' is a subfolder
      */
-    private function makeController(array $nextcloudFiles, bool $citeFirstDocument = false, array $tools = [], bool $claude = false, bool $deepSeek = false): ConversationController {
+    private function makeController(array $nextcloudFiles, bool $citeFirstDocument = false, array $tools = [], bool $claude = false, bool $deepSeek = false, array $folders = []): ConversationController {
         $conversation = new Conversation();
         $conversation->setId(1);
         $conversation->setUserId('testuser');
@@ -122,7 +124,21 @@ class ConversationControllerFileHistoryTest extends TestCase {
             }
         );
         $fileService->method('getInfo')->willReturnCallback(
-            static fn(string $path): array => ['name' => basename($path), 'mimeType' => $nextcloudFiles[$path]['mimeType'] ?? 'application/octet-stream']
+            static fn(string $path): array => isset($folders[$path])
+                ? ['name' => basename($path), 'mimeType' => 'httpd/unix-directory', 'type' => 'folder']
+                : ['name' => basename($path), 'mimeType' => $nextcloudFiles[$path]['mimeType'] ?? 'application/octet-stream', 'type' => 'file']
+        );
+        $fileService->method('listDirectory')->willReturnCallback(
+            static function (string $path) use ($folders, $nextcloudFiles): array {
+                $items = array_map(static function (string $name) use ($path, $nextcloudFiles): array {
+                    if (str_ends_with($name, '/')) {
+                        return ['name' => rtrim($name, '/'), 'type' => 'folder', 'size' => 0, 'mimeType' => 'httpd/unix-directory'];
+                    }
+                    $file = $nextcloudFiles[$path . '/' . $name];
+                    return ['name' => $name, 'type' => 'file', 'size' => $file['size'], 'mimeType' => $file['mimeType']];
+                }, $folders[$path]);
+                return ['path' => $path, 'count' => count($items), 'items' => $items];
+            }
         );
 
         $citations = $citeFirstDocument ? [['type' => 'page_location', 'document_index' => 0, 'cited_text' => 'x']] : [];
@@ -276,6 +292,63 @@ class ConversationControllerFileHistoryTest extends TestCase {
 
         $this->assertSame('ok', $response->getData()['assistantMessage']['content']);
         $this->assertStringContainsString('gone.md (could not be read)', self::flatten($this->sent[0]));
+    }
+
+    /**
+     * #1211: a folder attached in the chat was read as a file and reached the
+     * model only as "could not be read". It now arrives as a listing followed
+     * by the files at its top level; a subfolder is listed, not entered.
+     */
+    public function testAttachedFolderIsListedAndItsFilesRead(): void {
+        $controller = $this->makeController(
+            [
+                '/Documents/AI-Test/b.md' => self::textFile('b.md', 'The code word is heron.'),
+                '/Documents/AI-Test/a.pdf' => self::pdf('a.pdf'),
+                '/Documents/AI-Test/sub/deep.md' => self::textFile('deep.md', 'not read'),
+            ],
+            citeFirstDocument: true,
+            folders: ['/Documents/AI-Test' => ['b.md', 'sub/', 'a.pdf'], '/Documents/AI-Test/sub' => ['deep.md']],
+        );
+
+        $response = $controller->message(1, 'Summarise this folder', ['/Documents/AI-Test']);
+
+        $text = self::flatten($this->sent[0]);
+        $this->assertStringContainsString('--- Folder: AI-Test (/Documents/AI-Test, 3 items) ---', $text);
+        $this->assertStringContainsString("- a.pdf (application/pdf, 4 bytes)\n- b.md (text/markdown, 23 bytes)\n- sub/ (folder)", $text);
+        $this->assertStringContainsString('The code word is heron.', $text);
+        $this->assertStringNotContainsString('not read', $text);
+        $this->assertStringNotContainsString('could not be read', $text);
+        $this->assertSame(
+            [[0, '/Documents/AI-Test/a.pdf']],
+            array_map(static fn(array $d): array => [$d['index'], $d['path']], $response->getData()['assistantMessage']['documents']),
+            'a PDF in the folder is a citable document',
+        );
+    }
+
+    /** A large folder is listed in full but only read up to the limit. */
+    public function testAttachedFolderStopsReadingAtTheLimit(): void {
+        $files = [];
+        $names = [];
+        for ($i = 1; $i <= 25; $i++) {
+            $name = sprintf('f%02d.md', $i);
+            $files['/big/' . $name] = self::textFile($name, "content $i");
+            $names[] = $name;
+        }
+        $controller = $this->makeController($files, folders: ['/big' => $names]);
+
+        $controller->message(1, 'Read', ['/big']);
+
+        $text = self::flatten($this->sent[0]);
+        $this->assertStringContainsString('content 20', $text);
+        $this->assertStringNotContainsString('content 21', $text);
+        $this->assertStringContainsString('- f21.md (text/markdown, 10 bytes) [not read: folder limit reached]', $text);
+        $this->assertSame(5, substr_count($text, '[not read: folder limit reached]'));
+    }
+
+    public function testEmptyAttachedFolderSaysSo(): void {
+        $controller = $this->makeController([], folders: ['/empty' => []]);
+        $controller->message(1, 'Read', ['/empty']);
+        $this->assertStringContainsString("--- Folder: empty (/empty, 0 items) ---\n(empty)", self::flatten($this->sent[0]));
     }
 
     public function testStreamingTurnGetsTheSameHistory(): void {
