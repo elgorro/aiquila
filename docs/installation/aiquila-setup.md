@@ -709,7 +709,7 @@ editor's **Insert** buttons. Closing the dialog does not cancel a running action
 result is listed under **Show assistant results** in the editor's menu. Assistant adds
 a fuller task history and notifications on top. The admin overview
 (**Settings → Administration → Overview**) and `occ aiquila:doctor` show which of the
-two serves the editor.
+two serves the editor (see [Setup checks](#setup-checks)).
 
 | Task type | What it does |
 |---|---|
@@ -1168,6 +1168,9 @@ cleanup job.
 
 ### Quick Tests
 
+Start with **Settings → Administration → Overview**: AIquila's lines there should be
+green or blue. If one isn't, [Setup checks](#setup-checks) says what it means.
+
 1. **Chat Interface**:
    - Go to `/apps/aiquila`
    - Ask "What is Nextcloud?"
@@ -1184,6 +1187,26 @@ cleanup job.
    - Verify it responds to prompts
 
 ## Troubleshooting
+
+### Setup checks
+
+AIquila adds six checks to **Settings → Administration → Overview**, the page to look at
+first after installing or changing a provider. `occ setupchecks` runs the same checks
+from the command line, together with Nextcloud's own. `occ aiquila:doctor` prints the
+provider and Text editor checks among its steps.
+
+The checks run without a user, so they see the instance settings, not anyone's personal
+key. The two provider checks look only at the instance's default provider. A key left
+over for a provider nobody uses doesn't turn them red.
+
+| Check | What it tests | When it isn't green |
+|---|---|---|
+| **AIquila provider** | The default provider has what it needs to run: an API key, credentials or an endpoint. | **Red:** the default provider isn't configured. Fill in its card under **Settings → Administration → AIquila**, or choose another default provider there. `occ aiquila:configure --show --target-provider=<id>` lists the provider's fields. |
+| **AIquila provider connectivity** | The default provider answers and offers the configured model. It's the same probe as the health light on the provider's card, cached for 30 seconds, so the two always agree. | **Info:** skipped because the provider isn't configured yet; fix **AIquila provider** first. **Orange:** the provider answers but doesn't offer the configured model (pick another on its card), or it's rate limiting. **Red:** the key is rejected, the server can't be reached, or the TLS handshake fails. The message says which; see [API Key Not Working](#api-key-not-working) and [Network/Connection Errors](#networkconnection-errors). |
+| **AIquila PHP extensions** | `curl`, `json`, `mbstring` and `openssl` are loaded. | **Red:** names the missing extensions. Install them and restart the web server or PHP-FPM. |
+| **AIquila streaming responses** | Nextcloud requests a short test stream from itself and times when the parts arrive. | **Orange:** a reverse proxy or a compression filter holds the response until it's complete, so chat replies appear all at once after a pause. Turn off response buffering in the proxy and exclude `text/event-stream` from compression; see [the downstream leg](../dev/streaming.md#the-downstream-leg--php-to-the-browser). **Info "Could not test streaming":** the instance can't reach its own URL (check `overwrite.cli.url`). That says nothing about buffering. |
+| **AIquila in the Text editor** | Whether the Assistant app or AIquila's fallback serves the Text editor's Assistant menu ([In the Text editor](#in-the-text-editor)). | **Info:** Assistant isn't enabled, so AIquila serves the menu itself. Nothing is broken; install Assistant if you want its task history and notifications. |
+| **Hetzner Inference model** | The instance's Hetzner Inference token works and Hetzner still serves the configured model. Green when no Hetzner token is set. Unlike the provider checks, this runs whether or not Hetzner is the default provider. | **Orange:** the token is rejected, Hetzner can't be reached, or the model has been retired. Enter a new token or pick another model on the Hetzner card; see [Model shutdowns](../dev/hetzner-provider.md#model-shutdowns). |
 
 ### Common Issues
 
