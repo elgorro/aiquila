@@ -112,8 +112,8 @@ class Application extends App implements IBootstrap {
         );
 
         // Register setup checks for admin overview (Settings → Overview)
-        $context->registerSetupCheck(\OCA\AIquila\SetupCheck\ApiKeyConfigured::class);
-        $context->registerSetupCheck(\OCA\AIquila\SetupCheck\AnthropicApiReachable::class);
+        $context->registerSetupCheck(\OCA\AIquila\SetupCheck\ProviderConfigured::class);
+        $context->registerSetupCheck(\OCA\AIquila\SetupCheck\ProviderReachable::class);
         $context->registerSetupCheck(\OCA\AIquila\SetupCheck\PhpExtensions::class);
         $context->registerSetupCheck(\OCA\AIquila\SetupCheck\StreamingNotBuffered::class);
         $context->registerSetupCheck(\OCA\AIquila\SetupCheck\TextAssistantAvailable::class);
