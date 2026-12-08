@@ -38,3 +38,10 @@ moves together with `docker/installation/Dockerfile`, `docker/e2e/` and the
 `.github/workflows/hetzner-integration-test.yml` runs `hetzner/scripts/integration-test.ts`
 against two real servers, Nextcloud with AIquila and an MCP server pointing at it. See
 `docs/hetzner/integration-test.md`.
+
+## UAT server
+
+`aiquila-hetzner uat` (`cmd/aiquila-hetzner/uat.go`, fixtures in `internal/uat/`) runs the
+long-lived seeded UAT server: [docs/hetzner/uat.md](../../docs/hetzner/uat.md). Its mock
+model `hetzner/docker/uat/mock-llm/server.py` is a copy of `docker/mock-llm/server.py`,
+because go:embed cannot leave the module. Copy changes over; a test fails while they differ.
