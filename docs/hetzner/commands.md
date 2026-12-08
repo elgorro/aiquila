@@ -309,6 +309,15 @@ Output is three tables: **Server types** (name, cores, RAM, disk, arch),
 
 ---
 
+## `uat`
+
+Runs the long-lived UAT server: a `--stack full` server seeded with fixtures, reset on demand
+and destroyed once its expiry label passes. Subcommands `up`, `reseed`, `extend`, `status`,
+`credentials`, `ssh allow` / `ssh revoke`, `down` and `sweep`; flags and fixtures in
+[UAT Environment](uat.md).
+
+---
+
 ## `dns`
 
 Manage Hetzner DNS records via the Cloud Zone API (uses `$HCLOUD_TOKEN`).

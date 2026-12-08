@@ -16,6 +16,7 @@ AIquila uses GitHub Actions for continuous integration and deployment.
 | `nc-release.yml` | Version change in `nextcloud-app/` | Auto-release & publish NC app (nightly + stable) |
 | `hetzner-release.yml` | Version change in `hetzner/` | Auto-release Hetzner CLI (GitHub Release + cosign) |
 | `hetzner-integration-test.yml` | Manual dispatch | Full two-server E2E integration test |
+| `uat.yml` | Manual dispatch, daily | Create, reseed, extend or destroy the UAT server and run the suites against it; daily, destroy it once expired |
 | `e2e.yml` | PRs and pushes touching the MCP server or `docker/e2e/`, nightly, manual | Docker E2E: MCP reaching Nextcloud by its internal hostname |
 | `frontend-e2e.yml` | PRs touching the E2E suite or `docker/mock-llm/`, nightly, manual | Playwright against the dev stack |
 | `upgrade.yml` | PRs and pushes touching migrations, MCP auth or `docker/upgrade/`, nightly, manual | Upgrade from the last release with seeded data |
@@ -33,7 +34,7 @@ component; each test job then gates its steps on the relevant one.
 |---|---|---|
 | `MCP Server Tests` | `mcp-server/**` changed (excluding `*.md`), or `docs/mcp/upstream-apis.md`, which a test checks against the tool registry | `npm ci`, `npm run test:coverage` ([coverage](#coverage)), `npm run build`, [dependency audit](#dependency-audit) |
 | `Nextcloud App Tests` | `nextcloud-app/**` changed (excluding `*.md`) | Composer install, `composer coverage` (the tests, with [coverage](#coverage)), `composer psalm`, regenerate the OpenAPI spec and fail if it differs, [dependency audit](#dependency-audit), `npm ci` and the frontend component tests (`npm test`) |
-| `Hetzner CLI Tests` | `hetzner/**` changed (excluding `*.md`) | `go vet ./...`, fail if `gofmt -l .` lists any file (fix with `gofmt -w .` in `hetzner/`), `scripts/coverage.sh` (`go test ./...` with [coverage](#coverage)) |
+| `Hetzner CLI Tests` | `hetzner/**` or `docker/mock-llm/**` changed (excluding `*.md`); the UAT stack embeds a copy of the mock model and a test keeps the two equal | `go vet ./...`, fail if `gofmt -l .` lists any file (fix with `gofmt -w .` in `hetzner/`), `scripts/coverage.sh` (`go test ./...` with [coverage](#coverage)) |
 | `Nextcloud App Tests (PHP 8.6, experimental)` | as `Nextcloud App Tests` | `composer test` with `--fail-on-deprecation`, and `composer psalm` targeting that version, on the next PHP minor. `continue-on-error`, and not a required check |
 | `Nextcloud App Integration Tests` | as `Nextcloud App Tests` | Builds the dev stack from the checkout on an empty database and runs `composer test:integration` ([Testing](testing.md#integration-tests)). Not a required check |
 
@@ -402,6 +403,33 @@ and the `integration-result` artifact list every step's outcome. See the
 
 See [`docs/hetzner/ci-flow.md`](../hetzner/ci-flow.md) for the detailed timeline and cost breakdown.
 
+### UAT environment (`uat.yml`)
+
+**Triggers:** manual dispatch; daily at 04:23 UTC.
+
+**What it does:** on dispatch, builds `aiquila-hetzner` and runs `uat <action>` (`status`,
+`up`, `reseed`, `extend` or `down`) on the long-lived UAT server. With `run_e2e` it then runs
+the Playwright suite against it, with `run_integration` the integration checks
+(`INTEGRATION_TARGET=existing`, no provisioning). Results go to the `uat-results` artifact.
+The runner's address is added to the server's SSH rule first and removed in a final step that
+always runs. The daily run is `uat sweep`, which destroys the server once its expiry label has
+passed. One run at a time (`concurrency: uat`). Every command's output goes through
+`hetzner/scripts/mask-ips`, and the domains and credentials are masked. See
+[UAT Environment](../hetzner/uat.md).
+
+| Input | Default | |
+|---|---|---|
+| `action` | `status` | `up`, `reseed`, `extend`, `status`, `down` |
+| `ttl` | `168h` | for `up` and `extend` |
+| `server_type` | `cpx31` | for `up` when it creates the server |
+| `hetzner_inference` | `false` | for `up` when it creates the server |
+| `run_e2e`, `run_integration` | `false` | run the suites afterwards |
+
+**Secrets:** `HCLOUD_TOKEN`; `UAT_SSH_PRIVATE_KEY` (the server's SSH key: generate it once with
+`ssh-keygen -t ed25519 -N ''`; whoever creates the server must use the same key);
+`UAT_NC_DOMAIN`, `UAT_MCP_DOMAIN` and, for DNS records, `UAT_DNS_ZONE`. The domains are
+secrets so that they are masked in the logs.
+
 ### Docker E2E (`e2e.yml`)
 
 **Triggers:** pull requests and pushes to `main` touching `mcp-server/`, `docker/e2e/`
@@ -508,6 +536,12 @@ The certificate is not a secret: the App Store holds it from the app's registrat
 3. **`HCLOUD_TOKEN`** — Hetzner project API token with Read & Write (provisions and destroys test servers, DNS records and the inference test's Inference Token)
 
 4. **`ANTHROPIC_API_KEY`** — Anthropic API key (used by the connector test group)
+
+#### For the UAT environment
+
+5. **`UAT_SSH_PRIVATE_KEY`**, **`UAT_NC_DOMAIN`**, **`UAT_MCP_DOMAIN`**, **`UAT_DNS_ZONE`** —
+   see [UAT environment](#uat-environment-uatyml). `HCLOUD_TOKEN` is shared with the
+   integration test.
 
 ### Setup Manual Approval Gates
 

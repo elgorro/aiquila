@@ -76,6 +76,10 @@ var (
 	createSwap                 string
 	createConfig               string
 	createPackages             []string
+	// createExtraDNSNames are record names in --dns-zone that also point at
+	// the new server. Not a flag: `uat up` sets it for its two domains. A flag
+	// would let create repoint an existing production record by accident.
+	createExtraDNSNames []string
 
 	// destroy flags
 	destroyName    string
@@ -124,6 +128,7 @@ uploads a production docker-compose stack (Traefik + CrowdSec), and starts the s
 	rootCmd.AddCommand(buildRebuildCmd())
 	rootCmd.AddCommand(buildUpgradeCmd())
 	rootCmd.AddCommand(buildOptionsCmd())
+	rootCmd.AddCommand(buildUATCmd())
 
 	runErr := rootCmd.Execute()
 	if appLog != nil {
@@ -521,16 +526,18 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 		// ── 10. DNS record (before Traefik starts requesting certs) ───────────
 		if createDNSZone != "" {
 			fmt.Println("\n── DNS")
-			if err := dns.EnsureRecord(ctx, client, createDNSZone, createName, serverIP, "A"); err != nil {
-				return err
-			}
-			ipv6 := srv.PublicNet.IPv6.IP
-			if ipv6 != nil && !ipv6.IsUnspecified() {
-				// Use the first host address of the /64 prefix (/64 → ::1 suffix).
-				ipv6Host := ipv6.Mask(srv.PublicNet.IPv6.Network.Mask)
-				ipv6Host[len(ipv6Host)-1] = 1
-				if err := dns.EnsureRecord(ctx, client, createDNSZone, createName, ipv6Host.String(), "AAAA"); err != nil {
+			for _, record := range append([]string{createName}, createExtraDNSNames...) {
+				if err := dns.EnsureRecord(ctx, client, createDNSZone, record, serverIP, "A"); err != nil {
 					return err
+				}
+				ipv6 := srv.PublicNet.IPv6.IP
+				if ipv6 != nil && !ipv6.IsUnspecified() {
+					// Use the first host address of the /64 prefix (/64 → ::1 suffix).
+					ipv6Host := ipv6.Mask(srv.PublicNet.IPv6.Network.Mask)
+					ipv6Host[len(ipv6Host)-1] = 1
+					if err := dns.EnsureRecord(ctx, client, createDNSZone, record, ipv6Host.String(), "AAAA"); err != nil {
+						return err
+					}
 				}
 			}
 		}

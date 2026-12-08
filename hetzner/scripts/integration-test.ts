@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 //
 // Hetzner integration test: provisions a Nextcloud and an MCP server, runs a
-// fixed list of steps against them, and destroys both. Every step is a
-// deterministic check with its own outcome; the exit code is non-zero when any
-// step failed. An optional Claude agent pass (RUN_AGENT_EXPLORE=true) explores
+// fixed list of steps against them, and destroys both. With
+// INTEGRATION_TARGET=existing it runs the same checks against servers that
+// already exist (the UAT server) and neither creates nor destroys anything.
+// Every step is a deterministic check with its own outcome; the exit code is
+// non-zero when any step failed. An optional Claude agent pass (RUN_AGENT_EXPLORE=true) explores
 // the live servers afterwards. Its report is informational and never affects
 // the exit code.
 
@@ -28,13 +30,24 @@ const groups = {
   agent: flag("RUN_AGENT_EXPLORE", false),
 };
 
+// "existing": test the servers at NC_DOMAIN / MCP_DOMAIN as they are, signed in
+// as NC_ADMIN_USER with NC_ADMIN_PASSWORD (`aiquila-hetzner uat credentials`
+// prints all of them). Provisioning and destroying are skipped.
+const EXISTING = env.INTEGRATION_TARGET === "existing";
+if (env.INTEGRATION_TARGET && !EXISTING) {
+  process.stderr.write(
+    `ERROR: INTEGRATION_TARGET must be "existing" or unset, not "${env.INTEGRATION_TARGET}"\n`,
+  );
+  process.exit(2);
+}
+
 const WORKSPACE = resolve(env.WORKSPACE ?? join(import.meta.dirname, "../.."));
 const RESULT_FILE = resolve(
   env.INTEGRATION_RESULT_FILE ?? "integration-result.json",
 );
 const NC_DOMAIN = required("NC_DOMAIN");
 const MCP_DOMAIN = required("MCP_DOMAIN");
-const DNS_ZONE = required("DNS_ZONE");
+const DNS_ZONE = EXISTING ? "" : required("DNS_ZONE");
 const NC_SERVER_TYPE = env.NC_SERVER_TYPE || "cpx21";
 const MCP_SERVER_TYPE = env.MCP_SERVER_TYPE || "cpx11";
 const BIN = "/tmp/aiquila-hetzner";
@@ -51,7 +64,10 @@ const HETZNER_API = (
 const ts = Math.floor(Date.now() / 1000);
 const ncName = `nc-inttest-${ts}`;
 const mcpName = `mcp-inttest-${ts}`;
-const ncAdminPass = randomBytes(16).toString("hex");
+const ncAdminUser = EXISTING ? env.NC_ADMIN_USER || "admin" : "admin";
+const ncAdminPass = EXISTING
+  ? required("NC_ADMIN_PASSWORD")
+  : randomBytes(16).toString("hex");
 const NC_URL = `https://${NC_DOMAIN}`;
 const MCP_URL = `https://${MCP_DOMAIN}`;
 
@@ -119,6 +135,9 @@ async function step(
     after?: boolean[];
     /** false for steps that run concurrently: log groups cannot interleave */
     fold?: boolean;
+    /** provisions or destroys: skipped against an existing target, and the
+     * steps behind it run as if it had passed */
+    lifecycle?: boolean;
   },
   body: () => Promise<string | void>,
 ): Promise<boolean> {
@@ -142,6 +161,10 @@ async function step(
   };
 
   if (fold) log(`::group::Step ${n} — ${name}`);
+  if (opts.lifecycle && EXISTING) {
+    record("skip", "existing target");
+    return true;
+  }
   if (opts.enabled === false) return record("skip", `${group} group disabled`);
   if (opts.after?.some((ok) => !ok))
     return record("blocked", "an earlier step it depends on did not pass");
@@ -219,14 +242,14 @@ async function poll(
 
 const basicAuth = {
   Authorization:
-    "Basic " + Buffer.from(`admin:${ncAdminPass}`).toString("base64"),
+    "Basic " + Buffer.from(`${ncAdminUser}:${ncAdminPass}`).toString("base64"),
 };
 
 // Environment for the docker/standalone test scripts: they read the account
 // from the environment when there is no .env, and must not restart a local
 // container.
 const scriptEnv = {
-  TEST_NC_USER: "admin",
+  TEST_NC_USER: ncAdminUser,
   TEST_NC_PASSWORD: ncAdminPass,
   NEXTCLOUD_URL: NC_URL,
   TEST_OAUTH_RESTART: "false",
@@ -240,7 +263,7 @@ async function main(): Promise<number> {
   });
 
   await step(2, "Generate server names and admin password", {}, async () => {
-    return `${ncName}, ${mcpName}`;
+    return EXISTING ? "existing target" : `${ncName}, ${mcpName}`;
   });
 
   // The two servers are provisioned concurrently; each records its own step.
@@ -248,7 +271,7 @@ async function main(): Promise<number> {
     step(
       3,
       "Provision the Nextcloud server",
-      { after: [built], fold: false },
+      { after: [built], fold: false, lifecycle: true },
       async () => {
         await runOk(
           BIN,
@@ -284,7 +307,7 @@ async function main(): Promise<number> {
     step(
       4,
       "Provision the MCP server",
-      { after: [built], fold: false },
+      { after: [built], fold: false, lifecycle: true },
       async () => {
         await runOk(
           BIN,
@@ -499,26 +522,36 @@ async function main(): Promise<number> {
   if (groups.agent && ncReady && mcpReady) await agentExplore();
 
   // Runs whatever happened above; the workflow's safety-net step covers a crash.
-  await step(16, "Destroy both servers", { after: [built] }, async () => {
-    const errors: string[] = [];
-    for (const name of [ncName, mcpName]) {
-      const { code } = await run(BIN, [
-        "destroy",
-        "--name",
-        name,
-        "--dns-zone",
-        DNS_ZONE,
-      ]);
-      if (code !== 0) errors.push(`${name} (exit ${code})`);
-    }
-    check(errors.length === 0, `destroy failed for ${errors.join(", ")}`);
-  });
+  await step(
+    16,
+    "Destroy both servers",
+    { after: [built], lifecycle: true },
+    async () => {
+      const errors: string[] = [];
+      for (const name of [ncName, mcpName]) {
+        const { code } = await run(BIN, [
+          "destroy",
+          "--name",
+          name,
+          "--dns-zone",
+          DNS_ZONE,
+        ]);
+        if (code !== 0) errors.push(`${name} (exit ${code})`);
+      }
+      check(errors.length === 0, `destroy failed for ${errors.join(", ")}`);
+    },
+  );
 
   await step(
     17,
     "No Inference Token is left behind",
     // Not gated on step 16: a failed destroy may still have left the token.
-    { group: "inference", enabled: groups.inference, after: [built] },
+    {
+      group: "inference",
+      enabled: groups.inference,
+      after: [built],
+      lifecycle: true,
+    },
     async () => {
       const left = await inferenceTokens(ncName);
       if (left.length === 0) return;
@@ -664,7 +697,11 @@ unexpected HTTP responses. Do not change or destroy anything. End with a short r
 
 function report(exitCode: number): void {
   const summary = {
-    run: { ncName, mcpName, startedAt: new Date(ts * 1000).toISOString() },
+    run: {
+      target: EXISTING ? "existing" : "new",
+      ...(EXISTING ? {} : { ncName, mcpName }),
+      startedAt: new Date(ts * 1000).toISOString(),
+    },
     groups,
     passed: exitCode === 0,
     steps: results,

@@ -103,6 +103,7 @@ billable API call. Use `--noconfirm` to skip the prompt in CI/CD pipelines.
 | Configuration (profiles, env vars, DeployConfig) | [configuration.md](configuration.md) |
 | Advanced topics & .env management | [advanced.md](advanced.md) |
 | Integration testing | [integration-test.md](integration-test.md) |
+| Long-lived UAT server with seeded fixtures | [uat.md](uat.md) |
 | CI/CD flow | [ci-flow.md](ci-flow.md) |
 | Audit log | [audit-log.md](audit-log.md) |
 | Traefik (reverse proxy & TLS) | [traefik.md](traefik.md) |

@@ -1,0 +1,46 @@
+# AIquila UAT extras: the mock model, next to the full stack on a UAT server.
+# `aiquila-hetzner uat` uploads this to /opt/aiquila/uat/ and runs it as its
+# own compose project (aiq-uat), so `upgrade` and `rebuild`, which own
+# /opt/aiquila/docker-compose.yml, never touch it.
+#
+# The settings match the e2e profile of docker/installation/, so the
+# Playwright suite runs against a UAT server unchanged. mock-llm/server.py is
+# a copy of docker/mock-llm/server.py (a test keeps the two equal).
+
+services:
+  mock-llm:
+    image: python:3.13-alpine
+    container_name: aiq-uat-mock
+    restart: unless-stopped
+    command: ["python3", "/srv/server.py"]
+    environment:
+      MOCK_MODEL: e2e-mock
+      MOCK_REPLY: "alpha bravo charlie delta echo foxtrot golf hotel india juliett"
+      MOCK_CHUNK_DELAY_MS: "250"
+    volumes:
+      - ./mock-llm/server.py:/srv/server.py:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+    # Only Nextcloud reaches it, over the stack's network; no published port.
+    networks:
+      - aiq-net
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+          cpus: '0.25'
+          pids: 50
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  aiq-net:
+    external: true

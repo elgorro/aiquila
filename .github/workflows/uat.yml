@@ -1,0 +1,184 @@
+name: UAT Environment
+
+# The long-lived UAT server (aiquila-hetzner uat, docs/hetzner/uat.md):
+# create or reseed it, extend or end its life, and run the E2E and
+# integration suites against it, on demand. Daily, `uat sweep` destroys it
+# once its expiry label has passed, so it never runs on unowned.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'up: create if missing, then reset and seed. reseed: reset and seed. extend: move the expiry. status. down: destroy.'
+        type: choice
+        options: [status, up, reseed, extend, down]
+        default: status
+      ttl:
+        description: 'For up and extend: time until the sweep destroys it (Go duration, at most 720h)'
+        default: '168h'
+      server_type:
+        description: 'For up when it creates the server'
+        default: 'cpx31'
+      hetzner_inference:
+        description: 'For up when it creates the server: add a Hetzner Inference token capped at 1 EUR (costs a little per use)'
+        type: boolean
+        default: false
+      run_e2e:
+        description: 'Then run the Playwright suite against it'
+        type: boolean
+        default: false
+      run_integration:
+        description: 'Then run the integration checks against it (no provisioning)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 4 * * *'
+
+permissions:
+  contents: read
+
+# One change to the one server at a time; a sweep waits for a running reseed.
+concurrency:
+  group: uat
+  cancel-in-progress: false
+
+env:
+  HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+  UAT: /tmp/aiquila-hetzner --log-file= uat
+
+jobs:
+  sweep:
+    name: Destroy expired UAT servers
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: hetzner/go.mod
+          cache-dependency-path: hetzner/go.sum
+      - name: Build aiquila-hetzner
+        working-directory: hetzner
+        run: go build -o /tmp/aiquila-hetzner ./cmd/aiquila-hetzner
+      - name: Sweep
+        run: |
+          set -o pipefail
+          $UAT sweep 2>&1 | hetzner/scripts/mask-ips
+
+  manage:
+    name: uat ${{ inputs.action }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      UAT_NC_DOMAIN: ${{ secrets.UAT_NC_DOMAIN }}
+      UAT_MCP_DOMAIN: ${{ secrets.UAT_MCP_DOMAIN }}
+      UAT_DNS_ZONE: ${{ secrets.UAT_DNS_ZONE }}
+      ACTION: ${{ inputs.action }}
+      TTL: ${{ inputs.ttl }}
+      SERVER_TYPE: ${{ inputs.server_type }}
+      INFERENCE: ${{ inputs.hetzner_inference }}
+      NEEDS_SSH: ${{ inputs.action == 'up' || inputs.action == 'reseed' || ((inputs.run_e2e || inputs.run_integration) && inputs.action != 'down') }}
+      RUN_SUITES: ${{ (inputs.run_e2e || inputs.run_integration) && inputs.action != 'down' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: hetzner/go.mod
+          cache-dependency-path: hetzner/go.sum
+
+      - name: Build aiquila-hetzner
+        working-directory: hetzner
+        run: go build -o /tmp/aiquila-hetzner ./cmd/aiquila-hetzner
+
+      - name: Mask the domains
+        run: |
+          for v in "$UAT_NC_DOMAIN" "$UAT_MCP_DOMAIN" "$UAT_DNS_ZONE"; do
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
+          true
+
+      # The SSH key is a secret, so every run reaches the server create made.
+      - name: SSH key
+        if: env.NEEDS_SSH == 'true'
+        env:
+          UAT_SSH_PRIVATE_KEY: ${{ secrets.UAT_SSH_PRIVATE_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$UAT_SSH_PRIVATE_KEY" > ~/.ssh/aiquila_uat
+          chmod 600 ~/.ssh/aiquila_uat
+          ssh-keygen -y -f ~/.ssh/aiquila_uat > ~/.ssh/aiquila_uat.pub
+          echo "SSH_KEY=$HOME/.ssh/aiquila_uat" >> "$GITHUB_ENV"
+
+      # The firewall lets SSH in only from the addresses it lists; this runner's
+      # is added here and removed again in the last step.
+      - name: Allow SSH from this runner
+        if: env.NEEDS_SSH == 'true'
+        run: |
+          set -o pipefail
+          $UAT ssh allow 2>&1 | hetzner/scripts/mask-ips
+
+      - name: uat ${{ inputs.action }}
+        run: |
+          set -o pipefail
+          case "$ACTION" in
+            up)
+              args=(--ttl "$TTL" --type "$SERVER_TYPE" --ssh-key "$SSH_KEY"
+                    --nc-domain "$UAT_NC_DOMAIN" --mcp-domain "$UAT_MCP_DOMAIN")
+              [ -n "$UAT_DNS_ZONE" ] && args+=(--dns-zone "$UAT_DNS_ZONE")
+              [ "$INFERENCE" = true ] && args+=(--hetzner-inference)
+              $UAT up "${args[@]}" 2>&1 | hetzner/scripts/mask-ips ;;
+            reseed) $UAT reseed --ssh-key "$SSH_KEY" 2>&1 | hetzner/scripts/mask-ips ;;
+            extend) $UAT extend --ttl "$TTL" 2>&1 | hetzner/scripts/mask-ips ;;
+            status) $UAT status 2>&1 | hetzner/scripts/mask-ips ;;
+            down) $UAT down 2>&1 | hetzner/scripts/mask-ips ;;
+          esac
+
+      # Masks every value, then puts the E2E_*, INTEGRATION_*, NC_* and UAT_*
+      # settings into the environment of the steps below.
+      - name: Load the UAT credentials
+        if: env.RUN_SUITES == 'true'
+        run: $UAT credentials --github-env --ssh-key "$SSH_KEY"
+
+      - uses: actions/setup-node@v7
+        if: env.RUN_SUITES == 'true'
+        with:
+          node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: nextcloud-app/package-lock.json
+
+      - name: Playwright suite
+        if: env.RUN_SUITES == 'true' && inputs.run_e2e
+        working-directory: nextcloud-app
+        run: |
+          npm ci
+          npx playwright install --with-deps firefox
+          npm run test:e2e
+
+      - name: Integration checks
+        if: env.RUN_SUITES == 'true' && inputs.run_integration && !cancelled()
+        working-directory: hetzner/scripts
+        env:
+          INTEGRATION_RESULT_FILE: ${{ github.workspace }}/integration-result.json
+        run: |
+          npm install
+          npx tsx integration-test.ts
+
+      - name: Upload results
+        if: always() && env.RUN_SUITES == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: uat-results
+          path: |
+            integration-result.json
+            nextcloud-app/tests/e2e/.results/
+            nextcloud-app/tests/e2e/.report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Remove this runner from SSH
+        if: always() && env.NEEDS_SSH == 'true' && inputs.action != 'down'
+        run: |
+          set -o pipefail
+          $UAT ssh revoke 2>&1 | hetzner/scripts/mask-ips
