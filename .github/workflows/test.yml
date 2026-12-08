@@ -51,7 +51,9 @@ jobs:
           # A test checks this page against the tool registry, so it counts as code.
           if printf '%s\n' "$files" | grep -qx 'docs/mcp/upstream-apis.md'; then mcp=true; fi
           nextcloud=$(match '^nextcloud-app/')
-          hetzner=$(match '^hetzner/')
+          # hetzner/docker/uat/ embeds a copy of the mock model, and a test
+          # keeps the two equal, so a change to the original runs it too.
+          hetzner=$(match '^(hetzner/|docker/mock-llm/)')
 
           {
             echo "mcp=$mcp"
