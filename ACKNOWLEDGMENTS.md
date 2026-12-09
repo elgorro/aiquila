@@ -8,6 +8,14 @@ AIquila is built on these excellent open-source projects and services.
 |-------------|------|
 | [Petre Chikviladze](https://www.instagram.com/chikviladzepetre) | App logo design |
 
+## Security reports
+
+People who reported a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
+
+| Reporter | Report | Fixed in |
+|----------|--------|----------|
+| Gerardo Cruz ([@gecr07](https://github.com/gecr07)) | ReDoS in sequence templates ([GHSA-x4q4-fpg6-jfr8](https://github.com/elgorro/aiquila/security/advisories/GHSA-x4q4-fpg6-jfr8)) | 0.7.2 |
+
 ## Supporters
 
 People who fund the running costs of the project, through
