@@ -4,6 +4,7 @@ package storagebox
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/elgorro/aiquila/hetzner/internal/provision"
 	xssh "golang.org/x/crypto/ssh"
@@ -16,14 +17,26 @@ const (
 
 // Mount installs cifs-utils, writes a credentials file, mounts the storage
 // box share via CIFS, and appends a persistent fstab entry.
+//
+// The credentials reach the server on stdin of the step that writes them, so
+// the password is never part of a command line: not in the remote process
+// list, and not in an error that quotes a failed command.
 func Mount(sshClient *xssh.Client, host, login, password string) error {
+	if strings.ContainsAny(login, "\r\n") || strings.ContainsAny(password, "\r\n") {
+		return fmt.Errorf("storage box login and password must be a single line")
+	}
+	if err := writeCredentials(sshClient, login, password); err != nil {
+		return err
+	}
 	shareUNC := fmt.Sprintf("//%s/backup", host)
+	// seal: SMB 3 encryption. Hetzner does not encrypt SMB by default, and
+	// without it file contents cross the network in the clear.
 	mountOpts := fmt.Sprintf(
-		"credentials=%s,uid=0,gid=0,file_mode=0755,dir_mode=0755,vers=3.0",
+		"credentials=%s,uid=0,gid=0,file_mode=0755,dir_mode=0755,vers=3.0,seal",
 		credFile,
 	)
 	fstabOpts := fmt.Sprintf(
-		"credentials=%s,uid=0,gid=0,file_mode=0755,dir_mode=0755,vers=3.0,nofail,_netdev",
+		"credentials=%s,uid=0,gid=0,file_mode=0755,dir_mode=0755,vers=3.0,seal,nofail,_netdev",
 		credFile,
 	)
 
@@ -38,11 +51,6 @@ func Mount(sshClient *xssh.Client, host, login, password string) error {
 		{
 			"create mountpoint",
 			fmt.Sprintf("mkdir -p %s", mountPoint),
-		},
-		{
-			"write credentials",
-			fmt.Sprintf(`printf 'username=%s\npassword=%s\n' > %s && chmod 600 %s`,
-				login, password, credFile, credFile),
 		},
 		{
 			"mount CIFS",
@@ -64,5 +72,17 @@ func Mount(sshClient *xssh.Client, host, login, password string) error {
 	}
 
 	fmt.Printf("  Storage Box mounted at %s.\n", mountPoint)
+	return nil
+}
+
+// writeCredentials writes the mount.cifs credentials file, mode 600 from the
+// start, with the login and password read from stdin.
+func writeCredentials(sshClient *xssh.Client, login, password string) error {
+	fmt.Println("    → write credentials")
+	cmd := fmt.Sprintf("umask 077 && cat > %s && chmod 600 %s", credFile, credFile)
+	content := fmt.Sprintf("username=%s\npassword=%s\n", login, password)
+	if out, err := provision.RunCommandInput(sshClient, cmd, content); err != nil {
+		return fmt.Errorf("storage box mount (write credentials): %w\noutput: %s", err, out)
+	}
 	return nil
 }

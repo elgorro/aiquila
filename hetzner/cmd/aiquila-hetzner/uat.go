@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +23,7 @@ import (
 	hcloudclient "github.com/elgorro/aiquila/hetzner/internal/hcloud"
 	"github.com/elgorro/aiquila/hetzner/internal/provision"
 	"github.com/elgorro/aiquila/hetzner/internal/publicip"
+	"github.com/elgorro/aiquila/hetzner/internal/secret"
 	"github.com/elgorro/aiquila/hetzner/internal/uat"
 	"github.com/hetznercloud/hcloud-go/v2/hcloud"
 	"github.com/spf13/cobra"
@@ -912,18 +912,15 @@ func uatPrivateKey() (string, error) {
 	return key, nil
 }
 
-// securePassword returns 24 random letters and digits.
+// securePassword returns 24 random letters and digits. uat.Credentials takes a
+// func() string; the default crypto/rand reader never returns an error (it
+// aborts the process instead), so the panic below cannot fire in practice.
 func securePassword() string {
-	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	b := make([]byte, 24)
-	for i := range b {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(chars))))
-		if err != nil {
-			panic(err) // crypto/rand does not fail on supported platforms
-		}
-		b[i] = chars[n.Int64()]
+	p, err := secret.Password(rand.Reader, 24)
+	if err != nil {
+		panic(err)
 	}
-	return string(b)
+	return p
 }
 
 // ghaMask asks GitHub Actions to hide each value in the job log from here on.
@@ -993,7 +990,7 @@ func sshOCC(c *xssh.Client) uat.OCC {
 			quoted[i] = shellQuote(a)
 		}
 		script.WriteString(exec + " nc php occ --no-interaction " + strings.Join(quoted, " ") + " </dev/null\n")
-		out, err := runWithStdin(c, "bash -c "+shellQuote(script.String()), stdin.String())
+		out, err := provision.RunCommandInput(c, "bash -c "+shellQuote(script.String()), stdin.String())
 		if err != nil {
 			return out, fmt.Errorf("occ %s: %w", args[0], err)
 		}
@@ -1011,20 +1008,6 @@ func sshClearHome(c *xssh.Client) func(context.Context, string) error {
 		}
 		return nil
 	}
-}
-
-func runWithStdin(c *xssh.Client, cmd, stdin string) (string, error) {
-	sess, err := c.NewSession()
-	if err != nil {
-		return "", fmt.Errorf("new SSH session: %w", err)
-	}
-	defer sess.Close()
-	sess.Stdin = strings.NewReader(stdin)
-	out, err := sess.CombinedOutput(cmd)
-	if err != nil {
-		return string(out), fmt.Errorf("%w (output: %s)", err, strings.TrimSpace(string(out)))
-	}
-	return string(out), nil
 }
 
 func readUATCredentials(c *xssh.Client) (*uat.Credentials, error) {

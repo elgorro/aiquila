@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	cryptorand "crypto/rand"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"regexp"
@@ -20,6 +22,7 @@ import (
 	profilepkg "github.com/elgorro/aiquila/hetzner/internal/profile"
 	"github.com/elgorro/aiquila/hetzner/internal/provision"
 	"github.com/elgorro/aiquila/hetzner/internal/publicip"
+	"github.com/elgorro/aiquila/hetzner/internal/secret"
 	"github.com/elgorro/aiquila/hetzner/internal/server"
 	"github.com/elgorro/aiquila/hetzner/internal/storagebox"
 	"github.com/elgorro/aiquila/hetzner/internal/volume"
@@ -518,6 +521,12 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 	}
 	serverIP := srv.PublicNet.IPv4.IP.String()
 	appLog.Info("server", "server created", "server", createName, "ip", serverIP)
+	// Hetzner reuses IPs: a key recorded for this address belongs to an older
+	// server. The first connection below records the new server's key, and
+	// every later command checks it.
+	if err := provision.ForgetHost(serverIP); err != nil {
+		return err
+	}
 
 	// provisionedSrv is non-nil once the server exists; used for partial-failure handling.
 	provisionedSrv := srv
@@ -573,47 +582,11 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 		var storageBoxLogin, storageBoxHost, sbPassword string
 		if createStorageBox > 0 {
 			fmt.Println("\n── Storage Box")
-			box, _, err := client.StorageBox.GetByID(ctx, int64(createStorageBox))
+			storageBoxLogin, storageBoxHost, sbPassword, err = setupStorageBox(
+				ctx, client, int64(createStorageBox), createStorageBoxPassword, cryptorand.Reader)
 			if err != nil {
-				return fmt.Errorf("get storage box %d: %w", createStorageBox, err)
+				return err
 			}
-			locName := ""
-			if box.Location != nil {
-				locName = box.Location.Name
-			}
-			typeName := ""
-			if box.StorageBoxType != nil {
-				typeName = box.StorageBoxType.Description
-			}
-			fmt.Printf("  Storage Box #%d: %s (%s, %s)\n", box.ID, typeName, locName, box.Server)
-			if !box.AccessSettings.SambaEnabled {
-				fmt.Println("  Enabling Samba/CIFS access...")
-				action, _, err := client.StorageBox.UpdateAccessSettings(ctx, box, hcloud.StorageBoxUpdateAccessSettingsOpts{
-					SambaEnabled: hcloud.Ptr(true),
-				})
-				if err != nil {
-					return fmt.Errorf("enable samba: %w", err)
-				}
-				if err := client.Action.WaitForFunc(ctx, nil, action); err != nil {
-					return fmt.Errorf("wait for samba enable: %w", err)
-				}
-			}
-			if createStorageBoxPassword != "" {
-				sbPassword = createStorageBoxPassword
-			} else {
-				sbPassword = generatePassword(24)
-			}
-			pwAction, _, err := client.StorageBox.ResetPassword(ctx, box, hcloud.StorageBoxResetPasswordOpts{
-				Password: sbPassword,
-			})
-			if err != nil {
-				return fmt.Errorf("set storage box password: %w", err)
-			}
-			if err := client.Action.WaitForFunc(ctx, nil, pwAction); err != nil {
-				return fmt.Errorf("wait for password reset: %w", err)
-			}
-			storageBoxLogin = box.Username
-			storageBoxHost = box.Server
 		}
 
 		// ── 13. Wait for SSH ────────────────────────────────────────────────────
@@ -1470,7 +1443,9 @@ func printDryRun(swapSize string, packages []string, sshSourceDesc string) error
 
 func randomSuffix(n int) string {
 	const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-	r := rand.New(rand.NewSource(time.Now().UnixNano())) //nolint:gosec // non-security randomness
+	// Server names are public (DNS, the Hetzner Console) and protect nothing, so
+	// a predictable suffix is harmless: it only needs to avoid name clashes.
+	r := rand.New(rand.NewSource(time.Now().UnixNano())) //nolint:gosec // G404: server-name suffix, not a secret
 	b := make([]byte, n)
 	for i := range b {
 		b[i] = chars[r.Intn(len(chars))]
@@ -1478,15 +1453,55 @@ func randomSuffix(n int) string {
 	return string(b)
 }
 
-// generatePassword returns a random alphanumeric password of length n.
-func generatePassword(n int) string {
-	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	r := rand.New(rand.NewSource(time.Now().UnixNano())) //nolint:gosec
-	b := make([]byte, n)
-	for i := range b {
-		b[i] = chars[r.Intn(len(chars))]
+// setupStorageBox enables Samba on the Storage Box and sets its password: the
+// given one, or else one generated from rnd that meets Hetzner's password
+// policy. It returns the login, host and password to mount it with.
+func setupStorageBox(ctx context.Context, client *hcloud.Client, id int64, password string, rnd io.Reader) (login, host, pw string, err error) {
+	box, _, err := client.StorageBox.GetByID(ctx, id)
+	if err != nil {
+		return "", "", "", fmt.Errorf("get storage box %d: %w", id, err)
 	}
-	return string(b)
+	if box == nil {
+		return "", "", "", fmt.Errorf("storage box %d not found", id)
+	}
+	locName := ""
+	if box.Location != nil {
+		locName = box.Location.Name
+	}
+	typeName := ""
+	if box.StorageBoxType != nil {
+		typeName = box.StorageBoxType.Description
+	}
+	fmt.Printf("  Storage Box #%d: %s (%s, %s)\n", box.ID, typeName, locName, box.Server)
+	if !box.AccessSettings.SambaEnabled {
+		fmt.Println("  Enabling Samba/CIFS access...")
+		action, _, err := client.StorageBox.UpdateAccessSettings(ctx, box, hcloud.StorageBoxUpdateAccessSettingsOpts{
+			SambaEnabled: hcloud.Ptr(true),
+		})
+		if err != nil {
+			return "", "", "", fmt.Errorf("enable samba: %w", err)
+		}
+		if err := client.Action.WaitForFunc(ctx, nil, action); err != nil {
+			return "", "", "", fmt.Errorf("wait for samba enable: %w", err)
+		}
+	}
+	pw = password
+	if pw == "" {
+		if pw, err = secret.StorageBoxPassword(rnd); err != nil {
+			return "", "", "", fmt.Errorf("generate storage box password: %w", err)
+		}
+		fmt.Println("  Generated a new Storage Box password (stored only on the server, in the mount credentials)")
+	}
+	pwAction, _, err := client.StorageBox.ResetPassword(ctx, box, hcloud.StorageBoxResetPasswordOpts{
+		Password: pw,
+	})
+	if err != nil {
+		return "", "", "", fmt.Errorf("set storage box password: %w", err)
+	}
+	if err := client.Action.WaitForFunc(ctx, nil, pwAction); err != nil {
+		return "", "", "", fmt.Errorf("wait for password reset: %w", err)
+	}
+	return box.Username, box.Server, pw, nil
 }
 
 // ensureSSHKey uploads the public key to Hetzner if not already present,

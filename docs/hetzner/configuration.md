@@ -78,7 +78,7 @@ aiquila-hetzner rebuild --config hetzner/examples/deploy-mcp.yaml
 | `volume_size` | int | `--volume-size` | Cloud Volume size in GB |
 | `luks` | bool | `--luks` | LUKS-encrypt the volume |
 | `storage_box` | int | `--storage-box` | Storage Box ID for CIFS mount |
-| `storage_box_password` | string | `--storage-box-password` | CIFS password (auto-generated if omitted) |
+| `storage_box_password` | string | `--storage-box-password` | Storage Box password ([generated](storage-box.md#generated-password) if omitted) |
 | `network` | string | `--network` | Attach to an existing private network |
 | `labels` | []string | `--label` | Resource labels `key=value` (repeatable) |
 | `dns_zone` | string | `--dns-zone` | Hetzner DNS zone for auto-record creation |
@@ -151,4 +151,4 @@ directly.
 | `NEXTCLOUD_URL` | `create`, `rebuild` (MCP/full stacks) | Falls back to active profile |
 | `NEXTCLOUD_USER` | `create`, `rebuild` (MCP stack) | Deprecated, optional: only `MCP_INTERNAL_TOKEN` (removed in 1.1.0) uses it; users sign in as themselves |
 | `NEXTCLOUD_PASSWORD` | `create`, `rebuild` (MCP stack) | Deprecated, optional, as above |
-| `HETZNER_STORAGE_BOX_PASSWORD` | `create --storage-box` | CIFS mount password for storage box |
+| `HETZNER_STORAGE_BOX_PASSWORD` | `create --storage-box` | Storage Box password, also used for the CIFS mount |

@@ -93,7 +93,7 @@ nc_admin_password: CHANGE_ME_STRONG_PASSWORD
 # Data persists on the storage box across server deletions.
 #
 # storage_box: 1234567          # Storage Box ID (Hetzner Cloud Console → Storage Boxes)
-# storage_box_password: custom-cifs-password  # default: auto-generated; env: $HETZNER_STORAGE_BOX_PASSWORD
+# storage_box_password: "<12-128 chars: upper, lower, digit, special>"  # default: generated; env: $HETZNER_STORAGE_BOX_PASSWORD
 
 # ── Extra OS packages ─────────────────────────────────────────────────────────
 # Additional packages installed via cloud-init on first boot.

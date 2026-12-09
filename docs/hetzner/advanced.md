@@ -241,6 +241,45 @@ containment step while you rotate.
 
 ---
 
+## SSH host keys
+
+Every command that connects to a server (`create`, `deploy`, `logs`, `rebuild`,
+`upgrade`, `uat`) checks the server's SSH host key against
+`~/.ssh/aiquila_known_hosts`, a file of its own, separate from `~/.ssh/known_hosts`:
+
+- **No key recorded for the address:** the CLI records the one the server presents and
+  prints its fingerprint (`Recorded host key SHA256:… for <ip>`). This is trust on first
+  use, like OpenSSH's `StrictHostKeyChecking=accept-new`.
+- **Key recorded and it matches:** the command goes ahead.
+- **Key recorded and it differs:** the command stops before sending anything, with
+  `host key of <ip> changed`.
+
+`create` forgets any key recorded for the new server's IP before it connects, because
+Hetzner reuses addresses. Its first connection records the new key.
+
+The first connection is unverified. To check it, compare the fingerprint the CLI printed
+with the server's own, from the Hetzner Console's web console:
+
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+### When the key changed
+
+A changed key is expected after you rebuilt the server from an image or replaced it
+outside `create`. Then remove the old entry and connect again:
+
+```bash
+ssh-keygen -R <server-ip> -f ~/.ssh/aiquila_known_hosts
+```
+
+If you changed nothing on the server, don't remove the entry. Someone may be
+intercepting the connection; check the fingerprint through the web console as above.
+
+Running the CLI on a new machine, or in CI with an empty home directory, starts with no
+keys recorded. Copy `~/.ssh/aiquila_known_hosts` along with the SSH key to keep the
+check.
+
 ## DNS automation
 
 Create A (and AAAA) records automatically after the server IP is assigned:
