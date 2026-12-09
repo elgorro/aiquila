@@ -5,7 +5,7 @@
   docs/dev/testing.md#integration-tests), not with vendor/bin/phpunit directly.
 -->
 <phpunit bootstrap="bootstrap.php"
-         cacheResult="false"
+         recordTestRunHistory="false"
          colors="true"
          displayDetailsOnPhpunitDeprecations="true"
          displayDetailsOnPhpunitNotices="true"
