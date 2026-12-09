@@ -227,7 +227,7 @@ services:
 
   # Mailpit (Email Testing)
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.34.1
     container_name: aiquila-mailpit
     restart: unless-stopped
     ports:
