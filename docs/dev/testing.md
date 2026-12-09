@@ -126,7 +126,8 @@ It checks:
 `composer test:integration` starts a one-off container of the dev stack's
 `nextcloud` service (`docker compose run`). It shares the stack's data volume, so
 it sees the same `config.php` and database, and it mounts `nextcloud-app/`
-read-only at `/opt/aiquila-src`. The bootstrap loads Nextcloud's `lib/base.php`,
+read-only at `/opt/aiquila-src`, which is why `phpunit.xml` turns off PHPUnit's
+result cache (`cacheResult="false"`). The bootstrap loads Nextcloud's `lib/base.php`,
 so the code under test is the app Nextcloud has installed, with server's own
 classes and database connection.
 
