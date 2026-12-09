@@ -27,7 +27,12 @@
 
 import { stepId, type SequenceDefinition } from './definition.js';
 
-const PLACEHOLDER = /\{\{\s*([^{}]*?)\s*\}\}/g;
+// No `\s*` around the capture: `\s*([^{}]*?)\s*` can split a run of spaces
+// in cubically many ways, so `{{` and a long run of spaces with no closing
+// `}}` blocked the event loop (GHSA-x4q4-fpg6-jfr8). The capture is trimmed
+// instead, which keeps this linear.
+const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
+const WHOLE = /^\{\{([^{}]*)\}\}$/;
 const EXPRESSION = /^(inputs|steps|today|now)((?:\.[A-Za-z0-9_-]+)*)(?:([+-])(\d{1,4})([mhdw]))?$/;
 const ROOT = /^(inputs|steps|today|now)\b/;
 
@@ -161,12 +166,14 @@ function asText(value: unknown): string {
 
 /** Resolves one string. A lone placeholder keeps its value's type. */
 function resolveString(template: string, scope: TemplateScope): unknown {
-  const whole = /^\{\{\s*([^{}]*?)\s*\}\}$/.exec(template);
+  const whole = WHOLE.exec(template);
   if (whole) {
-    const p = parse(whole[1]);
-    if (p) return evaluate(p, whole[1], scope);
+    const expr = whole[1].trim();
+    const p = parse(expr);
+    if (p) return evaluate(p, expr, scope);
   }
-  return template.replace(PLACEHOLDER, (match, expr: string) => {
+  return template.replace(PLACEHOLDER, (match, raw: string) => {
+    const expr = raw.trim();
     const p = parse(expr);
     return p ? asText(evaluate(p, expr, scope)) : match;
   });
@@ -218,7 +225,7 @@ export function resolveArguments(
 /** Every placeholder expression in `value`, recursively. */
 function expressions(value: unknown, out: string[] = []): string[] {
   if (typeof value === 'string') {
-    for (const m of value.matchAll(PLACEHOLDER)) out.push(m[1]);
+    for (const m of value.matchAll(PLACEHOLDER)) out.push(m[1].trim());
   } else if (Array.isArray(value)) {
     for (const v of value) expressions(v, out);
   } else if (value && typeof value === 'object') {
