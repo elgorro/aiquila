@@ -326,4 +326,145 @@ describe('Recognize Tools', () => {
       expect(result.content[0].text).toContain('File not found: /Photos/missing.jpg');
     });
   });
+
+  // -------------------------------------------------------------------------
+  // recognize_rename_face_cluster
+  // -------------------------------------------------------------------------
+
+  describe('recognize_rename_face_cluster', () => {
+    it('should rename a cluster with a MOVE within the faces collection', async () => {
+      mockFetchCalDAV.mockResolvedValue(mockResponse(201, '', 'Created'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+      const result = await tool.handler({ name: '5', newName: 'Alice' });
+
+      expect(result.content[0].text).toContain('Face cluster renamed from "5" to "Alice".');
+      expect(mockFetchCalDAV).toHaveBeenCalledWith(
+        'https://cloud.example.com/remote.php/dav/recognize/admin/faces/5',
+        {
+          method: 'MOVE',
+          headers: {
+            Destination: 'https://cloud.example.com/remote.php/dav/recognize/admin/faces/Alice',
+            Overwrite: 'F',
+          },
+        }
+      );
+    });
+
+    it('should url-encode both names', async () => {
+      mockFetchCalDAV.mockResolvedValue(mockResponse(201, '', 'Created'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+      await tool.handler({ name: '5', newName: 'Jean Pierre' });
+
+      expect(mockFetchCalDAV).toHaveBeenCalledWith(
+        'https://cloud.example.com/remote.php/dav/recognize/admin/faces/5',
+        {
+          method: 'MOVE',
+          headers: {
+            Destination:
+              'https://cloud.example.com/remote.php/dav/recognize/admin/faces/Jean%20Pierre',
+            Overwrite: 'F',
+          },
+        }
+      );
+    });
+
+    it('should report a name that is already taken', async () => {
+      mockFetchCalDAV.mockResolvedValue(
+        mockResponse(
+          403,
+          '<?xml version="1.0"?><d:error xmlns:d="DAV:">The target node already exists and cannot be overwritten</d:error>',
+          'Forbidden'
+        )
+      );
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+      const result = await tool.handler({ name: '5', newName: 'Alice' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('A cluster named "Alice" already exists.');
+    });
+
+    it('should treat 412 as a name that is taken', async () => {
+      mockFetchCalDAV.mockResolvedValue(
+        mockResponse(412, 'Precondition failed', 'Precondition Failed')
+      );
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+      const result = await tool.handler({ name: '5', newName: 'Alice' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('A cluster named "Alice" already exists.');
+    });
+
+    it('should translate the API-key 403 into the admin fix', async () => {
+      mockFetchCalDAV.mockResolvedValue(
+        mockResponse(403, 'You must provide a valid X-Recognize-Api-Key', 'Forbidden')
+      );
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+      const result = await tool.handler({ name: '5', newName: 'Alice' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(
+        'occ config:app:set --value false recognize require_api_key'
+      );
+    });
+
+    it('should handle a missing cluster', async () => {
+      mockFetchCalDAV.mockResolvedValue(mockResponse(404, 'Not found', 'Not Found'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+      const result = await tool.handler({ name: 'Nobody', newName: 'Alice' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Face cluster not found: Nobody');
+    });
+
+    it('should reject names with a slash or empty names', async () => {
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+
+      const slash = await tool.handler({ name: 'Alice', newName: 'Al/ice' });
+      expect(slash.isError).toBe(true);
+      expect(slash.content[0].text).toContain('cannot contain');
+
+      const empty = await tool.handler({ name: '  ', newName: 'Alice' });
+      expect(empty.isError).toBe(true);
+      expect(empty.content[0].text).toContain('Provide both');
+
+      expect(mockFetchCalDAV).not.toHaveBeenCalled();
+    });
+
+    it('should pass other errors through', async () => {
+      mockFetchCalDAV.mockResolvedValue(
+        mockResponse(507, 'Insufficient storage', 'Insufficient Storage')
+      );
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+      const result = await tool.handler({ name: '5', newName: 'Alice' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Error renaming face cluster: 507');
+    });
+
+    it('should handle request errors', async () => {
+      mockFetchCalDAV.mockRejectedValue(new Error('fetch failed'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+      const result = await tool.handler({ name: '5', newName: 'Alice' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Error renaming face cluster "5"');
+    });
+  });
 });

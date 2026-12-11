@@ -99,12 +99,12 @@ the [AIquila Nextcloud app](https://github.com/elgorro/aiquila/blob/main/docs/in
 | Announcements    |     3 |
 | Office           |     3 |
 | Passman          |     3 |
-| Recognize        |     3 |
+| Recognize        |     4 |
 | Registration     |     3 |
 | Recommendations  |     1 |
 | Social Sharing   |     1 |
 | Translate        |     1 |
-| **Subtotal**     | **298** |
+| **Subtotal**     | **299** |
 
 **Total: 409 tools**, plus each user's pinned `seq_*` sequence tools.
 
