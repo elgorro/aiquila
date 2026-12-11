@@ -243,6 +243,18 @@ describe('tool-registry', () => {
       const names = flatToolNames(result);
       expect(names).toContain('translate_text');
     });
+
+    it('should detect recognize app for recognize tools', async () => {
+      mockFetchOCS.mockResolvedValue({
+        ocs: { data: { apps: ['recognize'] } },
+      });
+
+      const result = await getFilteredToolSets();
+      const names = flatToolNames(result);
+      expect(names).toContain('recognize_list_face_clusters');
+      expect(names).toContain('recognize_get_face_cluster');
+      expect(names).toContain('recognize_get_file_faces');
+    });
   });
 
   describe('per-account detection', () => {
@@ -295,6 +307,8 @@ describe('tool-registry', () => {
       nonAdmin([], []);
       const names = flatToolNames(await runAs(asUser('bob'), () => getFilteredToolSets()));
       expect(names).toContain('translate_text');
+      // Recognize publishes neither a capability nor a navigation entry
+      expect(names).toContain('recognize_list_face_clusters');
     });
 
     it('detects once per signed-in user', async () => {
