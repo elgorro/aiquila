@@ -7553,6 +7553,35 @@
    }
   },
   {
+   "name": "recognize_rename_face_cluster",
+   "title": "Rename Face Cluster",
+   "category": "recognize",
+   "description": "Rename a face cluster: give the person Recognize grouped a name, so the other cluster tools become usable. Until a cluster is named, recognize_list_face_clusters lists it under its numeric ID. The cluster, its photos and their face detections are not touched otherwise.",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "Current cluster title or numeric ID, as listed by recognize_list_face_clusters"
+     },
+     "newName": {
+      "type": "string",
+      "description": "New title for the cluster"
+     }
+    },
+    "required": [
+     "name",
+     "newName"
+    ]
+   }
+  },
+  {
    "name": "talk_list_conversations",
    "title": "List Talk Conversations",
    "category": "talk",

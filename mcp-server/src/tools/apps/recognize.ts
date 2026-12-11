@@ -8,9 +8,10 @@ import { getNextcloudConfig } from '../types.js';
 /**
  * Nextcloud Recognize Tools
  *
- * Read-only access to the face data the Recognize app has already computed:
- * the face clusters (groups of photos of the same person), the photos in a
- * cluster, and the faces Recognize detected in a single file.
+ * Read access to the face data the Recognize app has already computed — the
+ * face clusters (groups of photos of the same person), the photos in a
+ * cluster, and the faces Recognize detected in a single file — plus the one
+ * write operation that makes those reads usable: naming a cluster.
  *
  * Recognize has no REST API for faces. It exposes them through WebDAV
  * collections under /remote.php/dav/recognize/<user>/faces, plus an
@@ -329,6 +330,79 @@ export const recognizeGetFileFacesTool = {
 };
 
 // ---------------------------------------------------------------------------
+// recognize_rename_face_cluster
+// ---------------------------------------------------------------------------
+
+export const recognizeRenameFaceClusterTool = {
+  name: 'recognize_rename_face_cluster',
+  title: 'Rename Face Cluster',
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  description:
+    'Rename a face cluster: give the person Recognize grouped a name, so the other cluster tools become usable. Until a cluster is named, recognize_list_face_clusters lists it under its numeric ID. The cluster, its photos and their face detections are not touched otherwise.',
+  inputSchema: z.object({
+    name: z
+      .string()
+      .describe('Current cluster title or numeric ID, as listed by recognize_list_face_clusters'),
+    newName: z.string().describe('New title for the cluster'),
+  }),
+  handler: async (args: { name: string; newName: string }) => {
+    try {
+      if (args.name.trim() === '' || args.newName.trim() === '') {
+        return error('Provide both the current cluster name and the new name.');
+      }
+      // Titles become the URL segment of the cluster, so a slash never made a
+      // valid name: Recognize itself only ever sets basename($name).
+      if (args.name.includes('/') || args.newName.includes('/')) {
+        return error('Cluster names cannot contain "/".');
+      }
+
+      const config = getNextcloudConfig();
+      const sourceUrl = `${config.url}${davPath('recognize', config.user, 'faces', args.name)}`;
+      const destUrl = `${config.url}${davPath('recognize', config.user, 'faces', args.newName)}`;
+
+      // A rename in the faces collection is a MOVE within the same parent
+      // (Sabre's Tree::move turns it into FaceRoot::setName), as with photo
+      // album renames.
+      const response = await fetchCalDAV(sourceUrl, {
+        method: 'MOVE',
+        headers: { Destination: destUrl, Overwrite: 'F' },
+      });
+
+      if (response.status === 403) {
+        const body = await response.text();
+        if (body.includes('X-Recognize-Api-Key')) {
+          return apiKeyRequired(`Error renaming face cluster "${args.name}"`);
+        }
+        if (body.includes('duplicate') || body.includes('already exists')) {
+          return error(`A cluster named "${args.newName}" already exists.`);
+        }
+        return error(`Error renaming face cluster: ${body.trim() || response.statusText}`);
+      }
+      if (response.status === 404) {
+        return error(`Face cluster not found: ${args.name}`);
+      }
+      if (response.status === 412) {
+        return error(`A cluster named "${args.newName}" already exists.`);
+      }
+      if (response.status >= 200 && response.status < 300) {
+        return text(`Face cluster renamed from "${args.name}" to "${args.newName}".`);
+      }
+      const body = await response.text();
+      return error(
+        `Error renaming face cluster: ${response.status} ${response.statusText}\n${body}`
+      );
+    } catch (err) {
+      return wrapError(`renaming face cluster "${args.name}"`, err);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Export
 // ---------------------------------------------------------------------------
 
@@ -336,4 +410,5 @@ export const recognizeTools = [
   recognizeListFaceClustersTool,
   recognizeGetFaceClusterTool,
   recognizeGetFileFacesTool,
+  recognizeRenameFaceClusterTool,
 ];
