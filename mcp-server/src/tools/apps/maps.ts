@@ -188,6 +188,31 @@ function formatPhoto(p: Photo): string {
   return lines.join('\n');
 }
 
+/** Epoch seconds for an ISO 8601 date or datetime; a date-only end bound covers the whole day. */
+function parseDateBound(value: string, isEnd: boolean): number {
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) {
+    throw new Error(`Invalid ISO 8601 date or datetime: ${value}`);
+  }
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+  return Math.floor(ms / 1000) + (isEnd && dateOnly ? 86399 : 0);
+}
+
+/**
+ * Whether a point lies in a bounding box. A west edge greater than the east
+ * edge means the box crosses the antimeridian, as it does around the Pacific.
+ */
+function inBounds(
+  lat: number,
+  lng: number,
+  box: { north: number; south: number; east: number; west: number }
+): boolean {
+  if (lat < box.south || lat > box.north) return false;
+  return box.west <= box.east
+    ? lng >= box.west && lng <= box.east
+    : lng >= box.west || lng <= box.east;
+}
+
 function formatNonLocalizedPhoto(p: NonLocalizedPhoto): string {
   const lines = [`- File ID: ${p.fileId} — ${p.path}`];
   if (p.dateTaken) lines.push(`  Taken: ${new Date(p.dateTaken * 1000).toISOString()}`);
@@ -1149,6 +1174,156 @@ export const listMapPhotosTool = {
   },
 };
 
+export const searchMapPhotosTool = {
+  name: 'search_map_photos',
+  title: 'Search Map Photos',
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  description:
+    'Find geolocated photos by area and/or date range, using the index the Maps app built from EXIF data: no photo files are downloaded. Filter by bounding box (north, south, east, west), by date range (from and/or to), or both. Results are sorted by date taken, oldest first.',
+  inputSchema: z.object({
+    north: z.number().optional().describe('North edge of the bounding box (latitude)'),
+    south: z.number().optional().describe('South edge of the bounding box (latitude)'),
+    east: z.number().optional().describe('East edge of the bounding box (longitude)'),
+    west: z
+      .number()
+      .optional()
+      .describe(
+        'West edge of the bounding box (longitude); may be greater than east when the area crosses the antimeridian'
+      ),
+    from: z
+      .string()
+      .optional()
+      .describe(
+        'Earliest date taken, ISO 8601 date or datetime (e.g. 2026-07-01 or 2026-07-01T10:00:00Z)'
+      ),
+    to: z
+      .string()
+      .optional()
+      .describe(
+        'Latest date taken, ISO 8601 date or datetime; a date-only value covers that whole day'
+      ),
+    myMapId: MY_MAP_ID_SCHEMA,
+    limit: z.number().int().min(1).optional().describe('Max photos to return (default 50)'),
+  }),
+  handler: async (args: {
+    north?: number;
+    south?: number;
+    east?: number;
+    west?: number;
+    from?: string;
+    to?: string;
+    myMapId?: number;
+    limit?: number;
+  }) => {
+    try {
+      const edges = [args.north, args.south, args.east, args.west].filter(
+        (v) => v !== undefined
+      ).length;
+      if (edges > 0 && edges < 4) {
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: 'Provide all four edges (north, south, east, west) to filter by area, or none of them.',
+            },
+          ],
+          isError: true,
+        };
+      }
+      if (edges === 0 && args.from === undefined && args.to === undefined) {
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: 'Provide an area (north, south, east, west), a date range (from and/or to), or both.',
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      let fromSec: number | undefined;
+      let toSec: number | undefined;
+      try {
+        fromSec = args.from !== undefined ? parseDateBound(args.from, false) : undefined;
+        toSec = args.to !== undefined ? parseDateBound(args.to, true) : undefined;
+      } catch (error) {
+        return errorResult('searching photos', error);
+      }
+      if (fromSec !== undefined && toSec !== undefined && fromSec > toSec) {
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: 'from is later than to: no photo can match that range.',
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const box =
+        edges === 4
+          ? {
+              north: args.north as number,
+              south: args.south as number,
+              east: args.east as number,
+              west: args.west as number,
+            }
+          : undefined;
+      if (box && box.south > box.north) {
+        return {
+          content: [{ type: 'text' as const, text: 'south must not be greater than north.' }],
+          isError: true,
+        };
+      }
+
+      const result = await fetchMapsAPI<Photo[]>('/photos', {
+        queryParams: myMapIdQuery(args.myMapId),
+      });
+
+      const matches = result
+        .filter(
+          (p) =>
+            typeof p.lat === 'number' &&
+            typeof p.lng === 'number' &&
+            (box === undefined || inBounds(p.lat, p.lng, box)) &&
+            (fromSec === undefined || (p.dateTaken ?? 0) >= fromSec) &&
+            (toSec === undefined || (p.dateTaken ?? 0) <= toSec)
+        )
+        .sort((a, b) => (a.dateTaken ?? 0) - (b.dateTaken ?? 0));
+
+      if (matches.length === 0) {
+        return {
+          content: [
+            { type: 'text' as const, text: 'No geolocated photos match the given filters.' },
+          ],
+        };
+      }
+
+      const shown = matches.slice(0, args.limit ?? 50);
+      const note =
+        matches.length > shown.length ? `; showing the first ${shown.length}, oldest first` : '';
+      const formatted = shown.map(formatPhoto).join('\n');
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: `Photos matching the filters (${matches.length}${note}):\n\n${formatted}`,
+          },
+        ],
+      };
+    } catch (error) {
+      return errorResult('searching photos', error);
+    }
+  },
+};
+
 export const listMapPhotosNonlocalizedTool = {
   name: 'list_map_photos_nonlocalized',
   title: 'List Non-Localized Map Photos',
@@ -2040,6 +2215,7 @@ export const mapsTools = [
   updateMapTrackTool,
   // Photos
   listMapPhotosTool,
+  searchMapPhotosTool,
   listMapPhotosNonlocalizedTool,
   placeMapPhotosTool,
   resetMapPhotoCoordsTool,

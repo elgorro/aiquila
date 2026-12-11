@@ -6557,6 +6557,57 @@
    }
   },
   {
+   "name": "search_map_photos",
+   "title": "Search Map Photos",
+   "category": "maps",
+   "description": "Find geolocated photos by area and/or date range, using the index the Maps app built from EXIF data: no photo files are downloaded. Filter by bounding box (north, south, east, west), by date range (from and/or to), or both. Results are sorted by date taken, oldest first.",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "north": {
+      "description": "North edge of the bounding box (latitude)",
+      "type": "number"
+     },
+     "south": {
+      "description": "South edge of the bounding box (latitude)",
+      "type": "number"
+     },
+     "east": {
+      "description": "East edge of the bounding box (longitude)",
+      "type": "number"
+     },
+     "west": {
+      "description": "West edge of the bounding box (longitude); may be greater than east when the area crosses the antimeridian",
+      "type": "number"
+     },
+     "from": {
+      "description": "Earliest date taken, ISO 8601 date or datetime (e.g. 2026-07-01 or 2026-07-01T10:00:00Z)",
+      "type": "string"
+     },
+     "to": {
+      "description": "Latest date taken, ISO 8601 date or datetime; a date-only value covers that whole day",
+      "type": "string"
+     },
+     "myMapId": {
+      "description": "ID of a custom map to scope the operation to; omit for the user's default map",
+      "type": "number"
+     },
+     "limit": {
+      "description": "Max photos to return (default 50)",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+     }
+    }
+   }
+  },
+  {
    "name": "list_map_photos_nonlocalized",
    "title": "List Non-Localized Map Photos",
    "category": "maps",

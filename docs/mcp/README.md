@@ -49,7 +49,7 @@ Nextcloud apps and administration:
 - **Notifications** — Read, mark and dismiss Nextcloud notifications
 - **User Status & Out of Office** — Set status, status message, and absence periods
 - **Bookmarks** — Bookmark CRUD, folder hierarchy, and tag management
-- **Maps** — Favorites, category/device sharing, GPS devices/tracks, photo geotagging, contacts, custom maps, import/export
+- **Maps** — Favorites, category/device sharing, GPS devices/tracks, photo geotagging, photo search by area and date, contacts, custom maps, import/export
 - **Notes** — Markdown notes with categories and search
 - **News** — RSS/Atom feed subscriptions, folders, and article reading/triage
 - **Polls** — Create text/date polls, vote, comment, and share
@@ -67,7 +67,7 @@ Nextcloud apps and administration:
 - **Recommendations** — The files Nextcloud suggests for the current user
 - **AIquila** — Configure and test the AI provider integration
 
-**Total: 404 tools across 48 categories**, plus each user's own `seq_*` [sequence](tools/apps/sequences.md) tools
+**Total: 405 tools across 48 categories**, plus each user's own `seq_*` [sequence](tools/apps/sequences.md) tools
 
 ## Tools Reference
 
@@ -235,7 +235,7 @@ when one of the tools above is registered.
 | `rename_bookmark_tag` | Rename a tag | [Bookmarks](tools/apps/bookmarks.md#rename_bookmark_tag) |
 | `delete_bookmark_tag` | Delete a tag | [Bookmarks](tools/apps/bookmarks.md#delete_bookmark_tag) |
 
-#### Maps (40 tools)
+#### Maps (41 tools)
 | Tool | Description | Documentation |
 |------|-------------|---------------|
 | `list_map_favorites` | List saved locations | [Maps](tools/apps/maps.md#list_map_favorites) |
@@ -265,6 +265,7 @@ when one of the tools above is registered.
 | `update_map_track` | Update track metadata | [Maps](tools/apps/maps.md#update_map_track) |
 | `export_map_route` | Export route as GPX | [Maps](tools/apps/maps.md#export_map_route) |
 | `list_map_photos` | List geolocated photos | [Maps](tools/apps/maps.md#list_map_photos) |
+| `search_map_photos` | Find geolocated photos by area and date range | [Maps](tools/apps/maps.md#search_map_photos) |
 | `list_map_photos_nonlocalized` | List photos without GPS | [Maps](tools/apps/maps.md#list_map_photos_nonlocalized) |
 | `place_map_photos` | Set GPS coords on photos | [Maps](tools/apps/maps.md#place_map_photos) |
 | `reset_map_photo_coords` | Remove GPS from photos | [Maps](tools/apps/maps.md#reset_map_photo_coords) |

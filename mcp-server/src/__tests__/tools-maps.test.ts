@@ -751,6 +751,175 @@ describe('Maps Tools', () => {
     });
   });
 
+  describe('search_map_photos', () => {
+    it('should filter photos by bounding box', async () => {
+      mockFetchMapsAPI.mockResolvedValue([
+        { fileId: 100, lat: 52.52, lng: 13.405, path: '/Photos/berlin.jpg', dateTaken: 1700000000 },
+        { fileId: 101, lat: 48.85, lng: 2.35, path: '/Photos/paris.jpg', dateTaken: 1700000100 },
+      ]);
+
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ north: 60, south: 50, east: 20, west: 10 });
+
+      expect(result.content[0].text).toContain('Photos matching the filters (1)');
+      expect(result.content[0].text).toContain('berlin.jpg');
+      expect(result.content[0].text).not.toContain('paris.jpg');
+      expect(mockFetchMapsAPI).toHaveBeenCalledWith('/photos', { queryParams: {} });
+    });
+
+    it('should filter photos by date range, covering whole end days', async () => {
+      const june = Math.floor(Date.parse('2026-06-15T00:00:00Z') / 1000);
+      const july = Math.floor(Date.parse('2026-07-02T12:00:00Z') / 1000);
+      const august = Math.floor(Date.parse('2026-08-01T00:00:00Z') / 1000);
+      mockFetchMapsAPI.mockResolvedValue([
+        { fileId: 100, lat: 1, lng: 2, path: '/Photos/june.jpg', dateTaken: june },
+        { fileId: 101, lat: 1, lng: 2, path: '/Photos/july.jpg', dateTaken: july },
+        { fileId: 102, lat: 1, lng: 2, path: '/Photos/august.jpg', dateTaken: august },
+      ]);
+
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ from: '2026-07-01', to: '2026-07-31' });
+
+      expect(result.content[0].text).toContain('Photos matching the filters (1)');
+      expect(result.content[0].text).toContain('july.jpg');
+      expect(result.content[0].text).not.toContain('june.jpg');
+      expect(result.content[0].text).not.toContain('august.jpg');
+    });
+
+    it('should treat west greater than east as crossing the antimeridian', async () => {
+      mockFetchMapsAPI.mockResolvedValue([
+        {
+          fileId: 100,
+          lat: -17,
+          lng: -179.5,
+          path: '/Photos/west-of-line.jpg',
+          dateTaken: 1700000000,
+        },
+        {
+          fileId: 101,
+          lat: -17,
+          lng: 179.5,
+          path: '/Photos/east-of-line.jpg',
+          dateTaken: 1700000100,
+        },
+        { fileId: 102, lat: -17, lng: 0, path: '/Photos/atlantic.jpg', dateTaken: 1700000200 },
+      ]);
+
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ north: -15, south: -20, west: 175, east: -175 });
+
+      expect(result.content[0].text).toContain('Photos matching the filters (2)');
+      expect(result.content[0].text).toContain('west-of-line.jpg');
+      expect(result.content[0].text).toContain('east-of-line.jpg');
+      expect(result.content[0].text).not.toContain('atlantic.jpg');
+    });
+
+    it('should sort matches by date taken, oldest first', async () => {
+      mockFetchMapsAPI.mockResolvedValue([
+        { fileId: 100, lat: 1, lng: 2, path: '/Photos/newer.jpg', dateTaken: 1700000100 },
+        { fileId: 101, lat: 1, lng: 2, path: '/Photos/older.jpg', dateTaken: 1700000000 },
+      ]);
+
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ from: '1970-01-01' });
+      const out = result.content[0].text as string;
+
+      expect(out.indexOf('older.jpg')).toBeLessThan(out.indexOf('newer.jpg'));
+    });
+
+    it('should truncate to the limit and say so', async () => {
+      mockFetchMapsAPI.mockResolvedValue([
+        { fileId: 100, lat: 1, lng: 2, path: '/Photos/a.jpg', dateTaken: 1700000000 },
+        { fileId: 101, lat: 1, lng: 2, path: '/Photos/b.jpg', dateTaken: 1700000100 },
+        { fileId: 102, lat: 1, lng: 2, path: '/Photos/c.jpg', dateTaken: 1700000200 },
+      ]);
+
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ from: '1970-01-01', limit: 2 });
+
+      expect(result.content[0].text).toContain(
+        'Photos matching the filters (3; showing the first 2, oldest first)'
+      );
+      expect(result.content[0].text).not.toContain('c.jpg');
+    });
+
+    it('should report when nothing matches', async () => {
+      mockFetchMapsAPI.mockResolvedValue([
+        { fileId: 100, lat: 52.52, lng: 13.405, path: '/Photos/berlin.jpg', dateTaken: 1700000000 },
+      ]);
+
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ north: 10, south: 0, east: 20, west: 10 });
+
+      expect(result.content[0].text).toContain('No geolocated photos match the given filters');
+    });
+
+    it('should reject a partial bounding box', async () => {
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ north: 60 });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('all four edges');
+    });
+
+    it('should require an area or a date range', async () => {
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({});
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Provide an area');
+    });
+
+    it('should reject an invalid date', async () => {
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ from: 'not-a-date' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Invalid ISO 8601');
+    });
+
+    it('should reject a range whose start is after its end', async () => {
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ from: '2026-12-01', to: '2026-01-01' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('from is later than to');
+    });
+
+    it('should pass myMapId through', async () => {
+      mockFetchMapsAPI.mockResolvedValue([]);
+
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      await tool.handler({ myMapId: 77, from: '2026-01-01' });
+
+      expect(mockFetchMapsAPI).toHaveBeenCalledWith('/photos', {
+        queryParams: { myMapId: '77' },
+      });
+    });
+
+    it('should handle API errors', async () => {
+      mockFetchMapsAPI.mockRejectedValue(new Error('Maps API 500: Internal Server Error'));
+
+      const { mapsTools } = await import('../tools/apps/maps.js');
+      const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
+      const result = await tool.handler({ from: '2026-01-01' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Error searching photos');
+    });
+  });
+
   describe('list_map_photos_nonlocalized', () => {
     it('should return non-localized photos', async () => {
       mockFetchMapsAPI.mockResolvedValue([
