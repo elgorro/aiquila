@@ -38,8 +38,10 @@ behaviour that depends on upstream:
 3. Update the row's `Last verified` with the upstream app version (`occ app:list`),
    the Nextcloud version (`occ status`) and the date, in the same PR.
 
-A new category also fills in `Introduced`. Its commit is the one that first adds the
-category to `TOOL_REGISTRY`; after a squash merge, that is the merge commit on `main`.
+A new category's row starts with `Introduced` as `—`: the pull request can't know the
+release it ships in, nor the commit. A maintainer fills it in when cutting the release:
+the release version, the commit that first adds the category to `TOOL_REGISTRY` (after a
+squash merge, the merge commit on `main`) and that commit's date.
 
 ## Matrix
 

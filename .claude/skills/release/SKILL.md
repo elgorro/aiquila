@@ -33,6 +33,8 @@ On a `chore/release-X.Y.Z` branch:
 - `nextcloud-app/package.json` and `package-lock.json`: `npm version X.Y.Z --no-git-tag-version`
 - `nextcloud-app/appinfo/info.xml`: `<version>`
 - `hetzner/VERSION`, when the Hetzner CLI is part of the release
+- `docs/mcp/upstream-apis.md`: every row whose `Introduced` is `—` gets this version, its
+  commit and date ([which commit](../../../docs/mcp/upstream-apis.md#keeping-it-current))
 
 ```bash
 git grep -n "<old version>" -- mcp-server/package.json mcp-server/server.json nextcloud-app/package.json nextcloud-app/appinfo/info.xml hetzner/VERSION

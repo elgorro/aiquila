@@ -29,7 +29,8 @@ docker compose exec -T nextcloud su -p www-data -s /bin/sh -c "php /var/www/html
 docker compose exec -T nextcloud su -p www-data -s /bin/sh -c "php /var/www/html/occ status"
 ```
 
-A new category gets a new row with `Introduced` filled in, and its registry entry in
+A new category gets a new row with `Introduced` as `—` (filled in at release, see
+`docs/mcp/upstream-apis.md#keeping-it-current`), and its registry entry in
 `src/tool-registry.ts` matches the `Upstream` column.
 
 ## After changing a tool

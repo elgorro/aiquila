@@ -198,7 +198,8 @@ Before working on a tool category, read its row:
 - In the same pull request, update `Last verified` (the app version from
   `occ app:list`, the Nextcloud version from `occ status`, and the date) for every
   category whose behaviour you exercised, and fix the reference link if it moved.
-- A new category gets a new row, with `Introduced` filled in.
+- A new category gets a new row, with `Introduced` left as `—`: a maintainer fills it
+  in at release ([how](docs/mcp/upstream-apis.md#keeping-it-current)).
 
 Where behaviour follows a protocol or format (OAuth, HTTP, WebDAV, iCalendar, vCard,
 JSON Schema, MCP), check it against the specification itself rather than another

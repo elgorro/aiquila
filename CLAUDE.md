@@ -10,6 +10,7 @@ This file holds what every session needs. The rest loads on demand:
 | `.claude/rules/*.md` | when a file matching the rule's `paths:` is read or edited | per-area rules: `nextcloud-app/`, `mcp-server/`, specs and auth, MCP tools, `docs/`, `docker/`, `hetzner/`, `.github/` |
 | `.claude/skills/*/SKILL.md` | when invoked as `/name`, or picked by its description | procedures: `/review-pr`, `/merge-pr`, `/file-issue`, `/triage`, `/release`, `/dev-stack-test`, `/new-mcp-tool` |
 | `.claude/settings.json` | always | shared permissions and the format hook |
+| `CLAUDE.local.md` | always, if present | your private notes: hosts, networks, where credentials live. Gitignored, never committed |
 
 One fact, one home. A rule or skill links to `CONTRIBUTING.md`, `AGENTS.md` or `docs/`
 instead of restating them.
