@@ -143,9 +143,10 @@ It checks:
 `composer test:integration` starts a one-off container of the dev stack's
 `nextcloud` service (`docker compose run`). It shares the stack's data volume, so
 it sees the same `config.php` and database, and it mounts `nextcloud-app/`
-read-only at `/opt/aiquila-src`. The bootstrap loads Nextcloud's `lib/base.php`,
-so the code under test is the app Nextcloud has installed, with server's own
-classes and database connection.
+read-only at `/opt/aiquila-src`, which is why `phpunit.xml` turns off PHPUnit's
+test run history (`recordTestRunHistory="false"`). The bootstrap loads
+Nextcloud's `lib/base.php`, so the code under test is the app Nextcloud has
+installed, with server's own classes and database connection.
 
 PHPUnit comes from `tests/Integration/composer.json`, not from the app's dev
 dependencies. Those include packages that autoload files on startup (amphp,
