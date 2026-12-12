@@ -20,10 +20,13 @@ import {
 	ADMIN_STATE,
 	BASE_URL,
 	CONFIG_BACKUP,
+	DEFAULT_ADMIN_PASSWORD,
+	DEFAULT_USER_PASSWORD,
 	MOCK_MODEL,
 	MOCK_URL,
 	ncExec,
 	occ,
+	REMOTE,
 	STATE_DIR,
 	USER,
 	USER_PASSWORD,
@@ -46,6 +49,11 @@ function fail(message) {
 }
 
 async function checkStack() {
+	// The setup gives e2eadmin admin rights with this password: on a server
+	// others can reach, the public default would be an open admin account.
+	if (REMOTE && (USER_PASSWORD === DEFAULT_USER_PASSWORD || ADMIN_PASSWORD === DEFAULT_ADMIN_PASSWORD)) {
+		fail(`${BASE_URL} is not local: set E2E_USER_PASSWORD and E2E_ADMIN_PASSWORD (for the UAT server: eval "$(aiquila-hetzner uat credentials)")`)
+	}
 	const api = await request.newContext()
 	try {
 		const res = await api.get(`${BASE_URL}/status.php`).catch(() => null)

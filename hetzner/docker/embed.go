@@ -63,3 +63,15 @@ var FullTraefik string
 //
 //go:embed full/crowdsec/acquis.yml
 var FullCrowdSecAcquis string
+
+// ── UAT extras (hetzner/docker/uat/) ─────────────────────────────────────────
+
+// UATDockerCompose runs the mock model next to the full stack on a UAT server.
+//
+//go:embed uat/docker-compose.yml
+var UATDockerCompose string
+
+// UATMockServer is the mock model, a copy of docker/mock-llm/server.py.
+//
+//go:embed uat/mock-llm/server.py
+var UATMockServer string

@@ -88,6 +88,23 @@ in `tests/e2e/.results/`, and writes an HTML report to `tests/e2e/.report/`
 | `E2E_USER`, `E2E_USER_PASSWORD` | `e2euser` | the account the specs use |
 | `E2E_ADMIN_USER`, `E2E_ADMIN_PASSWORD` | `e2eadmin` | the admin account the specs use |
 | `E2E_KEEP_CONFIG` | unset | `1` leaves the mock configured after the run |
+| `E2E_EXEC` | unset | a command that runs a shell command line on the Docker host of a remote Nextcloud, such as `ssh -i KEY root@HOST`; the setup appends its `docker exec` to it |
+
+On a Nextcloud that is not on this machine (`E2E_BASE_URL` other than `localhost`), the
+setup refuses the default passwords: it makes `e2eadmin` an admin, and the defaults are in
+this repository.
+
+### Against the UAT server
+
+The [UAT server](../hetzner/uat.md) runs the same mock model, so the suite runs there
+unchanged. `aiquila-hetzner uat credentials` prints every variable above, including
+`E2E_EXEC`. The setup's `occ` calls go over SSH, with passwords on stdin rather than on the
+command line:
+
+```bash
+eval "$(aiquila-hetzner uat credentials)"
+cd nextcloud-app && npm run test:e2e
+```
 
 ### Writing a test
 

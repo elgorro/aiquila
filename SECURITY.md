@@ -30,7 +30,8 @@ Useful details:
   volunteer project, so allow a few days.
 - We work on the fix in a private advisory and may invite you to collaborate on it.
 - Once a patched release is out, we publish the advisory, request a CVE where it
-  applies, and credit you unless you prefer to stay anonymous.
+  applies, and credit you unless you prefer to stay anonymous: in the advisory and in
+  [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md#security-reports).
 
 Please give us a reasonable chance to release a fix before disclosing the issue
 publicly. How we triage, how fast we aim to release a fix by severity, and how

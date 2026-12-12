@@ -199,6 +199,24 @@ says otherwise.
 
 ---
 
+## Against the UAT server
+
+`INTEGRATION_TARGET=existing` runs the same checks against servers that already exist, such
+as the [UAT server](uat.md), and creates and destroys nothing. Steps 3, 4, 16 and 17 are
+recorded as `skip` with `existing target`, and the steps behind them run as if they had
+passed. The runner signs in as `NC_ADMIN_USER` (default `admin`) with `NC_ADMIN_PASSWORD`;
+`DNS_ZONE` is not needed. The SSH steps use `SSH_KEY_PATH` against `NC_DOMAIN` and
+`MCP_DOMAIN`, which on a full stack are the same server.
+
+```bash
+eval "$(aiquila-hetzner uat credentials)"   # sets all of the above
+cd hetzner/scripts && npm install && npx tsx integration-test.ts
+```
+
+The `inference` group only passes if the server was created with `--hetzner-inference`.
+
+---
+
 ## Cost
 
 | Resource | Notes |

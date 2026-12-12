@@ -37,6 +37,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	commands []string
+	stdins   []string
 	modes    map[string]os.FileMode
 	files    sftp.Handlers
 }
@@ -65,6 +66,13 @@ func New(t testing.TB) *Server {
 		modes:  map[string]os.FileMode{},
 		files:  sftp.InMemHandler(),
 	}
+}
+
+// Stdins returns what each command got on stdin, in the order of Commands.
+func (s *Server) Stdins() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.stdins...)
 }
 
 // Commands returns the commands run so far, in order.
@@ -174,8 +182,13 @@ func (s *Server) session(ch xssh.Channel, requests <-chan *xssh.Request) {
 		case "exec":
 			cmd := payloadString(req.Payload)
 			_ = req.Reply(true, nil)
+			// Read stdin to its end, as a real shell would, before answering:
+			// closing the channel first races the client's stdin copy into EOF.
+			// The client always closes stdin, empty or not.
+			in, _ := io.ReadAll(ch)
 			s.mu.Lock()
 			s.commands = append(s.commands, cmd)
+			s.stdins = append(s.stdins, string(in))
 			s.mu.Unlock()
 			res := s.Handle(cmd)
 			_, _ = io.WriteString(ch, res.Output)

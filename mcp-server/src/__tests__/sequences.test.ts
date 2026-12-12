@@ -139,6 +139,32 @@ describe('templates', () => {
     );
   });
 
+  it('scans an unclosed placeholder with a long run of spaces in linear time', () => {
+    // GHSA-x4q4-fpg6-jfr8: the old pattern backtracked cubically on this input;
+    // 20,000 spaces took minutes. Now it is a single linear scan.
+    const evil = '{{' + ' '.repeat(20_000);
+    const def = SequenceDefinitionSchema.parse({
+      slug: 'x',
+      title: 'X',
+      steps: [{ tool: 't', arguments: { v: evil, w: `x${evil}` } }],
+    });
+    const start = performance.now();
+    expect(checkTemplates(def)).toEqual([]);
+    expect(resolveArguments({ v: evil, w: `x${evil}` }, scope()).args).toEqual({
+      v: evil,
+      w: `x${evil}`,
+    });
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it('trims whitespace, tabs and newlines around a placeholder expression', () => {
+    const s = scope({ inputs: { n: 3 }, declaredInputs: new Set(['n']) });
+    expect(resolveArguments({ a: '{{\t inputs.n \n}}', b: 'n={{  inputs.n  }}' }, s).args).toEqual({
+      a: 3,
+      b: 'n=3',
+    });
+  });
+
   it('checks a definition statically: known inputs, earlier steps only', () => {
     const def = SequenceDefinitionSchema.parse({
       slug: 'x',

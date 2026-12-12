@@ -95,7 +95,7 @@ A key that already exists in the Hetzner project under the derived name
 | `--volume-size` | 0 (disabled) | Cloud Volume size in GB, mounted at `/opt/aiquila` |
 | `--luks` | false | LUKS-encrypt the volume (requires `--volume-size`; experimental) |
 | `--storage-box` | 0 (disabled) | Storage Box ID — mount at `/mnt/storagebox` via CIFS |
-| `--storage-box-password` | auto-generated | CIFS password (`$HETZNER_STORAGE_BOX_PASSWORD`) |
+| `--storage-box-password` | generated | Storage Box password, also used for the CIFS mount (`$HETZNER_STORAGE_BOX_PASSWORD`); must meet [Hetzner's policy](storage-box.md#cli-flags). Generated: [how](storage-box.md#generated-password) |
 | `--swap` | — | Create swap file (e.g. `1G`, `2G`) |
 
 **Services & extras:**
@@ -306,6 +306,15 @@ Output is three tables: **Server types** (name, cores, RAM, disk, arch),
 | Flag | Description |
 |------|-------------|
 | `--token` | Hetzner API token (default: `$HCLOUD_TOKEN`) |
+
+---
+
+## `uat`
+
+Runs the long-lived UAT server: a `--stack full` server seeded with fixtures, reset on demand
+and destroyed once its expiry label passes. Subcommands `up`, `reseed`, `extend`, `status`,
+`credentials`, `ssh allow` / `ssh revoke`, `down` and `sweep`; flags and fixtures in
+[UAT Environment](uat.md).
 
 ---
 

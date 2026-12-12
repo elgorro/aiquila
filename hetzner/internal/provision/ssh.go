@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"time"
 
 	xssh "golang.org/x/crypto/ssh"
@@ -130,21 +131,29 @@ func PrivateKeyAuth(privKeyPath string) (xssh.AuthMethod, error) {
 }
 
 // WaitAndDial connects to host:22 via SSH, retrying with backoff until the
-// server accepts connections or the timeout expires.
+// server accepts connections or the timeout expires. The server's host key is
+// checked against ~/.ssh/aiquila_known_hosts, and recorded there if the file
+// has none for host: see ForgetHost for a server that was just created.
 func WaitAndDial(host, privKeyPath string) (*xssh.Client, error) {
 	auth, err := PrivateKeyAuth(privKeyPath)
 	if err != nil {
 		return nil, err
 	}
 
+	addr := net.JoinHostPort(host, sshPort)
+	// Checked against ~/.ssh/aiquila_known_hosts; see hostKeyConfig.
+	hostKeyCallback, hostKeyAlgos, err := hostKeyConfig(addr)
+	if err != nil {
+		return nil, err
+	}
 	cfg := &xssh.ClientConfig{
-		User:            "root",
-		Auth:            []xssh.AuthMethod{auth},
-		HostKeyCallback: xssh.InsecureIgnoreHostKey(), //nolint:gosec // first-connect to a fresh server
-		Timeout:         10 * time.Second,
+		User:              "root",
+		Auth:              []xssh.AuthMethod{auth},
+		HostKeyCallback:   hostKeyCallback,
+		HostKeyAlgorithms: hostKeyAlgos,
+		Timeout:           10 * time.Second,
 	}
 
-	addr := net.JoinHostPort(host, sshPort)
 	deadline := time.Now().Add(sshRetryTimeout)
 
 	fmt.Printf("  Waiting for SSH on %s", addr)
@@ -153,6 +162,12 @@ func WaitAndDial(host, privKeyPath string) (*xssh.Client, error) {
 		if err == nil {
 			fmt.Println(" connected.")
 			return client, nil
+		}
+		// A changed host key will not change back by waiting.
+		var changed *HostKeyChangedError
+		if errors.As(err, &changed) {
+			fmt.Println()
+			return nil, changed
 		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("timeout waiting for SSH on %s: %w", addr, err)
@@ -173,6 +188,23 @@ func RunCommand(client *xssh.Client, cmd string) (string, error) {
 	out, err := sess.CombinedOutput(cmd)
 	if err != nil {
 		return string(out), fmt.Errorf("run %q: %w (output: %s)", cmd, err, string(out))
+	}
+	return string(out), nil
+}
+
+// RunCommandInput runs a command with stdin as its standard input and returns
+// combined output. Unlike RunCommand, its error does not quote the command, and
+// stdin never appears in an error: pass secrets on stdin, not in cmd.
+func RunCommandInput(client *xssh.Client, cmd, stdin string) (string, error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return "", fmt.Errorf("new SSH session: %w", err)
+	}
+	defer sess.Close()
+	sess.Stdin = strings.NewReader(stdin)
+	out, err := sess.CombinedOutput(cmd)
+	if err != nil {
+		return string(out), fmt.Errorf("%w (output: %s)", err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
 }
