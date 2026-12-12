@@ -537,7 +537,7 @@ date taken, oldest first.
 - `from` (string, optional): Earliest date taken, ISO 8601 date or datetime
 - `to` (string, optional): Latest date taken, ISO 8601 date or datetime
 - `myMapId` (number, optional): Custom map ID to scope to
-- `limit` (number, optional): Max photos to return (default 50)
+- `limit` (number, optional): Max photos to return (default 50, max 500)
 
 **Returns:**
 Matching photos with file IDs, paths, coordinates and dates taken, or a note
@@ -546,8 +546,9 @@ that nothing matched.
 **Notes:**
 - The Maps API returns the whole photo index in a single request; the filtering
   itself happens in the MCP server.
-- Photos whose EXIF date Maps could not read are reported with the time of the
-  request, so a recent-date search can surface them.
+- Photos whose EXIF date Maps could not read are dated from when Maps last
+  built its photo index (a cache that lives up to 24 hours), so a recent-date
+  search can surface them.
 
 **Example Usage:**
 ```

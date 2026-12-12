@@ -1208,7 +1208,13 @@ export const searchMapPhotosTool = {
         'Latest date taken, ISO 8601 date or datetime; a date-only value covers that whole day'
       ),
     myMapId: MY_MAP_ID_SCHEMA,
-    limit: z.number().int().min(1).optional().describe('Max photos to return (default 50)'),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe('Max photos to return (default 50, max 500)'),
   }),
   handler: async (args: {
     north?: number;

@@ -771,21 +771,33 @@ describe('Maps Tools', () => {
     it('should filter photos by date range, covering whole end days', async () => {
       const june = Math.floor(Date.parse('2026-06-15T00:00:00Z') / 1000);
       const july = Math.floor(Date.parse('2026-07-02T12:00:00Z') / 1000);
+      const endOfDay = Math.floor(Date.parse('2026-07-31T20:00:00Z') / 1000);
       const august = Math.floor(Date.parse('2026-08-01T00:00:00Z') / 1000);
       mockFetchMapsAPI.mockResolvedValue([
         { fileId: 100, lat: 1, lng: 2, path: '/Photos/june.jpg', dateTaken: june },
         { fileId: 101, lat: 1, lng: 2, path: '/Photos/july.jpg', dateTaken: july },
+        { fileId: 103, lat: 1, lng: 2, path: '/Photos/end-of-july.jpg', dateTaken: endOfDay },
         { fileId: 102, lat: 1, lng: 2, path: '/Photos/august.jpg', dateTaken: august },
       ]);
 
       const { mapsTools } = await import('../tools/apps/maps.js');
       const tool = mapsTools.find((t) => t.name === 'search_map_photos')!;
-      const result = await tool.handler({ from: '2026-07-01', to: '2026-07-31' });
 
-      expect(result.content[0].text).toContain('Photos matching the filters (1)');
-      expect(result.content[0].text).toContain('july.jpg');
-      expect(result.content[0].text).not.toContain('june.jpg');
-      expect(result.content[0].text).not.toContain('august.jpg');
+      // A date-only `to` includes photos taken any time on that day.
+      const wholeDay = await tool.handler({ from: '2026-07-01', to: '2026-07-31' });
+
+      expect(wholeDay.content[0].text).toContain('Photos matching the filters (2)');
+      expect(wholeDay.content[0].text).toContain('july.jpg');
+      expect(wholeDay.content[0].text).toContain('end-of-july.jpg');
+      expect(wholeDay.content[0].text).not.toContain('june.jpg');
+      expect(wholeDay.content[0].text).not.toContain('august.jpg');
+
+      // One day earlier, the photo taken late on July 31st is out of range.
+      const dayBefore = await tool.handler({ from: '2026-07-01', to: '2026-07-30' });
+
+      expect(dayBefore.content[0].text).toContain('Photos matching the filters (1)');
+      expect(dayBefore.content[0].text).toContain('july.jpg');
+      expect(dayBefore.content[0].text).not.toContain('end-of-july.jpg');
     });
 
     it('should treat west greater than east as crossing the antimeridian', async () => {
@@ -846,6 +858,17 @@ describe('Maps Tools', () => {
         'Photos matching the filters (3; showing the first 2, oldest first)'
       );
       expect(result.content[0].text).not.toContain('c.jpg');
+    });
+
+    it('should cap the limit at 500', async () => {
+      const { searchMapPhotosTool } = await import('../tools/apps/maps.js');
+
+      expect(
+        searchMapPhotosTool.inputSchema.safeParse({ from: '2026-01-01', limit: 500 }).success
+      ).toBe(true);
+      expect(
+        searchMapPhotosTool.inputSchema.safeParse({ from: '2026-01-01', limit: 501 }).success
+      ).toBe(false);
     });
 
     it('should report when nothing matches', async () => {
