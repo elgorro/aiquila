@@ -248,6 +248,18 @@ describe('Recognize Tools', () => {
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain('require_api_key');
     });
+
+    it('should reject empty, dot and dot-dot names', async () => {
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_get_face_cluster')!;
+
+      for (const name of ['', '  ', '.', '..']) {
+        const result = await tool.handler({ name });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain('Provide the cluster title or numeric ID');
+      }
+      expect(mockFetchCalDAV).not.toHaveBeenCalled();
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -440,6 +452,16 @@ describe('Recognize Tools', () => {
       expect(empty.isError).toBe(true);
       expect(empty.content[0].text).toContain('Provide both');
 
+      expect(mockFetchCalDAV).not.toHaveBeenCalled();
+    });
+
+    it('should refuse a purely numeric new name', async () => {
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_rename_face_cluster')!;
+
+      const result = await tool.handler({ name: 'Alice', newName: '42' });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('cannot be purely numeric');
       expect(mockFetchCalDAV).not.toHaveBeenCalled();
     });
 
