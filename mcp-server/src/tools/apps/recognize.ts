@@ -51,16 +51,16 @@ async function recognizePropfind(
 }
 
 /**
- * Recognize 10.0.5+ only accepts requests under /remote.php/dav/recognize
+ * Recognize 12.0.0+ only accepts requests under /remote.php/dav/recognize
  * that carry a server-minted X-Recognize-Api-Key header, which external
  * clients cannot obtain themselves (nextcloud/recognize PR #1393, issue
- * #1493). An admin can allow regular clients through the app's documented
- * require_api_key setting, so say so instead of showing the bare 403.
+ * #1493). An admin can allow regular clients through the app's
+ * require_api_key config value, so say so instead of showing the bare 403.
  */
 function apiKeyRequired(what: string) {
   return error(
     `${what}: this Recognize server requires an API key for its WebDAV API. ` +
-      'Since Recognize 10.0.5, requests under /remote.php/dav/recognize must carry a ' +
+      'Since Recognize 12.0.0, requests under /remote.php/dav/recognize must carry a ' +
       'server-minted X-Recognize-Api-Key header, which external clients cannot obtain ' +
       'themselves (nextcloud/recognize issue #1493). An instance admin can allow regular ' +
       'clients by running: occ config:app:set --value false recognize require_api_key'
@@ -203,6 +203,11 @@ export const recognizeGetFaceClusterTool = {
   }),
   handler: async (args: { name: string }) => {
     try {
+      if (args.name.trim() === '' || args.name === '.' || args.name === '..') {
+        return error(
+          'Provide the cluster title or numeric ID, as listed by recognize_list_face_clusters.'
+        );
+      }
       const config = getNextcloudConfig();
       const url = `${config.url}${davPath('recognize', config.user, 'faces', args.name)}`;
 
@@ -359,6 +364,14 @@ export const recognizeRenameFaceClusterTool = {
       // valid name: Recognize itself only ever sets basename($name).
       if (args.name.includes('/') || args.newName.includes('/')) {
         return error('Cluster names cannot contain "/".');
+      }
+      // Upstream refuses numeric titles when a cluster is created, because
+      // the numeric ID is how an unnamed cluster is addressed; a numeric
+      // title would be ambiguous to resolve.
+      if (/^[0-9]+$/.test(args.newName)) {
+        return error(
+          'Cluster names cannot be purely numeric: an unnamed cluster is already listed under its numeric ID.'
+        );
       }
 
       const config = getNextcloudConfig();

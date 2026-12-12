@@ -22,19 +22,22 @@ Written against the Recognize 13.2.1 source.
 Recognize has no REST API for faces. It exposes them through WebDAV
 collections under `/remote.php/dav/recognize/<user>/faces` — every face
 cluster is a folder whose children are the photos the person appears in — and
-through an `nc:face-detections` property on files in the files tree. The tools
-issue PROPFIND requests only.
+through an `nc:face-detections` property on files in the files tree. The three
+read tools issue PROPFIND requests only; the rename is a MOVE within the
+faces collection (see `recognize_rename_face_cluster`).
 
 ### The Recognize API key
 
-Since Recognize 10.0.5, requests under `/remote.php/dav/recognize` must carry
+Since Recognize 12.0.0 (the gate landed in
+[nextcloud/recognize#1393](https://github.com/nextcloud/recognize/pull/1393)),
+requests under `/remote.php/dav/recognize` must carry
 a server-minted `X-Recognize-Api-Key` header. External clients cannot mint one
 themselves: upstream gates the faces WebDAV API deliberately
 ([nextcloud/recognize#1493](https://github.com/nextcloud/recognize/issues/1493)).
 On such a server `recognize_list_face_clusters`,
 `recognize_get_face_cluster` and `recognize_rename_face_cluster` fail with a
 message explaining the situation. An instance admin can allow regular clients
-through the app's documented setting:
+through the app's `require_api_key` config value:
 
 ```
 occ config:app:set --value false recognize require_api_key
@@ -112,7 +115,8 @@ detections; only the title changes.
 
 **Parameters:**
 - `name` (string, required): Current cluster title or numeric ID
-- `newName` (string, required): New title; it must not exist yet
+- `newName` (string, required): New title; it must not exist yet, and cannot
+  be purely numeric (an unnamed cluster is already listed under its numeric ID)
 
 **Returns:**
 Confirmation of the rename, or the reason it failed (a cluster with the new
@@ -128,6 +132,8 @@ Ask Claude: "Rename cluster 5 to Alice"
 - Moving a face detection between clusters, deleting a cluster and creating
   an empty one are not exposed; a rename is the only write operation.
 - Cluster names cannot contain `/` (they are the cluster's URL segment).
+- A new cluster name cannot be purely numeric: an unnamed cluster is already
+  listed under its numeric ID, so a numeric title would be ambiguous.
 - On servers where Recognize requires its API key (see above), the three
   tools that hit the faces collections — the rename included — only work
   once an admin has allowed regular clients.
