@@ -30,6 +30,7 @@ import { circlesTools } from './tools/apps/circles.js';
 import { officeTools } from './tools/apps/office.js';
 import { tablesTools } from './tools/apps/tables.js';
 import { photosTools } from './tools/apps/photos.js';
+import { recognizeTools } from './tools/apps/recognize.js';
 import { sharesTools } from './tools/apps/shares.js';
 import { contactsTools } from './tools/apps/contacts.js';
 import { mailTools } from './tools/apps/mail.js';
@@ -113,6 +114,7 @@ export const TOOL_REGISTRY: ToolSetEntry[] = [
   { category: 'cookbook', appIds: ['cookbook'], tools: cookbookTools },
   { category: 'maps', appIds: ['maps'], tools: mapsTools },
   { category: 'photos', appIds: ['photos'], tools: photosTools },
+  { category: 'recognize', appIds: ['recognize'], tools: recognizeTools },
   { category: 'talk', appIds: ['spreed'], tools: talkTools },
   { category: 'circles', appIds: ['circles'], tools: circlesTools },
   { category: 'office', appIds: ['richdocuments'], tools: officeTools },
@@ -195,6 +197,7 @@ const UNDETECTABLE_FOR_USERS: ReadonlySet<string> = new Set([
   'registration',
   'terms_of_service',
   'assistant',
+  'recognize',
   'socialsharing_email',
   'socialsharing_twitter',
   'socialsharing_facebook',

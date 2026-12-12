@@ -7489,6 +7489,99 @@
    }
   },
   {
+   "name": "recognize_list_face_clusters",
+   "title": "List Face Clusters",
+   "category": "recognize",
+   "description": "List the face clusters (groups of photos showing the same person) that the Recognize app has found. A cluster the user has not named yet is listed under its numeric ID.",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "recognize_get_face_cluster",
+   "title": "Get Face Cluster",
+   "category": "recognize",
+   "description": "List the photos in one face cluster: file IDs, file paths, capture dates and GPS coordinates where available. Use recognize_list_face_clusters to find the cluster names.",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "Cluster title or numeric ID, as listed by recognize_list_face_clusters"
+     }
+    },
+    "required": [
+     "name"
+    ]
+   }
+  },
+  {
+   "name": "recognize_get_file_faces",
+   "title": "Get File Face Detections",
+   "category": "recognize",
+   "description": "List the faces Recognize has detected in one photo, with the face cluster (person) each detection belongs to.",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "File path in Nextcloud (e.g., \"/Photos/sunset.jpg\")"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  },
+  {
+   "name": "recognize_rename_face_cluster",
+   "title": "Rename Face Cluster",
+   "category": "recognize",
+   "description": "Rename a face cluster: give the person Recognize grouped a name, so the other cluster tools become usable. Until a cluster is named, recognize_list_face_clusters lists it under its numeric ID. The cluster, its photos and their face detections are not touched otherwise.",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "Current cluster title or numeric ID, as listed by recognize_list_face_clusters"
+     },
+     "newName": {
+      "type": "string",
+      "description": "New title for the cluster"
+     }
+    },
+    "required": [
+     "name",
+     "newName"
+    ]
+   }
+  },
+  {
    "name": "talk_list_conversations",
    "title": "List Talk Conversations",
    "category": "talk",

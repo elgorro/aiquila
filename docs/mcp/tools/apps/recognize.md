@@ -1,0 +1,144 @@
+# Nextcloud Recognize Tools
+
+Access to the face data the Recognize app has already computed: the face
+clusters (groups of photos showing the same person), the photos in each
+cluster, and the faces Recognize detected in a single file — plus the one
+write operation that makes the rest usable, naming a cluster. The tools never
+classify anything and never download a photo; they only read (and rename
+through) the index Recognize built.
+
+Written against the Recognize 13.2.1 source.
+
+## Prerequisites
+
+- The Recognize app must be installed and enabled, and must have classified
+  your photos (its background jobs, configured in the admin settings)
+- Recognize publishes neither a capability nor a navigation entry, so its
+  tools stay listed for every account; a call reports the app missing when it
+  is not there
+
+## API
+
+Recognize has no REST API for faces. It exposes them through WebDAV
+collections under `/remote.php/dav/recognize/<user>/faces` — every face
+cluster is a folder whose children are the photos the person appears in — and
+through an `nc:face-detections` property on files in the files tree. The three
+read tools issue PROPFIND requests only; the rename is a MOVE within the
+faces collection (see `recognize_rename_face_cluster`).
+
+### The Recognize API key
+
+Since Recognize 12.0.0 (the gate landed in
+[nextcloud/recognize#1393](https://github.com/nextcloud/recognize/pull/1393)),
+requests under `/remote.php/dav/recognize` must carry
+a server-minted `X-Recognize-Api-Key` header. External clients cannot mint one
+themselves: upstream gates the faces WebDAV API deliberately
+([nextcloud/recognize#1493](https://github.com/nextcloud/recognize/issues/1493)).
+On such a server `recognize_list_face_clusters`,
+`recognize_get_face_cluster` and `recognize_rename_face_cluster` fail with a
+message explaining the situation. An instance admin can allow regular clients
+through the app's `require_api_key` config value:
+
+```
+occ config:app:set --value false recognize require_api_key
+```
+
+The gate covers every method, renaming included. `recognize_get_file_faces`
+is unaffected by the key: the `nc:face-detections` property is served on the
+files tree, which the gate does not cover.
+
+## Available Tools
+
+### recognize_list_face_clusters
+
+List the face clusters Recognize found, with the number of photos in each. A
+cluster nobody has named yet appears under its numeric ID.
+
+**Parameters:** none
+
+**Returns:**
+The clusters and their photo counts.
+
+**Example Usage:**
+```
+Ask Claude: "Which people has Recognize grouped in my photos?"
+```
+
+---
+
+### recognize_get_face_cluster
+
+List the photos in one face cluster: file IDs, file paths, capture dates and
+GPS coordinates where available. Use `recognize_list_face_clusters` to find
+the cluster names.
+
+**Parameters:**
+- `name` (string, required): Cluster title or numeric ID
+
+**Returns:**
+The cluster's photos with file IDs, paths, dates taken and GPS coordinates.
+
+**Example Usage:**
+```
+Ask Claude: "Show me the photos where Alice appears"
+```
+
+---
+
+### recognize_get_file_faces
+
+List the faces Recognize detected in one photo, with the face cluster (person)
+each detection belongs to.
+
+**Parameters:**
+- `path` (string, required): File path in Nextcloud (e.g., `/Photos/sunset.jpg`)
+
+**Returns:**
+The detected faces, each with its cluster title and cluster and detection IDs.
+
+**Example Usage:**
+```
+Ask Claude: "Who appears in /Photos/sunset.jpg?"
+```
+
+---
+
+### recognize_rename_face_cluster
+
+Rename a face cluster: give the person Recognize grouped a name. Until a
+cluster is named, `recognize_list_face_clusters` lists it under its numeric
+ID, so naming clusters is what makes the other two cluster tools usable.
+
+A rename is a MOVE within the faces collection (the same WebDAV mechanism
+photo album renames use). The cluster keeps its photos and their face
+detections; only the title changes.
+
+**Parameters:**
+- `name` (string, required): Current cluster title or numeric ID
+- `newName` (string, required): New title; it must not exist yet, and cannot
+  be purely numeric (an unnamed cluster is already listed under its numeric ID)
+
+**Returns:**
+Confirmation of the rename, or the reason it failed (a cluster with the new
+name already exists, the cluster was not found, the API key gate).
+
+**Example Usage:**
+```
+Ask Claude: "Rename cluster 5 to Alice"
+```
+
+## Limitations
+
+- Moving a face detection between clusters, deleting a cluster and creating
+  an empty one are not exposed; a rename is the only write operation.
+- Cluster names cannot contain `/` (they are the cluster's URL segment).
+- A new cluster name cannot be purely numeric: an unnamed cluster is already
+  listed under its numeric ID, so a numeric title would be ambiguous.
+- On servers where Recognize requires its API key (see above), the three
+  tools that hit the faces collections — the rename included — only work
+  once an admin has allowed regular clients.
+
+## References
+
+- [Recognize app](https://apps.nextcloud.com/apps/recognize)
+- [nextcloud/recognize](https://github.com/nextcloud/recognize) — `lib/Dav/Faces/`

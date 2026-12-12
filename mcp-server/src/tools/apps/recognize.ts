@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: MIT
+
+import { z } from 'zod';
+import { fetchCalDAV, nsTagContent, decodeXmlEntities } from '../../client/caldav.js';
+import { davFilePath, davPath, lastHrefSegment } from '../dav-utils.js';
+import { getNextcloudConfig } from '../types.js';
+
+/**
+ * Nextcloud Recognize Tools
+ *
+ * Read access to the face data the Recognize app has already computed — the
+ * face clusters (groups of photos of the same person), the photos in a
+ * cluster, and the faces Recognize detected in a single file — plus the one
+ * write operation that makes those reads usable: naming a cluster.
+ *
+ * Recognize has no REST API for faces. It exposes them through WebDAV
+ * collections under /remote.php/dav/recognize/<user>/faces, plus an
+ * nc:face-detections property on files in the files tree. Written against
+ * the Recognize 13.2.1 source (lib/Dav/Faces/).
+ */
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function text(t: string) {
+  return { content: [{ type: 'text' as const, text: t }] };
+}
+
+function error(msg: string) {
+  return { content: [{ type: 'text' as const, text: msg }], isError: true };
+}
+
+function wrapError(action: string, err: unknown) {
+  return error(`Error ${action}: ${err instanceof Error ? err.message : String(err)}`);
+}
+
+/** PROPFIND against the Recognize DAV collections; returns status and body. */
+async function recognizePropfind(
+  url: string,
+  propfindBody: string,
+  depth: '0' | '1'
+): Promise<{ status: number; xml: string }> {
+  const response = await fetchCalDAV(url, {
+    method: 'PROPFIND',
+    body: propfindBody,
+    headers: { Depth: depth },
+  });
+  const xml = await response.text();
+  return { status: response.status, xml };
+}
+
+/**
+ * Recognize 12.0.0+ only accepts requests under /remote.php/dav/recognize
+ * that carry a server-minted X-Recognize-Api-Key header, which external
+ * clients cannot obtain themselves (nextcloud/recognize PR #1393, issue
+ * #1493). An admin can allow regular clients through the app's
+ * require_api_key config value, so say so instead of showing the bare 403.
+ */
+function apiKeyRequired(what: string) {
+  return error(
+    `${what}: this Recognize server requires an API key for its WebDAV API. ` +
+      'Since Recognize 12.0.0, requests under /remote.php/dav/recognize must carry a ' +
+      'server-minted X-Recognize-Api-Key header, which external clients cannot obtain ' +
+      'themselves (nextcloud/recognize issue #1493). An instance admin can allow regular ' +
+      'clients by running: occ config:app:set --value false recognize require_api_key'
+  );
+}
+
+/** Extract all <d:response> blocks from a multistatus XML response. */
+function parseResponses(xml: string): string[] {
+  return xml.match(/<d:response>[\s\S]*?<\/d:response>/g) || [];
+}
+
+/** The href of a response block, still URL-encoded. */
+function hrefOf(responseXml: string): string {
+  return responseXml.match(/<d:href>([^<]*)<\/d:href>/)?.[1] ?? '';
+}
+
+/**
+ * Whether a response block describes the queried collection itself rather
+ * than one of its children: the server echoes its own href, with a trailing
+ * slash, as the first response of a Depth 1 PROPFIND.
+ */
+function isQueriedCollection(responseXml: string, requestedPath: string): boolean {
+  const href = hrefOf(responseXml);
+  return href !== '' && href.replace(/\/+$/, '') === requestedPath.replace(/\/+$/, '');
+}
+
+/** Extract text content of an XML tag, with optional namespace prefix handling. */
+function tagContent(xml: string, localName: string): string {
+  const match = xml.match(nsTagContent(localName));
+  return match ? decodeXmlEntities(match[1].trim()) : '';
+}
+
+/** The user-visible path behind a Recognize realpath (`admin/files/Photos/x.jpg`). */
+function userPath(realpath: string, file: string, user: string): string {
+  const prefix = `${user}/files/`;
+  return realpath.startsWith(prefix) ? realpath.slice(prefix.length - 1) : file ? `/${file}` : '';
+}
+
+// ---------------------------------------------------------------------------
+// PROPFIND bodies
+// ---------------------------------------------------------------------------
+
+const CLUSTERS_PROPFIND = `<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+  <d:prop>
+    <nc:nbItems/>
+  </d:prop>
+</d:propfind>`;
+
+const CLUSTER_PHOTOS_PROPFIND = `<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+  <d:prop>
+    <oc:fileid/>
+    <nc:file-name/>
+    <nc:realpath/>
+    <nc:metadata-photos-original_date_time/>
+    <nc:metadata-photos-gps/>
+  </d:prop>
+</d:propfind>`;
+
+const FILE_FACES_PROPFIND = `<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+  <d:prop>
+    <nc:face-detections/>
+  </d:prop>
+</d:propfind>`;
+
+// ---------------------------------------------------------------------------
+// recognize_list_face_clusters
+// ---------------------------------------------------------------------------
+
+export const recognizeListFaceClustersTool = {
+  name: 'recognize_list_face_clusters',
+  title: 'List Face Clusters',
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  description:
+    'List the face clusters (groups of photos showing the same person) that the Recognize app has found. A cluster the user has not named yet is listed under its numeric ID.',
+  inputSchema: z.object({}),
+  handler: async () => {
+    try {
+      const config = getNextcloudConfig();
+      const url = `${config.url}${davPath('recognize', config.user, 'faces')}`;
+
+      const { status, xml } = await recognizePropfind(url, CLUSTERS_PROPFIND, '1');
+      if (status === 403 && xml.includes('X-Recognize-Api-Key')) {
+        return apiKeyRequired('Error listing face clusters');
+      }
+      if (status !== 207 && status !== 200) {
+        return error(
+          `Error listing face clusters: Recognize DAV API answered ${status}. Is the Recognize app installed and enabled?`
+        );
+      }
+
+      const requestedPath = new URL(url).pathname;
+      const clusters = parseResponses(xml)
+        .filter((r) => !isQueriedCollection(r, requestedPath))
+        .map((r) => ({
+          name: lastHrefSegment(hrefOf(r)),
+          nbItems: tagContent(r, 'nbItems'),
+        }));
+
+      if (clusters.length === 0) {
+        return text('No face clusters found. Recognize may not have analyzed any photos yet.');
+      }
+
+      const formatted = clusters
+        .map((c) => `- **${c.name || '(unnamed)'}**${c.nbItems ? ` (${c.nbItems} photos)` : ''}`)
+        .join('\n');
+      return text(`Face clusters (${clusters.length}):\n\n${formatted}`);
+    } catch (err) {
+      return wrapError('listing face clusters', err);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// recognize_get_face_cluster
+// ---------------------------------------------------------------------------
+
+export const recognizeGetFaceClusterTool = {
+  name: 'recognize_get_face_cluster',
+  title: 'Get Face Cluster',
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  description:
+    'List the photos in one face cluster: file IDs, file paths, capture dates and GPS coordinates where available. Use recognize_list_face_clusters to find the cluster names.',
+  inputSchema: z.object({
+    name: z
+      .string()
+      .describe('Cluster title or numeric ID, as listed by recognize_list_face_clusters'),
+  }),
+  handler: async (args: { name: string }) => {
+    try {
+      if (args.name.trim() === '' || args.name === '.' || args.name === '..') {
+        return error(
+          'Provide the cluster title or numeric ID, as listed by recognize_list_face_clusters.'
+        );
+      }
+      const config = getNextcloudConfig();
+      const url = `${config.url}${davPath('recognize', config.user, 'faces', args.name)}`;
+
+      const { status, xml } = await recognizePropfind(url, CLUSTER_PHOTOS_PROPFIND, '1');
+      if (status === 403 && xml.includes('X-Recognize-Api-Key')) {
+        return apiKeyRequired(`Error getting face cluster "${args.name}"`);
+      }
+      if (status === 404) {
+        return error(`Face cluster not found: ${args.name}`);
+      }
+      if (status !== 207 && status !== 200) {
+        return error(`Error getting face cluster: Recognize DAV API answered ${status}`);
+      }
+
+      const requestedPath = new URL(url).pathname;
+      const photos = parseResponses(xml)
+        .filter((r) => !isQueriedCollection(r, requestedPath))
+        .map((r) => ({
+          fileId: tagContent(r, 'fileid'),
+          file: tagContent(r, 'file-name'),
+          realpath: tagContent(r, 'realpath'),
+          dateTaken: tagContent(r, 'metadata-photos-original_date_time'),
+          gps: tagContent(r, 'metadata-photos-gps'),
+        }));
+
+      if (photos.length === 0) {
+        return text(`Face cluster "${args.name}" has no photos.`);
+      }
+
+      const formatted = photos
+        .map((p) => {
+          const lines = [
+            `- File ID: ${p.fileId || '?'} — ${userPath(p.realpath, p.file, config.user) || p.file || '?'}`,
+          ];
+          const taken = parseInt(p.dateTaken, 10);
+          if (!isNaN(taken)) lines.push(`  Taken: ${new Date(taken * 1000).toISOString()}`);
+          if (p.gps) {
+            try {
+              const gps = JSON.parse(p.gps) as { latitude?: number; longitude?: number };
+              if (gps.latitude !== undefined && gps.longitude !== undefined) {
+                lines.push(`  GPS: ${gps.latitude}, ${gps.longitude}`);
+              }
+            } catch {
+              // not valid JSON
+            }
+          }
+          return lines.join('\n');
+        })
+        .join('\n');
+
+      return text(`Photos in face cluster "${args.name}" (${photos.length}):\n\n${formatted}`);
+    } catch (err) {
+      return wrapError(`getting face cluster "${args.name}"`, err);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// recognize_get_file_faces
+// ---------------------------------------------------------------------------
+
+interface FaceDetection {
+  id: number;
+  clusterId?: number | null;
+  title?: string | null;
+}
+
+export const recognizeGetFileFacesTool = {
+  name: 'recognize_get_file_faces',
+  title: 'Get File Face Detections',
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  description:
+    'List the faces Recognize has detected in one photo, with the face cluster (person) each detection belongs to.',
+  inputSchema: z.object({
+    path: z.string().describe('File path in Nextcloud (e.g., "/Photos/sunset.jpg")'),
+  }),
+  handler: async (args: { path: string }) => {
+    try {
+      const config = getNextcloudConfig();
+      const normalizedPath = args.path.startsWith('/') ? args.path : `/${args.path}`;
+      const url = `${config.url}${davPath('files', config.user)}/${davFilePath(normalizedPath)}`;
+
+      const { status, xml } = await recognizePropfind(url, FILE_FACES_PROPFIND, '0');
+      if (status === 404) {
+        return error(`File not found: ${args.path}`);
+      }
+      if (status !== 207 && status !== 200) {
+        return error(`Error getting face detections: DAV API answered ${status}`);
+      }
+
+      const raw = tagContent(xml, 'face-detections');
+      if (!raw) {
+        return text('No faces recognized in this photo. Recognize may not have analyzed it yet.');
+      }
+
+      let detections: FaceDetection[] = [];
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) detections = parsed as FaceDetection[];
+      } catch {
+        return error('Error getting face detections: unreadable face-detections property');
+      }
+
+      if (detections.length === 0) {
+        return text('No faces recognized in this photo. Recognize may not have analyzed it yet.');
+      }
+
+      const formatted = detections
+        .map((d) =>
+          d.clusterId !== null && d.clusterId !== undefined && d.clusterId >= 0
+            ? `- **${d.title || '(untitled cluster)'}** (cluster ${d.clusterId}, detection ${d.id})`
+            : `- Face not assigned to a cluster (detection ${d.id})`
+        )
+        .join('\n');
+      return text(`Faces recognized in ${normalizedPath} (${detections.length}):\n\n${formatted}`);
+    } catch (err) {
+      return wrapError(`getting face detections for "${args.path}"`, err);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// recognize_rename_face_cluster
+// ---------------------------------------------------------------------------
+
+export const recognizeRenameFaceClusterTool = {
+  name: 'recognize_rename_face_cluster',
+  title: 'Rename Face Cluster',
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  description:
+    'Rename a face cluster: give the person Recognize grouped a name, so the other cluster tools become usable. Until a cluster is named, recognize_list_face_clusters lists it under its numeric ID. The cluster, its photos and their face detections are not touched otherwise.',
+  inputSchema: z.object({
+    name: z
+      .string()
+      .describe('Current cluster title or numeric ID, as listed by recognize_list_face_clusters'),
+    newName: z.string().describe('New title for the cluster'),
+  }),
+  handler: async (args: { name: string; newName: string }) => {
+    try {
+      if (args.name.trim() === '' || args.newName.trim() === '') {
+        return error('Provide both the current cluster name and the new name.');
+      }
+      // Titles become the URL segment of the cluster, so a slash never made a
+      // valid name: Recognize itself only ever sets basename($name).
+      if (args.name.includes('/') || args.newName.includes('/')) {
+        return error('Cluster names cannot contain "/".');
+      }
+      // Upstream refuses numeric titles when a cluster is created, because
+      // the numeric ID is how an unnamed cluster is addressed; a numeric
+      // title would be ambiguous to resolve.
+      if (/^[0-9]+$/.test(args.newName)) {
+        return error(
+          'Cluster names cannot be purely numeric: an unnamed cluster is already listed under its numeric ID.'
+        );
+      }
+
+      const config = getNextcloudConfig();
+      const sourceUrl = `${config.url}${davPath('recognize', config.user, 'faces', args.name)}`;
+      const destUrl = `${config.url}${davPath('recognize', config.user, 'faces', args.newName)}`;
+
+      // A rename in the faces collection is a MOVE within the same parent
+      // (Sabre's Tree::move turns it into FaceRoot::setName), as with photo
+      // album renames.
+      const response = await fetchCalDAV(sourceUrl, {
+        method: 'MOVE',
+        headers: { Destination: destUrl, Overwrite: 'F' },
+      });
+
+      if (response.status === 403) {
+        const body = await response.text();
+        if (body.includes('X-Recognize-Api-Key')) {
+          return apiKeyRequired(`Error renaming face cluster "${args.name}"`);
+        }
+        if (body.includes('duplicate') || body.includes('already exists')) {
+          return error(`A cluster named "${args.newName}" already exists.`);
+        }
+        return error(`Error renaming face cluster: ${body.trim() || response.statusText}`);
+      }
+      if (response.status === 404) {
+        return error(`Face cluster not found: ${args.name}`);
+      }
+      if (response.status === 412) {
+        return error(`A cluster named "${args.newName}" already exists.`);
+      }
+      if (response.status >= 200 && response.status < 300) {
+        return text(`Face cluster renamed from "${args.name}" to "${args.newName}".`);
+      }
+      const body = await response.text();
+      return error(
+        `Error renaming face cluster: ${response.status} ${response.statusText}\n${body}`
+      );
+    } catch (err) {
+      return wrapError(`renaming face cluster "${args.name}"`, err);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Export
+// ---------------------------------------------------------------------------
+
+export const recognizeTools = [
+  recognizeListFaceClustersTool,
+  recognizeGetFaceClusterTool,
+  recognizeGetFileFacesTool,
+  recognizeRenameFaceClusterTool,
+];

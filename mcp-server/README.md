@@ -1,6 +1,6 @@
 # AIquila MCP Server
 
-MCP (Model Context Protocol) server that gives any MCP client full access to your Nextcloud instance — files, calendar, tasks, contacts, mail, talk, maps, bookmarks, notes, polls, forms, and more. 404 tools across 48 categories.
+MCP (Model Context Protocol) server that gives any MCP client full access to your Nextcloud instance — files, calendar, tasks, contacts, mail, talk, maps, bookmarks, notes, polls, forms, and more. 408 tools across 49 categories.
 
 ## Quick Start
 
@@ -99,13 +99,14 @@ the [AIquila Nextcloud app](https://github.com/elgorro/aiquila/blob/main/docs/in
 | Announcements    |     3 |
 | Office           |     3 |
 | Passman          |     3 |
+| Recognize        |     4 |
 | Registration     |     3 |
 | Recommendations  |     1 |
 | Social Sharing   |     1 |
 | Translate        |     1 |
-| **Subtotal**     | **295** |
+| **Subtotal**     | **299** |
 
-**Total: 404 tools**, plus each user's pinned `seq_*` sequence tools.
+**Total: 408 tools**, plus each user's pinned `seq_*` sequence tools.
 
 ## Configuration
 
