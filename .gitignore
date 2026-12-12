@@ -51,6 +51,9 @@ nextcloud-app/build/
 !.claude/hooks/
 !.claude/settings.json
 
+# Private, per-machine notes for Claude Code (hosts, networks, where credentials live)
+CLAUDE.local.md
+
 # npm publish artifacts
 *.tgz
 .mcpregistry_*

@@ -18,7 +18,7 @@ checklist around it.
 3. **Registry.** A new category gets an entry in `src/tool-registry.ts`:
    `{ category, appIds, tools }`. `appIds: null` means always on; otherwise it lists the
    Nextcloud app ids it needs, matching the `Upstream` column of its new
-   `docs/mcp/upstream-apis.md` row (with `Introduced` filled in).
+   `docs/mcp/upstream-apis.md` row (with `Introduced` as `—`, filled in at release).
 4. **Tests** in `src/__tests__/`, failing without the change. Protocol behaviour gets a test in
    `src/__tests__/rfc/` citing its section.
 5. **Sequence catalog.** `npm run catalog` regenerates
