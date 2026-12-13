@@ -300,7 +300,19 @@ describe('tool-registry', () => {
         expect(warnText()).toContain('MCP_FACE_TOOLS_ENABLED is not true');
       });
 
-      it('stays off through a named recognize tool without a warning for others', async () => {
+      it('stays off through a named recognize tool and says so', async () => {
+        // A bare tool name, not the category: the only thing MCP_TOOLS asks
+        // for, so nothing registers at all without the warning to say why.
+        process.env.MCP_TOOLS = 'recognize_list_face_clusters';
+
+        const result = await getFilteredToolSets();
+        const names = flatToolNames(result);
+        expect(names).not.toContain('recognize_list_face_clusters');
+        expect(names.length).toBe(0);
+        expect(warnText()).toContain('MCP_FACE_TOOLS_ENABLED is not true');
+      });
+
+      it('stays silent when MCP_TOOLS names no recognize tool', async () => {
         process.env.MCP_TOOLS = 'calendar';
 
         await getFilteredToolSets();
