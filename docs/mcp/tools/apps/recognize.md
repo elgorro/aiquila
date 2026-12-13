@@ -13,9 +13,14 @@ Written against the Recognize 13.2.1 source.
 
 - The Recognize app must be installed and enabled, and must have classified
   your photos (its background jobs, configured in the admin settings)
+- The category is opt-in: the tools register only when the admin sets
+  `MCP_FACE_TOOLS_ENABLED=true` ([setup](../../setup.md)). Face data is
+  biometric data, and every call shares person names, file paths and GPS
+  positions with the AI provider behind the client, so installing Recognize
+  alone never exposes the face tools
 - Recognize publishes neither a capability nor a navigation entry, so its
-  tools stay listed for every account; a call reports the app missing when it
-  is not there
+  tools stay listed for every account when the category is enabled; a call
+  reports the app missing when it is not there
 
 ## API
 

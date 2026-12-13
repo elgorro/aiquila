@@ -114,6 +114,8 @@ export const TOOL_REGISTRY: ToolSetEntry[] = [
   { category: 'cookbook', appIds: ['cookbook'], tools: cookbookTools },
   { category: 'maps', appIds: ['maps'], tools: mapsTools },
   { category: 'photos', appIds: ['photos'], tools: photosTools },
+  // Opt-in on top of the app id: registering also requires
+  // MCP_FACE_TOOLS_ENABLED=true (faceToolsEnabled above).
   { category: 'recognize', appIds: ['recognize'], tools: recognizeTools },
   { category: 'talk', appIds: ['spreed'], tools: talkTools },
   { category: 'circles', appIds: ['circles'], tools: circlesTools },
@@ -158,6 +160,28 @@ export const TOOL_REGISTRY: ToolSetEntry[] = [
 ];
 
 const ALL_CATEGORIES = new Set(TOOL_REGISTRY.map((e) => e.category));
+
+/**
+ * Face data is biometric data (GDPR Art. 9): every call hands person names,
+ * file paths and GPS positions to the AI provider behind the client. The
+ * recognize category therefore never registers through app detection or
+ * MCP_TOOLS alone — only when the admin opts in with this variable.
+ */
+function faceToolsEnabled(): boolean {
+  return process.env.MCP_FACE_TOOLS_ENABLED === 'true';
+}
+
+/**
+ * The categories a request may register: the whole registry, minus the
+ * recognize category unless it was opted into. Both the MCP_TOOLS whitelist
+ * and app detection choose from this list, which is what keeps the recognize
+ * tools off in every configuration but the opt-in.
+ */
+function gatedRegistry(): ToolSetEntry[] {
+  return faceToolsEnabled()
+    ? TOOL_REGISTRY
+    : TOOL_REGISTRY.filter((entry) => entry.category !== 'recognize');
+}
 
 /**
  * Parse MCP_TOOLS env var.
@@ -280,13 +304,16 @@ async function detectEnabledApps(): Promise<Set<string> | null> {
   }
 }
 
-function filterByExplicitList(filter: {
-  categories: Set<string>;
-  toolNames: Set<string>;
-}): ToolArray[] {
+function filterByExplicitList(
+  filter: {
+    categories: Set<string>;
+    toolNames: Set<string>;
+  },
+  registry: ToolSetEntry[]
+): ToolArray[] {
   const result: ToolArray[] = [];
 
-  for (const entry of TOOL_REGISTRY) {
+  for (const entry of registry) {
     if (filter.categories.has(entry.category)) {
       result.push(entry.tools);
       continue;
@@ -304,15 +331,18 @@ function filterByExplicitList(filter: {
   return result;
 }
 
-function filterByEnabledApps(enabledApps: Set<string> | null): ToolArray[] {
-  // Detection failed — register everything
+function filterByEnabledApps(
+  enabledApps: Set<string> | null,
+  registry: ToolSetEntry[]
+): ToolArray[] {
+  // Detection failed — register everything the gate allows
   if (enabledApps === null) {
-    return TOOL_REGISTRY.map((e) => e.tools);
+    return registry.map((e) => e.tools);
   }
 
-  return TOOL_REGISTRY.filter(
-    (entry) => entry.appIds === null || entry.appIds.some((id) => enabledApps.has(id))
-  ).map((e) => e.tools);
+  return registry
+    .filter((entry) => entry.appIds === null || entry.appIds.some((id) => enabledApps.has(id)))
+    .map((e) => e.tools);
 }
 
 // Cached results, keyed by the account they were detected for. The
@@ -403,15 +433,16 @@ export async function getFilteredToolSets(): Promise<ToolArray[]> {
 
   let toolSets: ToolArray[];
   let source: string;
+  const registry = gatedRegistry();
   if (mcpToolsFilter) {
-    toolSets = filterByExplicitList(mcpToolsFilter);
+    toolSets = filterByExplicitList(mcpToolsFilter, registry);
     source = 'MCP_TOOLS';
   } else if (identity?.kind === 'anonymous') {
-    toolSets = filterByEnabledApps(instanceApps?.apps ?? null);
+    toolSets = filterByEnabledApps(instanceApps?.apps ?? null, registry);
     source = instanceApps ? 'instance apps (not signed in)' : 'all (not signed in)';
   } else {
     const enabledApps = await detectEnabledApps();
-    toolSets = filterByEnabledApps(enabledApps);
+    toolSets = filterByEnabledApps(enabledApps, registry);
     source = enabledApps ? 'app-detection' : 'all (fallback)';
   }
 
