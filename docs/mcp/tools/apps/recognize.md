@@ -178,7 +178,9 @@ Recognize's most common mistake, the same person split across two groups.
 **What it does to the data:** one MOVE per photo — the same WebDAV calls the
 Photos app's "Merge with a different person" makes — reattaches each face
 detection to the target cluster, then a DELETE removes the now-empty source.
-A merge that cannot move everything reports exactly what moved and what
+The photos move one at a time, in sequence, so a cluster of many thousands of
+photos makes one very long request, exactly as it does in the Photos app. A
+merge that cannot move everything reports exactly what moved and what
 failed and keeps the source cluster: the source is deleted only after a
 re-read confirms it holds no photos. Upstream itself is built so that a
 deleted cluster's leftover detections land in the unassigned faces, not in

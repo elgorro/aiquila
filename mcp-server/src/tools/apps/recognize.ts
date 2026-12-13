@@ -564,6 +564,21 @@ export const recognizeMergeFaceClustersTool = {
         .filter((r) => !isQueriedCollection(r, sourcePath))
         .map((r) => lastHrefSegment(hrefOf(r)));
 
+      // Fail fast on a target that does not exist: without this, every MOVE
+      // would fail one by one instead.
+      const targetCheck = await recognizePropfind(targetUrl, CLUSTERS_PROPFIND, '0');
+      if (targetCheck.status === 403 && targetCheck.xml.includes('X-Recognize-Api-Key')) {
+        return apiKeyRequired(`Error merging "${args.source}" into "${args.target}"`);
+      }
+      if (targetCheck.status === 404) {
+        return error(`Face cluster not found: ${args.target}`);
+      }
+      if (targetCheck.status !== 207 && targetCheck.status !== 200) {
+        return error(
+          `Error merging face clusters: the target cluster could not be read (status ${targetCheck.status}).`
+        );
+      }
+
       if (photoNames.length === 0) {
         const del = await fetchCalDAV(sourceUrl, { method: 'DELETE' });
         if (!del.ok) {

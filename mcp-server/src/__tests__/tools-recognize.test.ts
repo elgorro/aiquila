@@ -634,8 +634,10 @@ describe('Recognize Tools', () => {
         `${FACES_ROOT}Alice/`
       );
       const emptyXml = multistatus('', `${FACES_ROOT}Alice/`);
+      const targetOk = mockResponse(207, multistatus('', `${FACES_ROOT}Bob/`));
       mockFetchCalDAV
         .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(targetOk)
         .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
         .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
         .mockResolvedValueOnce(mockResponse(207, emptyXml))
@@ -647,6 +649,12 @@ describe('Recognize Tools', () => {
 
       expect(result.content[0].text).toContain(
         'Merged "Alice" into "Bob": 2 photo(s) moved, source cluster deleted.'
+      );
+      // The target is checked before the first move
+      expect(mockFetchCalDAV).toHaveBeenNthCalledWith(
+        2,
+        'https://cloud.example.com/remote.php/dav/recognize/admin/faces/Bob',
+        expect.objectContaining({ method: 'PROPFIND' })
       );
       // One MOVE per photo, from the source to the target, encoded as DAV segments
       expect(mockFetchCalDAV).toHaveBeenCalledWith(
@@ -678,9 +686,31 @@ describe('Recognize Tools', () => {
       );
     });
 
+    it('should fail fast when the target cluster is missing', async () => {
+      const listXml = multistatus(
+        photoResponse('345-IMG_1.jpg', { fileId: '101', file: 'IMG_1.jpg' }) +
+          photoResponse('346-IMG_2.jpg', { fileId: '102', file: 'IMG_2.jpg' }),
+        `${FACES_ROOT}Alice/`
+      );
+      mockFetchCalDAV
+        .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(404, 'Not found', 'Not Found'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Face cluster not found: Bob');
+      const methods = mockFetchCalDAV.mock.calls.map((c) => (c[1] as { method?: string }).method);
+      expect(methods).not.toContain('MOVE');
+      expect(methods).not.toContain('DELETE');
+    });
+
     it('should delete an already-empty source without moving anything', async () => {
       mockFetchCalDAV
         .mockResolvedValueOnce(mockResponse(207, multistatus('', `${FACES_ROOT}Alice/`)))
+        .mockResolvedValueOnce(mockResponse(207, multistatus('', `${FACES_ROOT}Bob/`)))
         .mockResolvedValueOnce(mockResponse(204, '', 'No Content'));
 
       const { recognizeTools } = await import('../tools/apps/recognize.js');
@@ -690,7 +720,7 @@ describe('Recognize Tools', () => {
       expect(result.content[0].text).toContain(
         '"Alice" was already empty; the cluster was deleted.'
       );
-      expect(mockFetchCalDAV).toHaveBeenCalledTimes(2);
+      expect(mockFetchCalDAV).toHaveBeenCalledTimes(3);
     });
 
     it('should keep the source cluster when a move fails', async () => {
@@ -705,6 +735,7 @@ describe('Recognize Tools', () => {
       );
       mockFetchCalDAV
         .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(207, multistatus('', `${FACES_ROOT}Bob/`)))
         .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
         .mockResolvedValueOnce(mockResponse(507, 'Insufficient storage', 'Insufficient Storage'))
         .mockResolvedValueOnce(mockResponse(207, stillOne));
@@ -735,6 +766,7 @@ describe('Recognize Tools', () => {
       );
       mockFetchCalDAV
         .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(207, multistatus('', `${FACES_ROOT}Bob/`)))
         .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
         .mockResolvedValueOnce(mockResponse(207, stillOne));
 
@@ -755,6 +787,7 @@ describe('Recognize Tools', () => {
       );
       mockFetchCalDAV
         .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(207, multistatus('', `${FACES_ROOT}Bob/`)))
         .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
         .mockResolvedValueOnce(mockResponse(500, 'Server error', 'Internal Server Error'));
 
@@ -776,6 +809,7 @@ describe('Recognize Tools', () => {
       );
       mockFetchCalDAV
         .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(207, multistatus('', `${FACES_ROOT}Bob/`)))
         .mockResolvedValueOnce(
           mockResponse(403, 'You must provide a valid X-Recognize-Api-Key', 'Forbidden')
         );
