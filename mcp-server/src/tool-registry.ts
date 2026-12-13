@@ -434,6 +434,19 @@ export async function getFilteredToolSets(): Promise<ToolArray[]> {
   let toolSets: ToolArray[];
   let source: string;
   const registry = gatedRegistry();
+  if (mcpToolsFilter && !faceToolsEnabled()) {
+    // A silent empty result here would leave the administrator guessing.
+    const askedForRecognize =
+      mcpToolsFilter.categories.has('recognize') ||
+      [...mcpToolsFilter.toolNames].some((name) => name.startsWith('recognize_'));
+    if (askedForRecognize) {
+      logger.warn(
+        { category: 'recognize' },
+        '[tools] MCP_TOOLS names the recognize tools, but MCP_FACE_TOOLS_ENABLED is not true, ' +
+          'so they are not registered. Set MCP_FACE_TOOLS_ENABLED=true to expose them.'
+      );
+    }
+  }
   if (mcpToolsFilter) {
     toolSets = filterByExplicitList(mcpToolsFilter, registry);
     source = 'MCP_TOOLS';

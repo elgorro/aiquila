@@ -296,6 +296,16 @@ describe('tool-registry', () => {
         const names = flatToolNames(result);
         expect(names).toContain('list_calendars');
         expect(names).not.toContain('recognize_list_face_clusters');
+        // Not silently: the log says what kept the category off
+        expect(warnText()).toContain('MCP_FACE_TOOLS_ENABLED is not true');
+      });
+
+      it('stays off through a named recognize tool without a warning for others', async () => {
+        process.env.MCP_TOOLS = 'calendar';
+
+        await getFilteredToolSets();
+
+        expect(warnText()).not.toContain('MCP_FACE_TOOLS_ENABLED');
       });
 
       it('registers through MCP_TOOLS when enabled', async () => {
@@ -308,6 +318,7 @@ describe('tool-registry', () => {
         expect(names).toContain('recognize_get_file_faces');
         expect(names).toContain('recognize_list_unassigned_faces');
         expect(names).toContain('recognize_merge_face_clusters');
+        expect(warnText()).not.toContain('MCP_FACE_TOOLS_ENABLED is not true');
       });
 
       it('stays off for an anonymous request after an admin saw the app installed', async () => {
