@@ -28,9 +28,18 @@ Written against the Recognize 13.2.1 source.
 Recognize has no REST API for faces. It exposes them through WebDAV
 collections under `/remote.php/dav/recognize/<user>/faces` — every face
 cluster is a folder whose children are the photos the person appears in — and
-through an `nc:face-detections` property on files in the files tree. The three
-read tools issue PROPFIND requests only; the rename is a MOVE within the
-faces collection (see `recognize_rename_face_cluster`).
+through an `nc:face-detections` property on files in the files tree. The four
+read tools issue PROPFIND requests only. The rename is a MOVE within the
+faces collection (see `recognize_rename_face_cluster`); the merge is one MOVE
+per photo into the other cluster's collection followed by a DELETE of the
+emptied source (see `recognize_merge_face_clusters`).
+
+One limit of the opt-in: it gates the tools, not their catalogue entry. The
+sequence catalogue (`nextcloud-app/lib/Resources/sequence-catalog.json`) lists
+every tool whatever `MCP_FACE_TOOLS_ENABLED` says, so the Nextcloud app's
+sequence editor will accept `recognize_*` steps; at run time a step whose
+tool is not registered is skipped and reported. The catalogue carries tool
+metadata only — no face data is involved.
 
 ### The Recognize API key
 

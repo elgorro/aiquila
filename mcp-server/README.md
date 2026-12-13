@@ -104,7 +104,7 @@ the [AIquila Nextcloud app](https://github.com/elgorro/aiquila/blob/main/docs/in
 | Recommendations  |     1 |
 | Social Sharing   |     1 |
 | Translate        |     1 |
-| **Subtotal**     | **301** |
+| **Subtotal**     | **302** |
 
 **Total: 411 tools**, plus each user's pinned `seq_*` sequence tools.
 
