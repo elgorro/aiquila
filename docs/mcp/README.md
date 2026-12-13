@@ -68,7 +68,7 @@ Nextcloud apps and administration:
 - **Recommendations** — The files Nextcloud suggests for the current user
 - **AIquila** — Configure and test the AI provider integration
 
-**Total: 409 tools across 49 categories**, plus each user's own `seq_*` [sequence](tools/apps/sequences.md) tools
+**Total: 410 tools across 49 categories**, plus each user's own `seq_*` [sequence](tools/apps/sequences.md) tools
 
 ## Tools Reference
 
@@ -491,12 +491,13 @@ when one of the tools above is registered.
 | `photos_set_album_location` | Set or update the location metadata on a photo album | [Photos](tools/apps/photos.md#photos_set_album_location) |
 | `photos_add_collaborators` | Add collaborators (users or groups) to a photo album | [Photos](tools/apps/photos.md#photos_add_collaborators) |
 
-#### Recognize (4 tools)
+#### Recognize (5 tools)
 | Tool | Description | Documentation |
 |------|-------------|---------------|
 | `recognize_list_face_clusters` | List the face clusters (people) Recognize found | [Recognize](tools/apps/recognize.md#recognize_list_face_clusters) |
 | `recognize_get_face_cluster` | List the photos in one face cluster, with dates and GPS where available | [Recognize](tools/apps/recognize.md#recognize_get_face_cluster) |
 | `recognize_get_file_faces` | List the faces Recognize detected in one photo | [Recognize](tools/apps/recognize.md#recognize_get_file_faces) |
+| `recognize_list_unassigned_faces` | List the face detections outside every cluster | [Recognize](tools/apps/recognize.md#recognize_list_unassigned_faces) |
 | `recognize_rename_face_cluster` | Rename a face cluster (name a person) | [Recognize](tools/apps/recognize.md#recognize_rename_face_cluster) |
 
 #### Office (3 tools)

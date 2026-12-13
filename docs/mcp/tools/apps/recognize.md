@@ -40,7 +40,8 @@ a server-minted `X-Recognize-Api-Key` header. External clients cannot mint one
 themselves: upstream gates the faces WebDAV API deliberately
 ([nextcloud/recognize#1493](https://github.com/nextcloud/recognize/issues/1493)).
 On such a server `recognize_list_face_clusters`,
-`recognize_get_face_cluster` and `recognize_rename_face_cluster` fail with a
+`recognize_get_face_cluster`, `recognize_list_unassigned_faces` and
+`recognize_rename_face_cluster` fail with a
 message explaining the situation.
 
 Lifting the gate is an instance-level decision, not an AIquila setting, and it
@@ -117,6 +118,29 @@ Ask Claude: "Who appears in /Photos/sunset.jpg?"
 
 ---
 
+### recognize_list_unassigned_faces
+
+List the face detections that sit outside every face cluster: faces Recognize
+could not group with any person, and faces whose cluster was deleted. Each
+comes with its detection ID, file, date taken and GPS where available, so the
+person can be identified before the face is assigned somewhere.
+
+The Recognize WebDAV API returns every unassigned detection in a single
+response; `limit` only bounds how many this tool reports.
+
+**Parameters:**
+- `limit` (number, optional): Max detections to return, between 1 and 500 (default 50)
+
+**Returns:**
+The unassigned detections, or a note that every detected face is clustered.
+
+**Example Usage:**
+```
+Ask Claude: "Show me the face detections Recognize could not group"
+```
+
+---
+
 ### recognize_rename_face_cluster
 
 Rename a face cluster: give the person Recognize grouped a name. Until a
@@ -143,8 +167,9 @@ Ask Claude: "Rename cluster 5 to Alice"
 
 ## Limitations
 
-- Moving a face detection between clusters, deleting a cluster and creating
-  an empty one are not exposed; a rename is the only write operation.
+- Moving a face detection between clusters, assigning an unassigned face,
+  deleting a cluster and creating an empty one are not exposed; renaming a
+  cluster is the only write operation.
 - Cluster names cannot contain `/` (they are the cluster's URL segment).
 - A new cluster name cannot be purely numeric: an unnamed cluster is already
   listed under its numeric ID, so a numeric title would be ambiguous.

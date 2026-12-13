@@ -339,6 +339,140 @@ describe('Recognize Tools', () => {
   });
 
   // -------------------------------------------------------------------------
+  // recognize_list_unassigned_faces
+  // -------------------------------------------------------------------------
+
+  const UNASSIGNED_ROOT = '/remote.php/dav/recognize/admin/unassigned-faces/';
+
+  function unassignedResponse(
+    name: string,
+    props: { fileId?: string; file?: string; realpath?: string; dateTaken?: string; gps?: string }
+  ): string {
+    return `  <d:response>
+    <d:href>${UNASSIGNED_ROOT}${name}</d:href>
+    <d:propstat><d:prop>
+      ${props.fileId ? `<oc:fileid>${props.fileId}</oc:fileid>` : ''}
+      ${props.file ? `<nc:file-name>${props.file}</nc:file-name>` : ''}
+      ${props.realpath ? `<nc:realpath>${props.realpath}</nc:realpath>` : ''}
+      ${props.dateTaken ? `<nc:metadata-photos-original_date_time>${props.dateTaken}</nc:metadata-photos-original_date_time>` : ''}
+      ${props.gps ? `<nc:metadata-photos-gps>${props.gps}</nc:metadata-photos-gps>` : ''}
+    </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>`;
+  }
+
+  describe('recognize_list_unassigned_faces', () => {
+    it('should list unassigned detections with their files, dates and GPS', async () => {
+      const xml = multistatus(
+        unassignedResponse('345-IMG_1.jpg', {
+          fileId: '101',
+          file: 'IMG_1.jpg',
+          realpath: 'admin/files/Photos/IMG_1.jpg',
+          dateTaken: '1751328000',
+          gps: '{&quot;latitude&quot;:48.8566,&quot;longitude&quot;:2.3522}',
+        }) +
+          unassignedResponse('346-IMG_2.jpg', {
+            fileId: '102',
+            file: 'IMG_2.jpg',
+            realpath: 'admin/files/Photos/IMG_2.jpg',
+          }),
+        UNASSIGNED_ROOT
+      );
+      mockFetchCalDAV.mockResolvedValue(mockResponse(207, xml));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_list_unassigned_faces')!;
+      const result = await tool.handler({});
+
+      const out = result.content[0].text as string;
+      expect(out).toContain('Unassigned face detections (2)');
+      expect(out).toContain('Detection 345 — File ID: 101 — /Photos/IMG_1.jpg');
+      expect(out).toContain('Taken: ' + new Date(1751328000 * 1000).toISOString());
+      expect(out).toContain('GPS: 48.8566, 2.3522');
+      expect(out).toContain('Detection 346 — File ID: 102 — /Photos/IMG_2.jpg');
+      expect(mockFetchCalDAV).toHaveBeenCalledWith(
+        'https://cloud.example.com/remote.php/dav/recognize/admin/unassigned-faces',
+        {
+          method: 'PROPFIND',
+          body: expect.stringContaining('fileid'),
+          headers: { Depth: '1' },
+        }
+      );
+    });
+
+    it('should announce truncation beyond the limit', async () => {
+      const xml = multistatus(
+        unassignedResponse('345-a.jpg', { fileId: '101', file: 'a.jpg' }) +
+          unassignedResponse('346-b.jpg', { fileId: '102', file: 'b.jpg' }) +
+          unassignedResponse('347-c.jpg', { fileId: '103', file: 'c.jpg' }),
+        UNASSIGNED_ROOT
+      );
+      mockFetchCalDAV.mockResolvedValue(mockResponse(207, xml));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_list_unassigned_faces')!;
+      const result = await tool.handler({ limit: 2 });
+
+      const out = result.content[0].text as string;
+      expect(out).toContain('Unassigned face detections (3; showing the first 2)');
+      expect(out).not.toContain('347-c.jpg');
+    });
+
+    it('should bound the limit in the schema', async () => {
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_list_unassigned_faces')!;
+
+      expect(tool.inputSchema.safeParse({ limit: 501 }).success).toBe(false);
+      expect(tool.inputSchema.safeParse({ limit: 0 }).success).toBe(false);
+      expect(tool.inputSchema.safeParse({ limit: 500 }).success).toBe(true);
+    });
+
+    it('should report when every face is clustered', async () => {
+      mockFetchCalDAV.mockResolvedValue(mockResponse(207, multistatus('', UNASSIGNED_ROOT)));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_list_unassigned_faces')!;
+      const result = await tool.handler({});
+
+      expect(result.content[0].text).toContain('No unassigned face detections');
+    });
+
+    it('should explain the API-key 403 and what lifting the gate opens', async () => {
+      mockFetchCalDAV.mockResolvedValue(
+        mockResponse(403, 'You must provide a valid X-Recognize-Api-Key', 'Forbidden')
+      );
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_list_unassigned_faces')!;
+      const result = await tool.handler({});
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("the app's require_api_key config value");
+    });
+
+    it('should report when the DAV collection is missing', async () => {
+      mockFetchCalDAV.mockResolvedValue(mockResponse(404, 'Not found', 'Not Found'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_list_unassigned_faces')!;
+      const result = await tool.handler({});
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('installed and enabled');
+    });
+
+    it('should handle request errors', async () => {
+      mockFetchCalDAV.mockRejectedValue(new Error('fetch failed'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_list_unassigned_faces')!;
+      const result = await tool.handler({});
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Error listing unassigned faces');
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // recognize_rename_face_cluster
   // -------------------------------------------------------------------------
 

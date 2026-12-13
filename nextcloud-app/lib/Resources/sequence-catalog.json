@@ -7604,6 +7604,29 @@
    }
   },
   {
+   "name": "recognize_list_unassigned_faces",
+   "title": "List Unassigned Faces",
+   "category": "recognize",
+   "description": "List the face detections that sit outside every face cluster: faces Recognize could not group with any person, and faces whose cluster was deleted. Each comes with its file, date taken and GPS where available, so the person can be identified. Assigning a face to a cluster is a separate operation th…",
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "description": "Max detections to return (default 50)",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500
+     }
+    }
+   }
+  },
+  {
    "name": "recognize_rename_face_cluster",
    "title": "Rename Face Cluster",
    "category": "recognize",

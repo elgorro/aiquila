@@ -101,6 +101,24 @@ function userPath(realpath: string, file: string, user: string): string {
   return realpath.startsWith(prefix) ? realpath.slice(prefix.length - 1) : file ? `/${file}` : '';
 }
 
+/** The lines under a face photo: date taken and GPS when the metadata exists. */
+function photoDetailLines(p: { dateTaken: string; gps: string }): string[] {
+  const lines: string[] = [];
+  const taken = parseInt(p.dateTaken, 10);
+  if (!isNaN(taken)) lines.push(`  Taken: ${new Date(taken * 1000).toISOString()}`);
+  if (p.gps) {
+    try {
+      const gps = JSON.parse(p.gps) as { latitude?: number; longitude?: number };
+      if (gps.latitude !== undefined && gps.longitude !== undefined) {
+        lines.push(`  GPS: ${gps.latitude}, ${gps.longitude}`);
+      }
+    } catch {
+      // not valid JSON
+    }
+  }
+  return lines;
+}
+
 // ---------------------------------------------------------------------------
 // PROPFIND bodies
 // ---------------------------------------------------------------------------
@@ -112,7 +130,8 @@ const CLUSTERS_PROPFIND = `<?xml version="1.0"?>
   </d:prop>
 </d:propfind>`;
 
-const CLUSTER_PHOTOS_PROPFIND = `<?xml version="1.0"?>
+/** Properties of a FacePhoto node: a clustered photo or an unassigned one. */
+const FACE_PHOTO_PROPFIND = `<?xml version="1.0"?>
 <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
   <d:prop>
     <oc:fileid/>
@@ -213,7 +232,7 @@ export const recognizeGetFaceClusterTool = {
       const config = getNextcloudConfig();
       const url = `${config.url}${davPath('recognize', config.user, 'faces', args.name)}`;
 
-      const { status, xml } = await recognizePropfind(url, CLUSTER_PHOTOS_PROPFIND, '1');
+      const { status, xml } = await recognizePropfind(url, FACE_PHOTO_PROPFIND, '1');
       if (status === 403 && xml.includes('X-Recognize-Api-Key')) {
         return apiKeyRequired(`Error getting face cluster "${args.name}"`);
       }
@@ -243,19 +262,8 @@ export const recognizeGetFaceClusterTool = {
         .map((p) => {
           const lines = [
             `- File ID: ${p.fileId || '?'} — ${userPath(p.realpath, p.file, config.user) || p.file || '?'}`,
+            ...photoDetailLines(p),
           ];
-          const taken = parseInt(p.dateTaken, 10);
-          if (!isNaN(taken)) lines.push(`  Taken: ${new Date(taken * 1000).toISOString()}`);
-          if (p.gps) {
-            try {
-              const gps = JSON.parse(p.gps) as { latitude?: number; longitude?: number };
-              if (gps.latitude !== undefined && gps.longitude !== undefined) {
-                lines.push(`  GPS: ${gps.latitude}, ${gps.longitude}`);
-              }
-            } catch {
-              // not valid JSON
-            }
-          }
           return lines.join('\n');
         })
         .join('\n');
@@ -332,6 +340,86 @@ export const recognizeGetFileFacesTool = {
       return text(`Faces recognized in ${normalizedPath} (${detections.length}):\n\n${formatted}`);
     } catch (err) {
       return wrapError(`getting face detections for "${args.path}"`, err);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// recognize_list_unassigned_faces
+// ---------------------------------------------------------------------------
+
+export const recognizeListUnassignedFacesTool = {
+  name: 'recognize_list_unassigned_faces',
+  title: 'List Unassigned Faces',
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  description:
+    'List the face detections that sit outside every face cluster: faces Recognize could not group with any person, and faces whose cluster was deleted. Each comes with its file, date taken and GPS where available, so the person can be identified. Assigning a face to a cluster is a separate operation this tool does not perform.',
+  inputSchema: z.object({
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe('Max detections to return (default 50)'),
+  }),
+  handler: async (args: { limit?: number }) => {
+    try {
+      const config = getNextcloudConfig();
+      const url = `${config.url}${davPath('recognize', config.user, 'unassigned-faces')}`;
+
+      const { status, xml } = await recognizePropfind(url, FACE_PHOTO_PROPFIND, '1');
+      if (status === 403 && xml.includes('X-Recognize-Api-Key')) {
+        return apiKeyRequired('Error listing unassigned faces');
+      }
+      if (status !== 207 && status !== 200) {
+        return error(
+          `Error listing unassigned faces: Recognize DAV API answered ${status}. Is the Recognize app installed and enabled?`
+        );
+      }
+
+      const requestedPath = new URL(url).pathname;
+      const detections = parseResponses(xml)
+        .filter((r) => !isQueriedCollection(r, requestedPath))
+        .map((r) => ({
+          name: lastHrefSegment(hrefOf(r)),
+          fileId: tagContent(r, 'fileid'),
+          file: tagContent(r, 'file-name'),
+          realpath: tagContent(r, 'realpath'),
+          dateTaken: tagContent(r, 'metadata-photos-original_date_time'),
+          gps: tagContent(r, 'metadata-photos-gps'),
+        }));
+
+      if (detections.length === 0) {
+        return text(
+          'No unassigned face detections: every face Recognize detected belongs to a cluster.'
+        );
+      }
+
+      const limit = args.limit ?? 50;
+      const shown = detections.slice(0, limit);
+      const note = detections.length > shown.length ? `; showing the first ${shown.length}` : '';
+      const formatted = shown
+        .map((d) => {
+          const detectionId = d.name.split('-')[0] || '?';
+          const lines = [
+            `- Detection ${detectionId} — File ID: ${d.fileId || '?'} — ${
+              userPath(d.realpath, d.file, config.user) || d.file || '?'
+            }`,
+            ...photoDetailLines(d),
+          ];
+          return lines.join('\n');
+        })
+        .join('\n');
+
+      return text(`Unassigned face detections (${detections.length}${note}):\n\n${formatted}`);
+    } catch (err) {
+      return wrapError('listing unassigned faces', err);
     }
   },
 };
@@ -425,5 +513,6 @@ export const recognizeTools = [
   recognizeListFaceClustersTool,
   recognizeGetFaceClusterTool,
   recognizeGetFileFacesTool,
+  recognizeListUnassignedFacesTool,
   recognizeRenameFaceClusterTool,
 ];

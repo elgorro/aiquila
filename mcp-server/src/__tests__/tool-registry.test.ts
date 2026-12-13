@@ -276,6 +276,7 @@ describe('tool-registry', () => {
         expect(names).not.toContain('recognize_list_face_clusters');
         expect(names).not.toContain('recognize_get_face_cluster');
         expect(names).not.toContain('recognize_get_file_faces');
+        expect(names).not.toContain('recognize_list_unassigned_faces');
       });
 
       it('stays off when detection fails and every other tool registers', async () => {
@@ -304,6 +305,7 @@ describe('tool-registry', () => {
         const names = flatToolNames(result);
         expect(names).toContain('recognize_list_face_clusters');
         expect(names).toContain('recognize_get_file_faces');
+        expect(names).toContain('recognize_list_unassigned_faces');
       });
 
       it('stays off for an anonymous request after an admin saw the app installed', async () => {
