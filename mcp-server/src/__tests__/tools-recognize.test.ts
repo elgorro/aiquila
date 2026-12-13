@@ -279,9 +279,11 @@ describe('Recognize Tools', () => {
 
   describe('recognize_get_file_faces', () => {
     it('should list detections with cluster titles', async () => {
+      // Upstream marks a rejected or unassigned detection with clusterId -1
+      // (FaceDetectionMapper::findRejectedByUserId), never with null here
       const detections =
         '[{&quot;id&quot;:345,&quot;userId&quot;:&quot;admin&quot;,&quot;fileId&quot;:101,&quot;x&quot;:10,&quot;y&quot;:20,&quot;height&quot;:30,&quot;width&quot;:40,&quot;clusterId&quot;:12,&quot;title&quot;:&quot;Alice&quot;},' +
-        '{&quot;id&quot;:346,&quot;userId&quot;:&quot;admin&quot;,&quot;fileId&quot;:101,&quot;x&quot;:50,&quot;y&quot;:60,&quot;height&quot;:70,&quot;width&quot;:80,&quot;clusterId&quot;:null,&quot;title&quot;:null}]';
+        '{&quot;id&quot;:346,&quot;userId&quot;:&quot;admin&quot;,&quot;fileId&quot;:101,&quot;x&quot;:50,&quot;y&quot;:60,&quot;height&quot;:70,&quot;width&quot;:80,&quot;clusterId&quot;:-1,&quot;title&quot;:null}]';
       mockFetchCalDAV.mockResolvedValue(mockResponse(207, fileResponse(detections)));
 
       const { recognizeTools } = await import('../tools/apps/recognize.js');
