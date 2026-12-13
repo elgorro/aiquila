@@ -41,12 +41,21 @@ themselves: upstream gates the faces WebDAV API deliberately
 ([nextcloud/recognize#1493](https://github.com/nextcloud/recognize/issues/1493)).
 On such a server `recognize_list_face_clusters`,
 `recognize_get_face_cluster` and `recognize_rename_face_cluster` fail with a
-message explaining the situation. An instance admin can allow regular clients
-through the app's `require_api_key` config value:
+message explaining the situation.
+
+Lifting the gate is an instance-level decision, not an AIquila setting, and it
+is a trade-off rather than a fix: setting the app's `require_api_key` config
+value to false
 
 ```
 occ config:app:set --value false recognize require_api_key
 ```
+
+opens the faces API to **every** WebDAV client on the instance, not just
+AIquila — any app, script or person that can sign in could then walk the face
+clusters of their own account. An admin who wants these tools can weigh that
+against the alternatives: keeping the gate and going without them, or reading
+faces only through clients the instance already trusts.
 
 The gate covers every method, renaming included. `recognize_get_file_faces`
 is unaffected by the key: the `nc:face-detections` property is served on the

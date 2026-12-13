@@ -62,8 +62,10 @@ function apiKeyRequired(what: string) {
     `${what}: this Recognize server requires an API key for its WebDAV API. ` +
       'Since Recognize 12.0.0, requests under /remote.php/dav/recognize must carry a ' +
       'server-minted X-Recognize-Api-Key header, which external clients cannot obtain ' +
-      'themselves (nextcloud/recognize issue #1493). An instance admin can allow regular ' +
-      'clients by running: occ config:app:set --value false recognize require_api_key'
+      'themselves (nextcloud/recognize issue #1493). One way through is an instance-level ' +
+      "decision: setting the app's require_api_key config value to false lifts the gate " +
+      'for every WebDAV client on the instance, not just this one, so it is a choice to ' +
+      'weigh rather than a fix.'
   );
 }
 

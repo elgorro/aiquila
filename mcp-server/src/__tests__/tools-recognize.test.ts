@@ -114,7 +114,7 @@ describe('Recognize Tools', () => {
       expect(result.content[0].text).toContain('No face clusters found');
     });
 
-    it('should translate the API-key 403 into the admin fix', async () => {
+    it('should explain the API-key 403 and what lifting the gate opens', async () => {
       mockFetchCalDAV.mockResolvedValue(
         mockResponse(
           403,
@@ -128,9 +128,8 @@ describe('Recognize Tools', () => {
       const result = await tool.handler({});
 
       expect(result.isError).toBe(true);
-      expect(result.content[0].text).toContain(
-        'occ config:app:set --value false recognize require_api_key'
-      );
+      expect(result.content[0].text).toContain("the app's require_api_key config value");
+      expect(result.content[0].text).toContain('every WebDAV client on the instance');
     });
 
     it('should report when the DAV collection is missing', async () => {
@@ -236,7 +235,7 @@ describe('Recognize Tools', () => {
       expect(result.content[0].text).toContain('Face cluster not found: Nobody');
     });
 
-    it('should translate the API-key 403 into the admin fix', async () => {
+    it('should explain the API-key 403 and what lifting the gate opens', async () => {
       mockFetchCalDAV.mockResolvedValue(
         mockResponse(403, 'You must provide a valid X-Recognize-Api-Key', 'Forbidden')
       );
@@ -414,7 +413,7 @@ describe('Recognize Tools', () => {
       expect(result.content[0].text).toContain('A cluster named "Alice" already exists.');
     });
 
-    it('should translate the API-key 403 into the admin fix', async () => {
+    it('should explain the API-key 403 and what lifting the gate opens', async () => {
       mockFetchCalDAV.mockResolvedValue(
         mockResponse(403, 'You must provide a valid X-Recognize-Api-Key', 'Forbidden')
       );
@@ -424,9 +423,8 @@ describe('Recognize Tools', () => {
       const result = await tool.handler({ name: '5', newName: 'Alice' });
 
       expect(result.isError).toBe(true);
-      expect(result.content[0].text).toContain(
-        'occ config:app:set --value false recognize require_api_key'
-      );
+      expect(result.content[0].text).toContain("the app's require_api_key config value");
+      expect(result.content[0].text).toContain('every WebDAV client on the instance');
     });
 
     it('should handle a missing cluster', async () => {
