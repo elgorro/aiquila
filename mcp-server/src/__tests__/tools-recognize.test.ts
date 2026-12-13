@@ -621,4 +621,233 @@ describe('Recognize Tools', () => {
       expect(result.content[0].text).toContain('Error renaming face cluster "5"');
     });
   });
+
+  // -------------------------------------------------------------------------
+  // recognize_merge_face_clusters
+  // -------------------------------------------------------------------------
+
+  describe('recognize_merge_face_clusters', () => {
+    it('should move every photo into the target and delete the emptied source', async () => {
+      const listXml = multistatus(
+        photoResponse('345-IMG 1.jpg', { fileId: '101', file: 'IMG 1.jpg' }) +
+          photoResponse('346-IMG_2.jpg', { fileId: '102', file: 'IMG_2.jpg' }),
+        `${FACES_ROOT}Alice/`
+      );
+      const emptyXml = multistatus('', `${FACES_ROOT}Alice/`);
+      mockFetchCalDAV
+        .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
+        .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
+        .mockResolvedValueOnce(mockResponse(207, emptyXml))
+        .mockResolvedValueOnce(mockResponse(204, '', 'No Content'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      expect(result.content[0].text).toContain(
+        'Merged "Alice" into "Bob": 2 photo(s) moved, source cluster deleted.'
+      );
+      // One MOVE per photo, from the source to the target, encoded as DAV segments
+      expect(mockFetchCalDAV).toHaveBeenCalledWith(
+        'https://cloud.example.com/remote.php/dav/recognize/admin/faces/Alice/345-IMG%201.jpg',
+        {
+          method: 'MOVE',
+          headers: {
+            Destination:
+              'https://cloud.example.com/remote.php/dav/recognize/admin/faces/Bob/345-IMG%201.jpg',
+            Overwrite: 'F',
+          },
+        }
+      );
+      expect(mockFetchCalDAV).toHaveBeenCalledWith(
+        'https://cloud.example.com/remote.php/dav/recognize/admin/faces/Alice/346-IMG_2.jpg',
+        {
+          method: 'MOVE',
+          headers: {
+            Destination:
+              'https://cloud.example.com/remote.php/dav/recognize/admin/faces/Bob/346-IMG_2.jpg',
+            Overwrite: 'F',
+          },
+        }
+      );
+      // The source cluster is deleted only after the empty re-read
+      expect(mockFetchCalDAV).toHaveBeenLastCalledWith(
+        'https://cloud.example.com/remote.php/dav/recognize/admin/faces/Alice',
+        { method: 'DELETE' }
+      );
+    });
+
+    it('should delete an already-empty source without moving anything', async () => {
+      mockFetchCalDAV
+        .mockResolvedValueOnce(mockResponse(207, multistatus('', `${FACES_ROOT}Alice/`)))
+        .mockResolvedValueOnce(mockResponse(204, '', 'No Content'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      expect(result.content[0].text).toContain(
+        '"Alice" was already empty; the cluster was deleted.'
+      );
+      expect(mockFetchCalDAV).toHaveBeenCalledTimes(2);
+    });
+
+    it('should keep the source cluster when a move fails', async () => {
+      const listXml = multistatus(
+        photoResponse('345-IMG_1.jpg', { fileId: '101', file: 'IMG_1.jpg' }) +
+          photoResponse('346-IMG_2.jpg', { fileId: '102', file: 'IMG_2.jpg' }),
+        `${FACES_ROOT}Alice/`
+      );
+      const stillOne = multistatus(
+        photoResponse('346-IMG_2.jpg', { fileId: '102', file: 'IMG_2.jpg' }),
+        `${FACES_ROOT}Alice/`
+      );
+      mockFetchCalDAV
+        .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
+        .mockResolvedValueOnce(mockResponse(507, 'Insufficient storage', 'Insufficient Storage'))
+        .mockResolvedValueOnce(mockResponse(207, stillOne));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      const out = result.content[0].text as string;
+      expect(result.isError).toBe(true);
+      expect(out).toContain('Merge incomplete: 1 of 2 photo(s) moved to "Bob"');
+      expect(out).toContain('The source cluster "Alice" was kept with 1 photo(s) still in it');
+      expect(out).toContain('Failed to move:');
+      expect(out).toContain('- 346-IMG_2.jpg: 507');
+      // The source was never deleted
+      const methods = mockFetchCalDAV.mock.calls.map((c) => (c[1] as { method?: string }).method);
+      expect(methods).not.toContain('DELETE');
+    });
+
+    it('should keep the source when the empty re-read still shows photos', async () => {
+      const listXml = multistatus(
+        photoResponse('345-IMG_1.jpg', { fileId: '101', file: 'IMG_1.jpg' }),
+        `${FACES_ROOT}Alice/`
+      );
+      const stillOne = multistatus(
+        photoResponse('345-IMG_1.jpg', { fileId: '101', file: 'IMG_1.jpg' }),
+        `${FACES_ROOT}Alice/`
+      );
+      mockFetchCalDAV
+        .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
+        .mockResolvedValueOnce(mockResponse(207, stillOne));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('was kept with 1 photo(s) still in it');
+      const methods = mockFetchCalDAV.mock.calls.map((c) => (c[1] as { method?: string }).method);
+      expect(methods).not.toContain('DELETE');
+    });
+
+    it('should keep the source when the empty re-read fails', async () => {
+      const listXml = multistatus(
+        photoResponse('345-IMG_1.jpg', { fileId: '101', file: 'IMG_1.jpg' }),
+        `${FACES_ROOT}Alice/`
+      );
+      mockFetchCalDAV
+        .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(mockResponse(201, '', 'Created'))
+        .mockResolvedValueOnce(mockResponse(500, 'Server error', 'Internal Server Error'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('could not be re-read to confirm it is empty');
+      const methods = mockFetchCalDAV.mock.calls.map((c) => (c[1] as { method?: string }).method);
+      expect(methods).not.toContain('DELETE');
+    });
+
+    it('should stop at the API-key gate mid-merge and keep the source', async () => {
+      const listXml = multistatus(
+        photoResponse('345-IMG_1.jpg', { fileId: '101', file: 'IMG_1.jpg' }) +
+          photoResponse('346-IMG_2.jpg', { fileId: '102', file: 'IMG_2.jpg' }),
+        `${FACES_ROOT}Alice/`
+      );
+      mockFetchCalDAV
+        .mockResolvedValueOnce(mockResponse(207, listXml))
+        .mockResolvedValueOnce(
+          mockResponse(403, 'You must provide a valid X-Recognize-Api-Key', 'Forbidden')
+        );
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('0 of 2 photo(s) moved');
+      expect(result.content[0].text).toContain("the app's require_api_key config value");
+      const methods = mockFetchCalDAV.mock.calls.map((c) => (c[1] as { method?: string }).method);
+      expect(methods).not.toContain('DELETE');
+    });
+
+    it('should reject a merge of a cluster into itself', async () => {
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Alice' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('same cluster');
+      expect(mockFetchCalDAV).not.toHaveBeenCalled();
+    });
+
+    it('should reject names with a slash or empty names', async () => {
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+
+      const slash = await tool.handler({ source: 'Al/ice', target: 'Bob' });
+      expect(slash.isError).toBe(true);
+      expect(slash.content[0].text).toContain('cannot contain');
+
+      const empty = await tool.handler({ source: '', target: 'Bob' });
+      expect(empty.isError).toBe(true);
+      expect(empty.content[0].text).toContain('Provide both');
+      expect(mockFetchCalDAV).not.toHaveBeenCalled();
+    });
+
+    it('should report a missing source cluster', async () => {
+      mockFetchCalDAV.mockResolvedValue(mockResponse(404, 'Not found', 'Not Found'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Nobody', target: 'Bob' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Face cluster not found: Nobody');
+    });
+
+    it('should explain the API-key 403 on the initial listing', async () => {
+      mockFetchCalDAV.mockResolvedValue(
+        mockResponse(403, 'You must provide a valid X-Recognize-Api-Key', 'Forbidden')
+      );
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("the app's require_api_key config value");
+    });
+
+    it('should handle request errors', async () => {
+      mockFetchCalDAV.mockRejectedValue(new Error('fetch failed'));
+
+      const { recognizeTools } = await import('../tools/apps/recognize.js');
+      const tool = recognizeTools.find((t) => t.name === 'recognize_merge_face_clusters')!;
+      const result = await tool.handler({ source: 'Alice', target: 'Bob' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Error merging "Alice" into "Bob"');
+    });
+  });
 });

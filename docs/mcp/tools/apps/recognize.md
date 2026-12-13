@@ -2,10 +2,11 @@
 
 Access to the face data the Recognize app has already computed: the face
 clusters (groups of photos showing the same person), the photos in each
-cluster, and the faces Recognize detected in a single file — plus the one
-write operation that makes the rest usable, naming a cluster. The tools never
-classify anything and never download a photo; they only read (and rename
-through) the index Recognize built.
+cluster, the faces Recognize detected in a single file, and the faces that
+sit outside every cluster — plus the two write operations that make the
+rest usable, naming a cluster and merging two clusters of the same person.
+The tools never classify anything and never download a photo; they only read
+(and reshape) the index Recognize built.
 
 Written against the Recognize 13.2.1 source.
 
@@ -40,9 +41,9 @@ a server-minted `X-Recognize-Api-Key` header. External clients cannot mint one
 themselves: upstream gates the faces WebDAV API deliberately
 ([nextcloud/recognize#1493](https://github.com/nextcloud/recognize/issues/1493)).
 On such a server `recognize_list_face_clusters`,
-`recognize_get_face_cluster`, `recognize_list_unassigned_faces` and
-`recognize_rename_face_cluster` fail with a
-message explaining the situation.
+`recognize_get_face_cluster`, `recognize_list_unassigned_faces`,
+`recognize_rename_face_cluster` and `recognize_merge_face_clusters` fail with
+a message explaining the situation.
 
 Lifting the gate is an instance-level decision, not an AIquila setting, and it
 is a trade-off rather than a fix: setting the app's `require_api_key` config
@@ -165,16 +166,48 @@ name already exists, the cluster was not found, the API key gate).
 Ask Claude: "Rename cluster 5 to Alice"
 ```
 
+---
+
+### recognize_merge_face_clusters
+
+Merge two clusters that hold photos of the same person: every face detection
+moves from the source cluster to the target, and the emptied source cluster
+is deleted. The target keeps its name and its photos. This is the fix for
+Recognize's most common mistake, the same person split across two groups.
+
+**What it does to the data:** one MOVE per photo — the same WebDAV calls the
+Photos app's "Merge with a different person" makes — reattaches each face
+detection to the target cluster, then a DELETE removes the now-empty source.
+A merge that cannot move everything reports exactly what moved and what
+failed and keeps the source cluster: the source is deleted only after a
+re-read confirms it holds no photos. Upstream itself is built so that a
+deleted cluster's leftover detections land in the unassigned faces, not in
+the void.
+
+**Parameters:**
+- `source` (string, required): Cluster to merge away; its photos move and it is deleted once empty
+- `target` (string, required): Cluster that receives the photos and keeps its name
+
+**Returns:**
+How many photos moved and that the source cluster was deleted, or the exact
+state of an incomplete merge: what moved, what failed and why, and that the
+source cluster was kept.
+
+**Example Usage:**
+```
+Ask Claude: "Merge the cluster 'Alice 2' into 'Alice'"
+```
+
 ## Limitations
 
-- Moving a face detection between clusters, assigning an unassigned face,
-  deleting a cluster and creating an empty one are not exposed; renaming a
-  cluster is the only write operation.
+- Moving a single face detection between clusters, assigning an unassigned
+  face, and creating an empty cluster are not exposed; renaming a cluster and
+  merging two clusters are the write operations.
 - Cluster names cannot contain `/` (they are the cluster's URL segment).
 - A new cluster name cannot be purely numeric: an unnamed cluster is already
   listed under its numeric ID, so a numeric title would be ambiguous.
-- On servers where Recognize requires its API key (see above), the three
-  tools that hit the faces collections — the rename included — only work
+- On servers where Recognize requires its API key (see above), the tools that
+  hit the faces collections — the rename and the merge included — only work
   once an admin has allowed regular clients.
 
 ## References

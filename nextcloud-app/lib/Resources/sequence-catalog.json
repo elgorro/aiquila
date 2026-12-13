@@ -7656,6 +7656,35 @@
    }
   },
   {
+   "name": "recognize_merge_face_clusters",
+   "title": "Merge Face Clusters",
+   "category": "recognize",
+   "description": "Merge two face clusters that hold photos of the same person: every face detection moves from the source cluster to the target, and only once the source is confirmed empty is it deleted. The target keeps its name and its photos. A merge that cannot move everything reports what moved, what failed, an…",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "source": {
+      "type": "string",
+      "description": "Cluster to merge away: its photos move and it is deleted once empty"
+     },
+     "target": {
+      "type": "string",
+      "description": "Cluster that receives the photos and keeps its name"
+     }
+    },
+    "required": [
+     "source",
+     "target"
+    ]
+   }
+  },
+  {
    "name": "talk_list_conversations",
    "title": "List Talk Conversations",
    "category": "talk",

@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { fetchCalDAV, nsTagContent, decodeXmlEntities } from '../../client/caldav.js';
-import { davFilePath, davPath, lastHrefSegment } from '../dav-utils.js';
+import { davFilePath, davPath, davSegment, lastHrefSegment } from '../dav-utils.js';
 import { getNextcloudConfig } from '../types.js';
 
 /**
@@ -10,8 +10,9 @@ import { getNextcloudConfig } from '../types.js';
  *
  * Read access to the face data the Recognize app has already computed — the
  * face clusters (groups of photos of the same person), the photos in a
- * cluster, and the faces Recognize detected in a single file — plus the one
- * write operation that makes those reads usable: naming a cluster.
+ * cluster, the faces Recognize detected in a single file, and the faces that
+ * sit outside every cluster — plus the two write operations that make the
+ * reads usable: naming a cluster and merging two clusters of the same person.
  *
  * Recognize has no REST API for faces. It exposes them through WebDAV
  * collections under /remote.php/dav/recognize/<user>/faces, plus an
@@ -506,6 +507,141 @@ export const recognizeRenameFaceClusterTool = {
 };
 
 // ---------------------------------------------------------------------------
+// recognize_merge_face_clusters
+// ---------------------------------------------------------------------------
+
+export const recognizeMergeFaceClustersTool = {
+  name: 'recognize_merge_face_clusters',
+  title: 'Merge Face Clusters',
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  description:
+    'Merge two face clusters that hold photos of the same person: every face detection moves from the source cluster to the target, and only once the source is confirmed empty is it deleted. The target keeps its name and its photos. A merge that cannot move everything reports what moved, what failed, and keeps the source cluster.',
+  inputSchema: z.object({
+    source: z
+      .string()
+      .describe('Cluster to merge away: its photos move and it is deleted once empty'),
+    target: z.string().describe('Cluster that receives the photos and keeps its name'),
+  }),
+  handler: async (args: { source: string; target: string }) => {
+    try {
+      if (args.source.trim() === '' || args.target.trim() === '') {
+        return error('Provide both the source and the target cluster.');
+      }
+      if (args.source.includes('/') || args.target.includes('/')) {
+        return error('Cluster names cannot contain "/".');
+      }
+      if (args.source === args.target) {
+        return error('The source and the target are the same cluster.');
+      }
+
+      const config = getNextcloudConfig();
+      const sourceUrl = `${config.url}${davPath('recognize', config.user, 'faces', args.source)}`;
+      const targetUrl = `${config.url}${davPath('recognize', config.user, 'faces', args.target)}`;
+      const sourcePath = new URL(sourceUrl).pathname;
+
+      // A merge is a MOVE of every photo from one cluster into the other,
+      // then a DELETE of the emptied source — the same WebDAV calls the
+      // Photos app's "Merge with a different person" makes.
+      const list = await recognizePropfind(sourceUrl, FACE_PHOTO_PROPFIND, '1');
+      if (list.status === 403 && list.xml.includes('X-Recognize-Api-Key')) {
+        return apiKeyRequired(`Error merging "${args.source}" into "${args.target}"`);
+      }
+      if (list.status === 404) {
+        return error(`Face cluster not found: ${args.source}`);
+      }
+      if (list.status !== 207 && list.status !== 200) {
+        return error(
+          `Error merging face clusters: Recognize DAV API answered ${list.status}. Is the Recognize app installed and enabled?`
+        );
+      }
+
+      const photoNames = parseResponses(list.xml)
+        .filter((r) => !isQueriedCollection(r, sourcePath))
+        .map((r) => lastHrefSegment(hrefOf(r)));
+
+      if (photoNames.length === 0) {
+        const del = await fetchCalDAV(sourceUrl, { method: 'DELETE' });
+        if (!del.ok) {
+          return error(
+            `"${args.source}" was already empty, but deleting it failed: ${del.status} ${del.statusText}.`
+          );
+        }
+        return text(`"${args.source}" was already empty; the cluster was deleted.`);
+      }
+
+      const failures: string[] = [];
+      let moved = 0;
+      for (const photo of photoNames) {
+        const move = await fetchCalDAV(`${sourceUrl}/${davSegment(photo)}`, {
+          method: 'MOVE',
+          headers: {
+            Destination: `${targetUrl}/${davSegment(photo)}`,
+            Overwrite: 'F',
+          },
+        });
+        if (move.status >= 200 && move.status < 300) {
+          moved++;
+          continue;
+        }
+        if (move.status === 403) {
+          const body = await move.text();
+          if (body.includes('X-Recognize-Api-Key')) {
+            return apiKeyRequired(
+              `Merge incomplete: ${moved} of ${photoNames.length} photo(s) moved to "${args.target}" before the gate stopped it`
+            );
+          }
+          failures.push(`${photo}: ${body.trim() || move.statusText}`);
+          continue;
+        }
+        failures.push(`${photo}: ${move.status} ${move.statusText}`);
+      }
+
+      // Never delete a cluster that still holds photos: re-read it and only
+      // delete on a confirmed empty listing.
+      const verify = await recognizePropfind(sourceUrl, FACE_PHOTO_PROPFIND, '1');
+      let remaining = -1;
+      if (verify.status === 207 || verify.status === 200) {
+        remaining = parseResponses(verify.xml).filter(
+          (r) => !isQueriedCollection(r, sourcePath)
+        ).length;
+      }
+
+      if (failures.length > 0 || remaining !== 0) {
+        const detail =
+          failures.length > 0
+            ? `Failed to move:\n${failures.map((f) => `- ${f}`).join('\n')}`
+            : `The source cluster could not be re-read to confirm it is empty (status ${verify.status}).`;
+        return error(
+          `Merge incomplete: ${moved} of ${photoNames.length} photo(s) moved to "${args.target}". ` +
+            `The source cluster "${args.source}" was kept${
+              remaining > 0 ? ` with ${remaining} photo(s) still in it` : ''
+            }. ${detail}`
+        );
+      }
+
+      const del = await fetchCalDAV(sourceUrl, { method: 'DELETE' });
+      if (!del.ok) {
+        return error(
+          `All ${moved} photo(s) moved to "${args.target}", but deleting the emptied source cluster failed: ` +
+            `${del.status} ${del.statusText}. The empty cluster still exists, hidden from listings.`
+        );
+      }
+
+      return text(
+        `Merged "${args.source}" into "${args.target}": ${moved} photo(s) moved, source cluster deleted.`
+      );
+    } catch (err) {
+      return wrapError(`merging "${args.source}" into "${args.target}"`, err);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Export
 // ---------------------------------------------------------------------------
 
@@ -515,4 +651,5 @@ export const recognizeTools = [
   recognizeGetFileFacesTool,
   recognizeListUnassignedFacesTool,
   recognizeRenameFaceClusterTool,
+  recognizeMergeFaceClustersTool,
 ];
