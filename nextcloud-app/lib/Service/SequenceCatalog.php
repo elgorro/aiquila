@@ -11,7 +11,7 @@ namespace OCA\AIquila\Service;
  * and committed here, so the app can edit and validate sequences without
  * reaching the MCP server.
  *
- * @psalm-type AIquilaCatalogTool = array{name: string, title: string, category: string, description: string, annotations: array{readOnlyHint: bool, destructiveHint: bool, idempotentHint: bool, openWorldHint: bool}, inputSchema: array<string, mixed>}
+ * @psalm-type AIquilaCatalogTool = array{name: string, title: string, category: string, description: string, annotations: array{readOnlyHint: bool, destructiveHint: bool, idempotentHint: bool, openWorldHint: bool}, inputSchema: array<string, mixed>, optIn?: string}
  * @psalm-type AIquilaCatalogBuiltin = array{slug: string, title: string, description: string, inputs: list<array<string, mixed>>, steps: list<array<string, mixed>>, pinned: bool}
  */
 class SequenceCatalog {

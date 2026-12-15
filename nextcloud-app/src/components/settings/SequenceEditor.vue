@@ -136,6 +136,9 @@
 						</template>
 					</NcButton>
 				</div>
+				<NcNoteCard v-if="optInOf(step)" type="warning" class="seq-editor__opt-in">
+					{{ t('aiquila', 'Only available when the admin sets {variable} on the MCP server. Without it, this step is skipped and reported when the sequence runs.', { variable: `${optInOf(step)}=true` }) }}
+				</NcNoteCard>
 				<div v-for="arg in argumentsOf(step)" :key="arg.name" class="seq-editor__arg">
 					<NcTextField
 						v-model="step.args[arg.name]"
@@ -365,6 +368,11 @@ export default {
 	},
 
 	methods: {
+		/** The variable the step's tool needs, for a tool from an opt-in category. */
+		optInOf(step) {
+			return this.toolsByName[step.tool]?.optIn || ''
+		},
+
 		t,
 		addInput() {
 			this.form.inputs.push({ key: ++uid, name: '', type: 'string', required: false, description: '', defaultText: '' })

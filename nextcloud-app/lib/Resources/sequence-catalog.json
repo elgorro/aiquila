@@ -7553,7 +7553,8 @@
    "inputSchema": {
     "type": "object",
     "properties": {}
-   }
+   },
+   "optIn": "MCP_FACE_TOOLS_ENABLED"
   },
   {
    "name": "recognize_get_face_cluster",
@@ -7577,7 +7578,8 @@
     "required": [
      "name"
     ]
-   }
+   },
+   "optIn": "MCP_FACE_TOOLS_ENABLED"
   },
   {
    "name": "recognize_get_file_faces",
@@ -7601,7 +7603,8 @@
     "required": [
      "path"
     ]
-   }
+   },
+   "optIn": "MCP_FACE_TOOLS_ENABLED"
   },
   {
    "name": "recognize_list_unassigned_faces",
@@ -7624,7 +7627,8 @@
       "maximum": 500
      }
     }
-   }
+   },
+   "optIn": "MCP_FACE_TOOLS_ENABLED"
   },
   {
    "name": "recognize_rename_face_cluster",
@@ -7653,7 +7657,8 @@
      "name",
      "newName"
     ]
-   }
+   },
+   "optIn": "MCP_FACE_TOOLS_ENABLED"
   },
   {
    "name": "recognize_merge_face_clusters",
@@ -7682,7 +7687,8 @@
      "source",
      "target"
     ]
-   }
+   },
+   "optIn": "MCP_FACE_TOOLS_ENABLED"
   },
   {
    "name": "talk_list_conversations",

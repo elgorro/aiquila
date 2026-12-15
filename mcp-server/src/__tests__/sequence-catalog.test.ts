@@ -29,4 +29,14 @@ describe('sequence-catalog.json', () => {
     expect(names).toEqual(expected);
     for (const t of catalog.tools) expect(t.inputSchema.type).toBe('object');
   });
+
+  it('names the variable an opt-in category needs, on its tools only', () => {
+    const catalog = buildCatalog();
+    const recognize = catalog.tools.filter((t) => t.category === 'recognize');
+    expect(recognize.length).toBeGreaterThan(0);
+    for (const t of recognize) expect(t.optIn).toBe('MCP_FACE_TOOLS_ENABLED');
+    for (const t of catalog.tools.filter((t) => t.category !== 'recognize')) {
+      expect(t).not.toHaveProperty('optIn');
+    }
+  });
 });

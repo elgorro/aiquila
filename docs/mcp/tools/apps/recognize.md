@@ -42,12 +42,11 @@ faces collection (see `recognize_rename_face_cluster`); the merge is one MOVE
 per photo into the other cluster's collection followed by a DELETE of the
 emptied source (see `recognize_merge_face_clusters`).
 
-One limit of the opt-in: it gates the tools, not their catalogue entry. The
-sequence catalogue (`nextcloud-app/lib/Resources/sequence-catalog.json`) lists
-every tool whatever `MCP_FACE_TOOLS_ENABLED` says, so the Nextcloud app's
-sequence editor will accept `recognize_*` steps; at run time a step whose
-tool is not registered is skipped and reported. The catalogue carries tool
-metadata only — no face data is involved.
+The [sequence catalogue](sequences.md#catalog) is generated at build time, so
+it lists the `recognize_*` tools whatever `MCP_FACE_TOOLS_ENABLED` says. It
+marks them as opt-in, and the Nextcloud app's sequence editor warns on such a
+step; at run time a step whose tool is not registered is skipped and reported.
+The catalogue carries tool metadata only — no face data is involved.
 
 ### The Recognize API key
 

@@ -120,6 +120,11 @@ export const TOOL_REGISTRY: ToolSetEntry[] = [
 - `appIds` are the real Nextcloud app ids (they need not match the category — `talk`
   maps to `['spreed']`). The category registers when **any** of them is enabled, and
   `appIds: null` means always.
+- `optIn` (optional) names an environment variable that must be `true` before the
+  category registers at all, through app detection or `MCP_TOOLS`. Use it only for
+  especially sensitive data, as [Recognize](../tools/apps/recognize.md) does with
+  `MCP_FACE_TOOLS_ENABLED`, and document the variable like any other. The sequence
+  catalogue carries it, so the sequence editor can warn.
 - `tool-registry.test.ts` enforces the invariants across every module: unique category
   and tool names, a tool name of at most 64 characters, a non-empty `title` that differs
   from `name`, never both `readOnlyHint` and `destructiveHint`, and `idempotentHint` on
