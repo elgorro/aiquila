@@ -8,7 +8,8 @@ rest usable, naming a cluster and merging two clusters of the same person.
 The tools never classify anything and never download a photo; they only read
 (and reshape) the index Recognize built.
 
-Written against the Recognize 13.2.1 source.
+Written against the Recognize 13.2.1 source and tested against Recognize 13.2.1 on
+Nextcloud 35.0.3.
 
 ## Prerequisites
 
@@ -19,6 +20,13 @@ Written against the Recognize 13.2.1 source.
   biometric data, and every call shares person names, file paths and GPS
   positions with the AI provider behind the client, so installing Recognize
   alone never exposes the face tools
+- The switch covers Recognize's face index: a structured record of who
+  appears in which file, when and where. Photos themselves are files: with the
+  files tools on, `get_file_content` can send one to the model like any other
+  file. That line is deliberate. A photo becomes biometric data only once it is
+  processed to identify people (GDPR Recital 51), which is what Recognize's
+  clusters do, and someone who turns on the files tools expects files to reach
+  the model, while Recognize is often installed only for a private photo library
 - Recognize publishes neither a capability nor a navigation entry, so its
   tools stay listed for every account when the category is enabled; a call
   reports the app missing when it is not there
@@ -34,12 +42,11 @@ faces collection (see `recognize_rename_face_cluster`); the merge is one MOVE
 per photo into the other cluster's collection followed by a DELETE of the
 emptied source (see `recognize_merge_face_clusters`).
 
-One limit of the opt-in: it gates the tools, not their catalogue entry. The
-sequence catalogue (`nextcloud-app/lib/Resources/sequence-catalog.json`) lists
-every tool whatever `MCP_FACE_TOOLS_ENABLED` says, so the Nextcloud app's
-sequence editor will accept `recognize_*` steps; at run time a step whose
-tool is not registered is skipped and reported. The catalogue carries tool
-metadata only — no face data is involved.
+The [sequence catalogue](sequences.md#catalog) is generated at build time, so
+it lists the `recognize_*` tools whatever `MCP_FACE_TOOLS_ENABLED` says. It
+marks them as opt-in, and the Nextcloud app's sequence editor warns on such a
+step; at run time a step whose tool is not registered is skipped and reported.
+The catalogue carries tool metadata only — no face data is involved.
 
 ### The Recognize API key
 
@@ -217,6 +224,10 @@ Ask Claude: "Merge the cluster 'Alice 2' into 'Alice'"
 - Cluster names cannot contain `/` (they are the cluster's URL segment).
 - A new cluster name cannot be purely numeric: an unnamed cluster is already
   listed under its numeric ID, so a numeric title would be ambiguous.
+- Recognize builds clusters only once an account has at least 120 face
+  detections (`FaceClusterAnalyzer::MIN_DATASET_SIZE` at 13.2.1). Below that,
+  every face stays unassigned: `recognize_list_face_clusters` lists nothing and
+  `recognize_list_unassigned_faces` holds them all.
 - On servers where Recognize requires its API key (see above), the tools that
   hit the faces collections — the rename and the merge included — only work
   once an admin has allowed regular clients.

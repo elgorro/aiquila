@@ -96,10 +96,15 @@ function tagContent(xml: string, localName: string): string {
   return match ? decodeXmlEntities(match[1].trim()) : '';
 }
 
-/** The user-visible path behind a Recognize realpath (`admin/files/Photos/x.jpg`). */
+/**
+ * The user-visible path behind a Recognize realpath. Recognize serves the node
+ * path (`$node->getFile()->getPath()`, PropFindPlugin at v13.2.1), which starts
+ * with a slash: `/admin/files/Photos/x.jpg` becomes `/Photos/x.jpg`.
+ */
 function userPath(realpath: string, file: string, user: string): string {
-  const prefix = `${user}/files/`;
-  return realpath.startsWith(prefix) ? realpath.slice(prefix.length - 1) : file ? `/${file}` : '';
+  const prefix = `/${user}/files/`;
+  const path = realpath.startsWith('/') ? realpath : `/${realpath}`;
+  return path.startsWith(prefix) ? path.slice(prefix.length - 1) : file ? `/${file}` : '';
 }
 
 /** The lines under a face photo: date taken and GPS when the metadata exists. */

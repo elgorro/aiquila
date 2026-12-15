@@ -69,6 +69,12 @@ interface ToolSetEntry {
   appIds: string[] | null;
   /** The tool array */
   tools: ToolArray;
+  /**
+   * Environment variable that must be `true` before the category registers at
+   * all, through app detection or MCP_TOOLS. For categories that handle
+   * especially sensitive data; the sequence catalogue carries it too.
+   */
+  optIn?: string;
 }
 
 /**
@@ -114,9 +120,15 @@ export const TOOL_REGISTRY: ToolSetEntry[] = [
   { category: 'cookbook', appIds: ['cookbook'], tools: cookbookTools },
   { category: 'maps', appIds: ['maps'], tools: mapsTools },
   { category: 'photos', appIds: ['photos'], tools: photosTools },
-  // Opt-in on top of the app id: registering also requires
-  // MCP_FACE_TOOLS_ENABLED=true (faceToolsEnabled above).
-  { category: 'recognize', appIds: ['recognize'], tools: recognizeTools },
+  // Face data is biometric data (GDPR Art. 9): every call hands person names,
+  // file paths and GPS positions to the AI provider behind the client, so the
+  // admin opts in on top of the app being installed.
+  {
+    category: 'recognize',
+    appIds: ['recognize'],
+    tools: recognizeTools,
+    optIn: 'MCP_FACE_TOOLS_ENABLED',
+  },
   { category: 'talk', appIds: ['spreed'], tools: talkTools },
   { category: 'circles', appIds: ['circles'], tools: circlesTools },
   { category: 'office', appIds: ['richdocuments'], tools: officeTools },
@@ -161,26 +173,19 @@ export const TOOL_REGISTRY: ToolSetEntry[] = [
 
 const ALL_CATEGORIES = new Set(TOOL_REGISTRY.map((e) => e.category));
 
-/**
- * Face data is biometric data (GDPR Art. 9): every call hands person names,
- * file paths and GPS positions to the AI provider behind the client. The
- * recognize category therefore never registers through app detection or
- * MCP_TOOLS alone — only when the admin opts in with this variable.
- */
-function faceToolsEnabled(): boolean {
-  return process.env.MCP_FACE_TOOLS_ENABLED === 'true';
+/** True when the entry needs no opt-in, or its opt-in variable is `true`. */
+function optedIn(entry: ToolSetEntry): boolean {
+  return !entry.optIn || process.env[entry.optIn] === 'true';
 }
 
 /**
- * The categories a request may register: the whole registry, minus the
- * recognize category unless it was opted into. Both the MCP_TOOLS whitelist
- * and app detection choose from this list, which is what keeps the recognize
- * tools off in every configuration but the opt-in.
+ * The categories a request may register: the whole registry, minus every
+ * opt-in category whose variable is not `true`. Both the MCP_TOOLS whitelist
+ * and app detection choose from this list, which is what keeps those tools
+ * off in every configuration but the opt-in.
  */
 function gatedRegistry(): ToolSetEntry[] {
-  return faceToolsEnabled()
-    ? TOOL_REGISTRY
-    : TOOL_REGISTRY.filter((entry) => entry.category !== 'recognize');
+  return TOOL_REGISTRY.filter(optedIn);
 }
 
 /**
@@ -434,17 +439,20 @@ export async function getFilteredToolSets(): Promise<ToolArray[]> {
   let toolSets: ToolArray[];
   let source: string;
   const registry = gatedRegistry();
-  if (mcpToolsFilter && !faceToolsEnabled()) {
+  if (mcpToolsFilter) {
     // A silent empty result here would leave the administrator guessing.
-    const askedForRecognize =
-      mcpToolsFilter.categories.has('recognize') ||
-      [...mcpToolsFilter.toolNames].some((name) => name.startsWith('recognize_'));
-    if (askedForRecognize) {
-      logger.warn(
-        { category: 'recognize' },
-        '[tools] MCP_TOOLS names the recognize tools, but MCP_FACE_TOOLS_ENABLED is not true, ' +
-          'so they are not registered. Set MCP_FACE_TOOLS_ENABLED=true to expose them.'
-      );
+    for (const entry of TOOL_REGISTRY) {
+      if (!entry.optIn || optedIn(entry)) continue;
+      const asked =
+        mcpToolsFilter.categories.has(entry.category) ||
+        entry.tools.some((t) => mcpToolsFilter.toolNames.has(t.name));
+      if (asked) {
+        logger.warn(
+          { category: entry.category },
+          `[tools] MCP_TOOLS names the ${entry.category} tools, but ${entry.optIn} is not true, ` +
+            `so they are not registered. Set ${entry.optIn}=true to expose them.`
+        );
+      }
     }
   }
   if (mcpToolsFilter) {

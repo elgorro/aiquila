@@ -172,8 +172,11 @@ sequence's inputs, plus `dryRun`. It returns the same result as `run_sequence`.
 
 The Nextcloud app validates and edits sequences without reaching the MCP server, using
 `nextcloud-app/lib/Resources/sequence-catalog.json`. That file lists every tool a step
-may call (category, annotations, input schema), the built-ins and the limits. It is
-generated from the tool registry:
+may call (category, annotations, input schema), the built-ins and the limits. A tool from
+an opt-in category, such as [Recognize](recognize.md), also names the variable that
+enables it (`optIn`), and the sequence editor warns on a step that uses one: without the
+variable, the step is skipped when the sequence runs. The file is generated from the tool
+registry:
 
 ```bash
 cd mcp-server && npm run catalog
