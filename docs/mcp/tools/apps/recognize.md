@@ -20,6 +20,13 @@ Nextcloud 35.0.3.
   biometric data, and every call shares person names, file paths and GPS
   positions with the AI provider behind the client, so installing Recognize
   alone never exposes the face tools
+- The switch covers Recognize's face index: a structured record of who
+  appears in which file, when and where. Photos themselves are files: with the
+  files tools on, `get_file_content` can send one to the model like any other
+  file. That line is deliberate. A photo becomes biometric data only once it is
+  processed to identify people (GDPR Recital 51), which is what Recognize's
+  clusters do, and someone who turns on the files tools expects files to reach
+  the model, while Recognize is often installed only for a private photo library
 - Recognize publishes neither a capability nor a navigation entry, so its
   tools stay listed for every account when the category is enabled; a call
   reports the app missing when it is not there
