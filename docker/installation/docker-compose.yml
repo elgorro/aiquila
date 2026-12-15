@@ -32,7 +32,7 @@ services:
 
   # Redis Cache
   redis:
-    image: redis:8.12.0-alpine
+    image: redis:8.12.2-alpine
     container_name: aiquila-redis
     restart: unless-stopped
     command: redis-server --appendonly yes
@@ -227,7 +227,7 @@ services:
 
   # Mailpit (Email Testing)
   mailpit:
-    image: axllent/mailpit:v1.34.1
+    image: axllent/mailpit:v1.35.0
     container_name: aiquila-mailpit
     restart: unless-stopped
     ports:
@@ -245,7 +245,7 @@ services:
 
   # Adminer (Database UI) — opt-in: `make up-tools` or `docker compose --profile tools up -d`
   adminer:
-    image: adminer:6.3.1
+    image: adminer:6.3.2
     container_name: aiquila-adminer
     profiles: ["tools"]
     restart: unless-stopped

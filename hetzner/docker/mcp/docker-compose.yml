@@ -117,7 +117,7 @@ services:
         max-file: "3"
 
   traefik:
-    image: traefik:v3.8.0
+    image: traefik:v3.8.2
     container_name: aiq-traefik
     restart: unless-stopped
     # Waits for the CrowdSec local API, so the bouncer has an API to ask from
@@ -159,7 +159,7 @@ services:
         max-file: "3"
 
   crowdsec:
-    image: crowdsecurity/crowdsec:v1.8.2
+    image: crowdsecurity/crowdsec:v1.8.3
     container_name: aiq-crowdsec
     restart: unless-stopped
     environment:
@@ -271,7 +271,7 @@ services:
 
   prometheus:
     profiles: [monitoring]
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     container_name: aiq-prometheus
     restart: unless-stopped
     volumes:
@@ -302,7 +302,7 @@ services:
 
   grafana:
     profiles: [monitoring]
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     container_name: aiq-grafana
     restart: unless-stopped
     environment:
