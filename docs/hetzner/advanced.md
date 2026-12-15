@@ -355,8 +355,8 @@ and what to expect from `rebuild`.
 
 The compose file also passes these server options through when you add them to
 `.env`: `MCP_REFRESH_TOKEN_TTL`, `MCP_CLIENT_UNUSED_TTL`, `MCP_CLIENT_IDLE_TTL`,
-`MCP_LAZY_AUTH`, `MCP_TOOLS`, `MCP_OCC_ALLOWLIST`, `MCP_MAX_FILE_SIZE`, `MCP_LOCALE`,
-`MCP_ALLOWED_HOSTS`, `MCP_CORS_ORIGINS` and the OpenBao variables. The full stack also
+`MCP_LAZY_AUTH`, `MCP_TOOLS`, `MCP_FACE_TOOLS_ENABLED`, `MCP_OCC_ALLOWLIST`, `MCP_MAX_FILE_SIZE`,
+`MCP_LOCALE`, `MCP_ALLOWED_HOSTS`, `MCP_CORS_ORIGINS` and the OpenBao variables. The full stack also
 passes through `MCP_INTERNAL_TOKEN` and `MCP_INTERNAL_TOKEN_NETWORKS`. An empty value
 means the server default. See the [environment variable reference](../dev/mcp-server-architecture.md#environment-variables)
 for what each one does.
