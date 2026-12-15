@@ -8,7 +8,8 @@ rest usable, naming a cluster and merging two clusters of the same person.
 The tools never classify anything and never download a photo; they only read
 (and reshape) the index Recognize built.
 
-Written against the Recognize 13.2.1 source.
+Written against the Recognize 13.2.1 source and tested against Recognize 13.2.1 on
+Nextcloud 35.0.3.
 
 ## Prerequisites
 
@@ -217,6 +218,10 @@ Ask Claude: "Merge the cluster 'Alice 2' into 'Alice'"
 - Cluster names cannot contain `/` (they are the cluster's URL segment).
 - A new cluster name cannot be purely numeric: an unnamed cluster is already
   listed under its numeric ID, so a numeric title would be ambiguous.
+- Recognize builds clusters only once an account has at least 120 face
+  detections (`FaceClusterAnalyzer::MIN_DATASET_SIZE` at 13.2.1). Below that,
+  every face stays unassigned: `recognize_list_face_clusters` lists nothing and
+  `recognize_list_unassigned_faces` holds them all.
 - On servers where Recognize requires its API key (see above), the tools that
   hit the faces collections — the rename and the merge included — only work
   once an admin has allowed regular clients.

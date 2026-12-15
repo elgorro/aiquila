@@ -182,14 +182,14 @@ describe('Recognize Tools', () => {
         photoResponse('345-IMG_1.jpg', {
           fileId: '101',
           file: 'IMG_1.jpg',
-          realpath: 'admin/files/Photos/IMG_1.jpg',
+          realpath: '/admin/files/Photos/IMG_1.jpg',
           dateTaken: '1751328000',
           gps: '{&quot;latitude&quot;:48.8566,&quot;longitude&quot;:2.3522}',
         }) +
           photoResponse('346-IMG_2.jpg', {
             fileId: '102',
             file: 'IMG_2.jpg',
-            realpath: 'admin/files/Photos/IMG_2.jpg',
+            realpath: '/admin/files/Photos/IMG_2.jpg',
           }),
         `${FACES_ROOT}Alice/`
       );
@@ -368,14 +368,14 @@ describe('Recognize Tools', () => {
         unassignedResponse('345-IMG_1.jpg', {
           fileId: '101',
           file: 'IMG_1.jpg',
-          realpath: 'admin/files/Photos/IMG_1.jpg',
+          realpath: '/admin/files/Photos/IMG_1.jpg',
           dateTaken: '1751328000',
           gps: '{&quot;latitude&quot;:48.8566,&quot;longitude&quot;:2.3522}',
         }) +
           unassignedResponse('346-IMG_2.jpg', {
             fileId: '102',
             file: 'IMG_2.jpg',
-            realpath: 'admin/files/Photos/IMG_2.jpg',
+            realpath: '/admin/files/Photos/IMG_2.jpg',
           }),
         UNASSIGNED_ROOT
       );
