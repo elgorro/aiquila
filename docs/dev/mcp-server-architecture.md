@@ -363,6 +363,7 @@ MCP_CLIENT_REDIRECT_URIS=<client-callback-url>
 | `LOG_LEVEL` | No | `info` | `trace` / `debug` / `info` / `warn` / `error` / `fatal` |
 | `MCP_OCC_ALLOWLIST` | No | *(built-in)* | Comma-separated allowlist entries for `run_occ` (`cmd` = no arguments, `cmd *` = any) |
 | `MCP_TOOLS` | No | *(auto-detect)* | Comma-separated tool categories (see [upstream APIs](../mcp/upstream-apis.md)) and/or tool names to expose. Unset or empty registers the categories whose Nextcloud app is installed |
+| `MCP_FACE_TOOLS_ENABLED` | No | `false` | `true` registers the `recognize` category. Face data is biometric data, so the Recognize tools never register through app detection or `MCP_TOOLS` alone; the admin opts in here. See [Recognize tools](../mcp/tools/apps/recognize.md) |
 | `MCP_LOCALE` | No | system locale | BCP 47 tag for `localTime` in `get_local_time` (e.g. `sv-SE`) |
 
 ### HTTP Transport

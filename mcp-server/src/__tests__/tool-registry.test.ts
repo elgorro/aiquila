@@ -60,6 +60,7 @@ describe('tool-registry', () => {
     process.env.NEXTCLOUD_USER = 'testuser';
     process.env.NEXTCLOUD_PASSWORD = 'testpass';
     delete process.env.MCP_TOOLS;
+    delete process.env.MCP_FACE_TOOLS_ENABLED;
     _resetCache();
     mockFetchOCS.mockReset();
     vi.mocked(logger.warn).mockClear();
@@ -68,6 +69,7 @@ describe('tool-registry', () => {
 
   afterEach(() => {
     delete process.env.MCP_TOOLS;
+    delete process.env.MCP_FACE_TOOLS_ENABLED;
   });
 
   describe('MCP_TOOLS whitelist', () => {
@@ -112,7 +114,9 @@ describe('tool-registry', () => {
     it('should handle empty MCP_TOOLS as unset', async () => {
       process.env.MCP_TOOLS = '';
       // Empty string → parseMcpTools returns null → falls through to auto-detection
-      // Auto-detection will fail (mock not set up) → fallback to all tools
+      // Auto-detection will fail (mock not set up) → fallback to all tools.
+      // The recognize opt-in is on so the full registry counts.
+      process.env.MCP_FACE_TOOLS_ENABLED = 'true';
       const result = await getFilteredToolSets();
       const names = flatToolNames(result);
       const allToolCount = TOOL_REGISTRY.reduce((sum, e) => sum + e.tools.length, 0);
@@ -147,6 +151,8 @@ describe('tool-registry', () => {
     });
 
     it('should register all tools when detection fails', async () => {
+      // All means all: the recognize opt-in is on so the fallback covers it too.
+      process.env.MCP_FACE_TOOLS_ENABLED = 'true';
       mockFetchOCS.mockRejectedValue(new Error('Connection refused'));
 
       const result = await getFilteredToolSets();
@@ -161,6 +167,8 @@ describe('tool-registry', () => {
       ['403', 'OCS request failed: 403 Forbidden'],
       ['401', 'OCS request failed: 401 Unauthorized'],
     ])('should fall back to all tools when detection is rejected with %s', async (_label, msg) => {
+      // The recognize opt-in is on so the fallback really registers everything.
+      process.env.MCP_FACE_TOOLS_ENABLED = 'true';
       mockFetchOCS.mockRejectedValue(new Error(msg));
 
       const result = await getFilteredToolSets();
@@ -243,6 +251,108 @@ describe('tool-registry', () => {
       const names = flatToolNames(result);
       expect(names).toContain('translate_text');
     });
+
+    it('should detect recognize app for recognize tools', async () => {
+      process.env.MCP_FACE_TOOLS_ENABLED = 'true';
+      mockFetchOCS.mockResolvedValue({
+        ocs: { data: { apps: ['recognize'] } },
+      });
+
+      const result = await getFilteredToolSets();
+      const names = flatToolNames(result);
+      expect(names).toContain('recognize_list_face_clusters');
+      expect(names).toContain('recognize_get_face_cluster');
+      expect(names).toContain('recognize_get_file_faces');
+    });
+
+    describe('recognize is opt-in', () => {
+      it('stays off when the app is installed and MCP_TOOLS is unset', async () => {
+        mockFetchOCS.mockResolvedValue({
+          ocs: { data: { apps: ['recognize'] } },
+        });
+
+        const result = await getFilteredToolSets();
+        const names = flatToolNames(result);
+        expect(names).not.toContain('recognize_list_face_clusters');
+        expect(names).not.toContain('recognize_get_face_cluster');
+        expect(names).not.toContain('recognize_get_file_faces');
+        expect(names).not.toContain('recognize_list_unassigned_faces');
+        expect(names).not.toContain('recognize_merge_face_clusters');
+      });
+
+      it('stays off when detection fails and every other tool registers', async () => {
+        mockFetchOCS.mockRejectedValue(new Error('Connection refused'));
+
+        const result = await getFilteredToolSets();
+        const names = flatToolNames(result);
+        expect(names).toContain('list_calendars');
+        expect(names).not.toContain('recognize_list_face_clusters');
+      });
+
+      it('stays off through MCP_TOOLS', async () => {
+        process.env.MCP_TOOLS = 'recognize,calendar';
+
+        const result = await getFilteredToolSets();
+        const names = flatToolNames(result);
+        expect(names).toContain('list_calendars');
+        expect(names).not.toContain('recognize_list_face_clusters');
+        // Not silently: the log says what kept the category off
+        expect(warnText()).toContain('MCP_FACE_TOOLS_ENABLED is not true');
+      });
+
+      it('stays off through a named recognize tool and says so', async () => {
+        // A bare tool name, not the category: the only thing MCP_TOOLS asks
+        // for, so nothing registers at all without the warning to say why.
+        process.env.MCP_TOOLS = 'recognize_list_face_clusters';
+
+        const result = await getFilteredToolSets();
+        const names = flatToolNames(result);
+        expect(names).not.toContain('recognize_list_face_clusters');
+        expect(names.length).toBe(0);
+        expect(warnText()).toContain('MCP_FACE_TOOLS_ENABLED is not true');
+      });
+
+      it('stays silent when MCP_TOOLS names no recognize tool', async () => {
+        process.env.MCP_TOOLS = 'calendar';
+
+        await getFilteredToolSets();
+
+        expect(warnText()).not.toContain('MCP_FACE_TOOLS_ENABLED');
+      });
+
+      it('registers through MCP_TOOLS when enabled', async () => {
+        process.env.MCP_FACE_TOOLS_ENABLED = 'true';
+        process.env.MCP_TOOLS = 'recognize';
+
+        const result = await getFilteredToolSets();
+        const names = flatToolNames(result);
+        expect(names).toContain('recognize_list_face_clusters');
+        expect(names).toContain('recognize_get_file_faces');
+        expect(names).toContain('recognize_list_unassigned_faces');
+        expect(names).toContain('recognize_merge_face_clusters');
+        expect(warnText()).not.toContain('MCP_FACE_TOOLS_ENABLED is not true');
+      });
+
+      it('stays off for an anonymous request after an admin saw the app installed', async () => {
+        // An admin detection records the instance's apps; the anonymous list
+        // is shaped by them — but not enough to register the opt-in category.
+        mockFetchOCS.mockResolvedValue({ ocs: { data: { apps: ['recognize'] } } });
+        await runAs(
+          {
+            kind: 'user',
+            user: { userId: 'admin', loginName: 'admin', appPassword: 'pw', grantId: 'g-admin' },
+          } as const,
+          () => getFilteredToolSets()
+        );
+        mockFetchOCS.mockClear();
+
+        const names = flatToolNames(
+          await runAs({ kind: 'anonymous' }, () => getFilteredToolSets())
+        );
+        expect(names).toContain('list_files');
+        expect(names).not.toContain('recognize_list_face_clusters');
+      });
+    });
   });
 
   describe('per-account detection', () => {
@@ -292,9 +402,12 @@ describe('tool-registry', () => {
     });
 
     it('apps a non-admin cannot see either way stay listed', async () => {
+      process.env.MCP_FACE_TOOLS_ENABLED = 'true';
       nonAdmin([], []);
       const names = flatToolNames(await runAs(asUser('bob'), () => getFilteredToolSets()));
       expect(names).toContain('translate_text');
+      // Recognize publishes neither a capability nor a navigation entry
+      expect(names).toContain('recognize_list_face_clusters');
     });
 
     it('detects once per signed-in user', async () => {
@@ -338,6 +451,8 @@ describe('tool-registry', () => {
     });
 
     it('a request without a token gets every tool and asks Nextcloud nothing', async () => {
+      // The recognize opt-in is on so "every tool" includes it.
+      process.env.MCP_FACE_TOOLS_ENABLED = 'true';
       const result = await runAs({ kind: 'anonymous' }, () => getFilteredToolSets());
       const allToolCount = TOOL_REGISTRY.reduce((sum, e) => sum + e.tools.length, 0);
       expect(flatToolNames(result).length).toBe(allToolCount);
@@ -360,6 +475,8 @@ describe('tool-registry', () => {
     });
 
     it("a non-admin's detection never shapes the anonymous list", async () => {
+      // The recognize opt-in is on so the full registry counts.
+      process.env.MCP_FACE_TOOLS_ENABLED = 'true';
       // Not an admin: /cloud/apps is refused, and the user's own view is used.
       mockFetchOCS.mockImplementation(async (path: string) => {
         if (path === '/ocs/v2.php/cloud/apps') throw new Error('OCS 403');
