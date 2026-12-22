@@ -1115,7 +1115,7 @@ class LocalProvider extends AbstractOpenAiCompatibleProvider implements ModelCat
     private function modelSentence(string $msg): string {
         $model = $this->lastModel;
         if ($model === '' && preg_match('/\\\\?"([^"\\\\]+)\\\\?"\s+does not support|model\s+\\\\?"([^"\\\\]+)\\\\?"\s+not found/i', $msg, $m) === 1) {
-            $model = ($m[1] ?? '') !== '' ? $m[1] : ($m[2] ?? '');
+            $model = $m[1] !== '' ? $m[1] : ($m[2] ?? '');
         }
         if ($model === '') {
             $model = $this->getModel();
