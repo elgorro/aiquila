@@ -17,6 +17,12 @@ AIquila is tested in layers. Each layer answers a question the one below it cann
 How the unit suite is written (stubs, mocks, the PHPUnit settings that fail on
 notices) is in [Running tests](development.md#running-tests).
 
+One unit test uses real HTTP: `McpClientHttpTest` runs `McpClientService` with its own
+HTTP client against PHP's built-in web server on loopback, on a port the system picks. It
+checks which requests arrive when an MCP server redirects. `MockHttpClient` follows no
+redirect and resolves no name, so a test that uses it cannot tell whether the real client
+would reach an internal address. It needs no network and no dev stack.
+
 ## Frontend E2E tests
 
 The component tests mock the API, so they cannot see what only shows in a real
