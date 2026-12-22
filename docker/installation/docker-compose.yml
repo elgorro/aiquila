@@ -227,7 +227,7 @@ services:
 
   # Mailpit (Email Testing)
   mailpit:
-    image: axllent/mailpit:v1.35.0
+    image: axllent/mailpit:v1.35.1
     container_name: aiquila-mailpit
     restart: unless-stopped
     ports:
@@ -277,7 +277,7 @@ services:
   # The reply streams one word every 250 ms, so the suite can tell a streamed
   # reply from one that arrives in one block.
   mock-llm:
-    image: python:3.13-alpine
+    image: python:3.15-alpine
     container_name: aiquila-mock-llm
     profiles: ["e2e"]
     restart: unless-stopped
@@ -308,7 +308,7 @@ services:
   # connects Nextcloud to it. Only reachable inside the stack, so it serves
   # conversion and templates, not editing in a browser.
   collabora:
-    image: collabora/code:26.04.6.2.1
+    image: collabora/code:26.04.7.1.1
     container_name: aiquila-collabora
     profiles: ["office"]
     restart: unless-stopped
