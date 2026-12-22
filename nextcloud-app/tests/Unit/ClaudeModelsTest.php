@@ -13,12 +13,14 @@ class ClaudeModelsTest extends TestCase {
 
     public function testGetAllModelsReturnsCurrentModelsOnly(): void {
         $models = ClaudeModels::getAllModels();
-        $this->assertCount(14, $models);
+        $this->assertCount(15, $models);
         $this->assertContains(ClaudeModels::FABLE_5_2,  $models);
         $this->assertContains(ClaudeModels::FABLE_5_1,  $models);
         $this->assertContains(ClaudeModels::FABLE_5,    $models);
+        $this->assertContains(ClaudeModels::OPUS_5_6,   $models);
         $this->assertContains(ClaudeModels::OPUS_5_5,   $models);
         $this->assertContains(ClaudeModels::OPUS_5,     $models);
+        $this->assertContains(ClaudeModels::SONNET_5_6, $models);
         $this->assertContains(ClaudeModels::SONNET_5_5, $models);
         $this->assertContains(ClaudeModels::SONNET_5,   $models);
         $this->assertContains(ClaudeModels::HAIKU_5_5,  $models);
@@ -27,7 +29,6 @@ class ClaudeModelsTest extends TestCase {
         $this->assertContains(ClaudeModels::OPUS_4_6,   $models);
         $this->assertContains(ClaudeModels::SONNET_4_6, $models);
         $this->assertContains(ClaudeModels::HAIKU_4_5,  $models);
-        $this->assertContains(ClaudeModels::OPUS_4_5,   $models);
         // Sonnet 4 and Opus 4 are deprecated upstream (SDK 0.15.0 dropped
         // them from the typed Model enum); the constants remain for
         // backward compat but we no longer advertise them in the UI.
@@ -37,8 +38,11 @@ class ClaudeModelsTest extends TestCase {
         $this->assertNotContains(ClaudeModels::MYTHOS_5_2, $models);
         $this->assertNotContains(ClaudeModels::MYTHOS_5_1, $models);
         $this->assertNotContains(ClaudeModels::MYTHOS_5,   $models);
-        // Deprecated (retires 2026-11-30): closed to new adopters, so not offered.
-        $this->assertNotContains(ClaudeModels::SONNET_4_5, $models);
+        // Retired or deprecated: not offered, but their limits are still known.
+        foreach ([ClaudeModels::SONNET_4_5, ClaudeModels::OPUS_4_5] as $old) {
+            $this->assertNotContains($old, $models);
+            $this->assertTrue(ClaudeModels::isKnown($old), $old);
+        }
         // Most capable first
         $this->assertSame(ClaudeModels::FABLE_5_2, $models[0]);
     }
@@ -83,6 +87,52 @@ class ClaudeModelsTest extends TestCase {
         $this->assertSame(ClaudeModels::OPUS_4_8, ClaudeModels::resolveModel(ClaudeModels::OPUS_4));
     }
 
+    /** Bedrock still serves Sonnet 4.5 under its own IDs, so only the first-party spellings move on. */
+    public function testRetiredSonnet45ResolvesOnlyOutsideBedrock(): void {
+        $this->assertSame(ClaudeModels::SONNET_5_6, ClaudeModels::resolveModel(ClaudeModels::SONNET_4_5));
+        $this->assertSame(ClaudeModels::SONNET_5_6, ClaudeModels::resolveModel('claude-sonnet-4-5'));
+
+        $bedrock = 'global.anthropic.claude-sonnet-4-5-20250929-v1:0';
+        $this->assertSame($bedrock, ClaudeModels::resolveModel($bedrock));
+        $this->assertSame(ClaudeModels::SONNET_4_5, ClaudeModels::canonicalId($bedrock));
+    }
+
+    /** Offered no longer, but the undated alias still finds the dated entry. */
+    public function testOpus45AliasIsStillKnown(): void {
+        $this->assertSame(ClaudeModels::OPUS_4_5, ClaudeModels::canonicalId('claude-opus-4-5'));
+    }
+
+    /**
+     * Opus 5.6 and Sonnet 5.6 per the model docs: 128K output, 1M context,
+     * thinking always on, all five efforts from `medium`, mid-conversation
+     * system messages, task budgets and structured outputs, but no 300K batch
+     * output and no fast mode on the Claude API.
+     */
+    public function testOpus56AndSonnet56Registry(): void {
+        foreach ([ClaudeModels::OPUS_5_6, ClaudeModels::SONNET_5_6] as $model) {
+            $this->assertSame(128000, ClaudeModels::getMaxTokenCeiling($model), $model);
+            $this->assertSame(1000000, ClaudeModels::getContextWindow($model), $model);
+            $this->assertTrue(ClaudeModels::supportsThinking($model), $model);
+            $this->assertSame('adaptive', ClaudeModels::thinkingDefault($model), $model);
+            $this->assertFalse(ClaudeModels::canDisableThinking($model), $model);
+            $this->assertTrue(ClaudeModels::thinkingSummaryNeedsOptIn($model), $model);
+            $this->assertSame(ClaudeModels::ALL_EFFORTS, ClaudeModels::getAllowedEfforts($model), $model);
+            $this->assertSame('medium', ClaudeModels::getEffortLevel($model), $model);
+            $this->assertTrue(ClaudeModels::supportsMidConversationSystem($model), $model);
+            $this->assertTrue(ClaudeModels::supportsTaskBudget($model), $model);
+            $this->assertTrue(ClaudeModels::supportsStructuredOutputs($model), $model);
+            $this->assertFalse(ClaudeModels::supportsExtendedOutput($model), $model);
+            $this->assertFalse(ClaudeModels::supportsFastMode($model), $model);
+        }
+        $this->assertSame(ClaudeModels::OPUS_5_6, ClaudeModels::canonicalId('global.anthropic.claude-opus-5-6'));
+    }
+
+    /** Anthropic lists fast mode for Opus 5 and 5.5, no longer for Opus 4.8. */
+    public function testOpus48HasNoFastMode(): void {
+        $this->assertFalse(ClaudeModels::supportsFastMode(ClaudeModels::OPUS_4_8));
+        $this->assertTrue(ClaudeModels::supportsFastMode(ClaudeModels::OPUS_5));
+    }
+
     /**
      * Fable 5.2 and Mythos 5.2 per the model docs: 128K output, 1M context,
      * thinking always on, all five efforts, fast mode, mid-conversation
@@ -116,8 +166,9 @@ class ClaudeModelsTest extends TestCase {
             $this->assertSame(ClaudeModels::ALL_EFFORTS, ClaudeModels::getAllowedEfforts($model));
             // Set explicitly: Opus 5.5's API default is `medium`.
             $this->assertSame('xhigh', ClaudeModels::getEffortLevel($model));
-            $this->assertFalse(ClaudeModels::supportsExtendedOutput($model));
         }
+        $this->assertTrue(ClaudeModels::supportsExtendedOutput(ClaudeModels::OPUS_5_5));
+        $this->assertFalse(ClaudeModels::supportsExtendedOutput(ClaudeModels::FABLE_5_1));
         $this->assertTrue(ClaudeModels::supportsFastMode(ClaudeModels::OPUS_5_5));
         $this->assertFalse(ClaudeModels::supportsFastMode(ClaudeModels::FABLE_5_1));
     }

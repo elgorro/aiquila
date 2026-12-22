@@ -36,11 +36,20 @@ class ClaudeModels {
     /** Fable 5 – new tier above Opus (thinking always on, 128K output, 1M context, xhigh effort) */
     public const FABLE_5    = 'claude-fable-5';
 
+    /**
+     * Opus 5.6 – successor to Opus 5.5 (thinking always on, 128K output, 1M context). Needs 30-day data
+     * retention, and fast mode only on Google Cloud.
+     */
+    public const OPUS_5_6   = 'claude-opus-5-6';
+
     /** Opus 5.5 – successor to Opus 5 (thinking always on, 128K output, 1M context; API default effort is medium) */
     public const OPUS_5_5   = 'claude-opus-5-5';
 
     /** Opus 5 – for complex agentic coding and enterprise work (adaptive thinking, 128K output, 1M context, xhigh effort) */
     public const OPUS_5     = 'claude-opus-5';
+
+    /** Sonnet 5.6 – successor to Sonnet 5.5 (thinking always on, 128K output, 1M context) */
+    public const SONNET_5_6 = 'claude-sonnet-5-6';
 
     /** Sonnet 5.5 – successor to Sonnet 5 (thinking always on, lowest setting between_tools; 128K output, 1M context) */
     public const SONNET_5_5 = 'claude-sonnet-5-5';
@@ -63,13 +72,16 @@ class ClaudeModels {
     /** Sonnet 4.6 – adaptive thinking, 64K output */
     public const SONNET_4_6 = 'claude-sonnet-4-6';
 
-    /** Sonnet 4.5 – deprecated, retires 2026-11-30 (replacement SONNET_5_5); kept for its limits only. */
+    /**
+     * Sonnet 4.5 – retired November 30 2026 on the platforms Anthropic operates; resolveModel() maps it to
+     * SONNET_5_6. Kept for its limits: Amazon Bedrock still serves it, under its own model IDs.
+     */
     public const SONNET_4_5 = 'claude-sonnet-4-5-20250929';
 
     /** Haiku 4.5 – fastest, most economical */
     public const HAIKU_4_5  = 'claude-haiku-4-5-20251001';
 
-    /** Opus 4.5 */
+    /** Opus 4.5 – deprecated, retires 2027-01-22 (replacement OPUS_5_6 or OPUS_5_5); known but not offered. */
     public const OPUS_4_5   = 'claude-opus-4-5-20251101';
 
     /** Sonnet 4 — retired June 15 2026; resolveModel() transparently maps this to SONNET_4_6. */
@@ -81,8 +93,10 @@ class ClaudeModels {
     // ── Deprecated-model migration map ────────────────────────────────────
 
     private const DEPRECATED_MAP = [
-        self::SONNET_4 => self::SONNET_4_6,
-        self::OPUS_4   => self::OPUS_4_8,
+        self::SONNET_4      => self::SONNET_4_6,
+        self::OPUS_4        => self::OPUS_4_8,
+        self::SONNET_4_5    => self::SONNET_5_6,
+        'claude-sonnet-4-5' => self::SONNET_5_6,
     ];
 
     /**
@@ -129,8 +143,8 @@ class ClaudeModels {
         $id = (string)preg_replace('/-v\d+(?::\d+)?$/', '', $id);
         $id = (string)preg_replace('/@(\d{8})$/', '-$1', $id);
 
-        if (!in_array($id, self::getAllModels(), true) && !isset(self::DEPRECATED_MAP[$id])) {
-            foreach (self::getAllModels() as $known) {
+        if (!in_array($id, self::knownModels(), true)) {
+            foreach (self::knownModels() as $known) {
                 if (preg_match('/^' . preg_quote($id, '/') . '-\d{8}$/', $known) === 1) {
                     $id = $known;
                     break;
@@ -155,8 +169,10 @@ class ClaudeModels {
         self::MYTHOS_5   => 128000,
         self::FABLE_5_1  => 128000,
         self::FABLE_5    => 128000,
+        self::OPUS_5_6   => 128000,
         self::OPUS_5_5   => 128000,
         self::OPUS_5     => 128000,
+        self::SONNET_5_6 => 128000,
         self::SONNET_5_5 => 128000,
         self::HAIKU_5_5  => 128000,
         self::SONNET_5   => 128000,
@@ -178,8 +194,10 @@ class ClaudeModels {
         self::MYTHOS_5   => 1000000,
         self::FABLE_5_1  => 1000000,
         self::FABLE_5    => 1000000,
+        self::OPUS_5_6   => 1000000,
         self::OPUS_5_5   => 1000000,
         self::OPUS_5     => 1000000,
+        self::SONNET_5_6 => 1000000,
         self::SONNET_5_5 => 1000000,
         self::HAIKU_5_5  => 1000000,
         self::SONNET_5   => 1000000,
@@ -198,8 +216,10 @@ class ClaudeModels {
         self::MYTHOS_5   => true,
         self::FABLE_5_1  => true,
         self::FABLE_5    => true,
+        self::OPUS_5_6   => true,
         self::OPUS_5_5   => true,
         self::OPUS_5     => true,
+        self::SONNET_5_6 => true,
         self::SONNET_5_5 => true,
         self::HAIKU_5_5  => true,
         self::SONNET_5   => true,
@@ -216,8 +236,10 @@ class ClaudeModels {
         self::MYTHOS_5   => true,
         self::FABLE_5_1  => true,
         self::FABLE_5    => true,
+        self::OPUS_5_6   => true,
         self::OPUS_5_5   => true,
         self::OPUS_5     => true,
+        self::SONNET_5_6 => true,
         self::SONNET_5_5 => true,
         self::HAIKU_5_5  => true,
         self::SONNET_5   => true,
@@ -256,8 +278,8 @@ class ClaudeModels {
     /**
      * Ordered model list for the admin UI datalist (most capable first): the
      * fallback when the Models API listing is unavailable. Deprecated models
-     * (SONNET_4_5) are omitted, since the API closes them to new adopters, as
-     * are the retired SONNET_4 / OPUS_4 and the Mythos models, which need a
+     * (OPUS_4_5) are omitted, since the API closes them to new adopters, as
+     * are the retired SONNET_4_5 / SONNET_4 / OPUS_4 and the Mythos models, which need a
      * verified organisation.
      *
      * @return list<string>
@@ -267,8 +289,10 @@ class ClaudeModels {
             self::FABLE_5_2,
             self::FABLE_5_1,
             self::FABLE_5,
+            self::OPUS_5_6,
             self::OPUS_5_5,
             self::OPUS_5,
+            self::SONNET_5_6,
             self::SONNET_5_5,
             self::SONNET_5,
             self::HAIKU_5_5,
@@ -277,23 +301,29 @@ class ClaudeModels {
             self::OPUS_4_6,
             self::SONNET_4_6,
             self::HAIKU_4_5,
-            self::OPUS_4_5,
         ];
     }
 
     /**
      * Whether the capability tables know a model, in any platform's spelling.
      * Wider than getAllModels(): it includes the verification-gated Mythos
-     * models and still-served deprecated ones, which are known but not offered.
+     * models and those a platform still serves after Anthropic deprecated
+     * them, which are known but not offered.
      */
     public static function isKnown(string $model): bool {
-        return in_array(self::canonicalId($model), [
+        return in_array(self::canonicalId($model), self::knownModels(), true);
+    }
+
+    /** @return list<string> */
+    private static function knownModels(): array {
+        return [
             ...self::getAllModels(),
             self::MYTHOS_5_2,
             self::MYTHOS_5_1,
             self::MYTHOS_5,
+            self::OPUS_4_5,
             self::SONNET_4_5,
-        ], true);
+        ];
     }
 
     // ── Per-model effort level (app-level policy) ────────────────────────
@@ -305,8 +335,10 @@ class ClaudeModels {
         self::MYTHOS_5   => 'xhigh',
         self::FABLE_5_1  => 'xhigh',
         self::FABLE_5    => 'xhigh',
+        self::OPUS_5_6   => 'medium',
         self::OPUS_5_5   => 'xhigh',
         self::OPUS_5     => 'xhigh',
+        self::SONNET_5_6 => 'medium',
         self::SONNET_5_5 => 'medium',
         self::HAIKU_5_5  => 'medium',
         self::SONNET_5   => 'medium',
@@ -336,8 +368,10 @@ class ClaudeModels {
         self::MYTHOS_5   => ['low', 'medium', 'high', 'xhigh', 'max'],
         self::FABLE_5_1  => ['low', 'medium', 'high', 'xhigh', 'max'],
         self::FABLE_5    => ['low', 'medium', 'high', 'xhigh', 'max'],
+        self::OPUS_5_6   => ['low', 'medium', 'high', 'xhigh', 'max'],
         self::OPUS_5_5   => ['low', 'medium', 'high', 'xhigh', 'max'],
         self::OPUS_5     => ['low', 'medium', 'high', 'xhigh', 'max'],
+        self::SONNET_5_6 => ['low', 'medium', 'high', 'xhigh', 'max'],
         self::SONNET_5_5 => ['low', 'medium', 'high', 'xhigh', 'max'],
         self::HAIKU_5_5  => ['low', 'medium', 'high', 'xhigh', 'max'],
         self::SONNET_5   => ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -391,8 +425,10 @@ class ClaudeModels {
         self::MYTHOS_5   => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_NEVER],
         self::FABLE_5_1  => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_NEVER],
         self::FABLE_5    => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_NEVER],
+        self::OPUS_5_6   => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_NEVER],
         self::OPUS_5_5   => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_NEVER],
         self::OPUS_5     => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_DISABLED, 'off_max_effort' => 'high'],
+        self::SONNET_5_6 => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_NEVER],
         // Sonnet 5.5 rejects {type: disabled} at every effort; Haiku 5.5 takes it up to high.
         self::SONNET_5_5 => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_NEVER],
         self::HAIKU_5_5  => ['default' => self::THINKING_DEFAULT_ADAPTIVE, 'off' => self::THINKING_OFF_DISABLED, 'off_max_effort' => 'high'],
@@ -445,8 +481,10 @@ class ClaudeModels {
         self::MYTHOS_5   => true,
         self::FABLE_5_1  => true,
         self::FABLE_5    => true,
+        self::OPUS_5_6   => true,
         self::OPUS_5_5   => true,
         self::OPUS_5     => true,
+        self::SONNET_5_6 => true,
         self::SONNET_5_5 => true,
         self::HAIKU_5_5  => true,
         self::SONNET_5   => true,
@@ -478,23 +516,24 @@ class ClaudeModels {
     // ── Fast mode (speed) ─────────────────────────────────────────────────
 
     /**
-     * Models that accept `speed: fast`. Unlike thinking and effort, the Models
-     * API exposes no capability flag for this, so the table is hand-maintained;
-     * an unsupported combination is rejected by the API at create time.
+     * Models that accept `speed: fast` on the Claude API. Unlike thinking and
+     * effort, the Models API exposes no capability flag for this, so the table
+     * is hand-maintained; an unsupported combination is rejected by the API at
+     * create time. Other platforms offer it on other models (Opus 5.6 only on
+     * Google Cloud), so ask ClaudeSDKService::supportsFastMode() for a request.
+     * https://platform.claude.com/docs/en/build-with-claude/fast-mode#feature-availability
      */
     private const SUPPORTS_FAST_MODE = [
         self::FABLE_5_2  => true,
         self::MYTHOS_5_2 => true,
         self::OPUS_5_5   => true,
         self::OPUS_5     => true,
-        self::OPUS_4_8   => true,
     ];
 
     /**
      * Whether a model accepts fast mode (`speed: fast`, beta
-     * fast-mode-2026-02-01) — roughly 2.5x the output token rate at premium
-     * pricing. Claude API only; not available on Bedrock, Vertex, Foundry or
-     * the Batch API.
+     * fast-mode-2026-02-01) on the Claude API — roughly 2.5x the output token
+     * rate at premium pricing. Not available on the Batch API.
      */
     public static function supportsFastMode(string $model): bool {
         return self::SUPPORTS_FAST_MODE[self::canonicalId($model)] ?? false;
@@ -514,8 +553,10 @@ class ClaudeModels {
         self::MYTHOS_5   => true,
         self::FABLE_5_1  => true,
         self::FABLE_5    => true,
+        self::OPUS_5_6   => true,
         self::OPUS_5_5   => true,
         self::OPUS_5     => true,
+        self::SONNET_5_6 => true,
         self::SONNET_5_5 => true,
         self::HAIKU_5_5  => true,
         self::OPUS_4_8   => true,
@@ -543,10 +584,11 @@ class ClaudeModels {
      * Hand-maintained for the same reason as SUPPORTS_FAST_MODE: the Models
      * API reports no capability flag for it. Sending the header on a model
      * that does not support it risks a 400 on the whole batch, so the table
-     * is deliberately conservative — the Fable family, Opus 5.5 and
-     * everything below Sonnet 4.6 are absent.
+     * is deliberately conservative — the Fable family, the 5.6 models
+     * and everything below Sonnet 4.6 are absent.
      */
     private const SUPPORTS_EXTENDED_OUTPUT = [
+        self::OPUS_5_5   => true,
         self::OPUS_5     => true,
         self::OPUS_4_8   => true,
         self::OPUS_4_7   => true,
@@ -567,10 +609,12 @@ class ClaudeModels {
         self::MYTHOS_5_2   => true,
         self::FABLE_5_1    => true,
         self::FABLE_5      => true,
+        self::OPUS_5_6     => true,
         self::OPUS_5_5     => true,
         self::OPUS_5       => true,
         self::MYTHOS_5_1   => true,
         self::MYTHOS_5     => true,
+        self::SONNET_5_6   => true,
         self::SONNET_5_5   => true,
         self::HAIKU_5_5    => true,
         self::OPUS_4_8     => true,
@@ -595,11 +639,13 @@ class ClaudeModels {
         self::MYTHOS_5_2 => true,
         self::MYTHOS_5_1 => true,
         self::MYTHOS_5   => true,
+        self::OPUS_5_6   => true,
         self::OPUS_5_5   => true,
         self::OPUS_5     => true,
         self::OPUS_4_8   => true,
         self::OPUS_4_7   => true,
         self::OPUS_4_6   => true,
+        self::SONNET_5_6 => true,
         self::SONNET_5_5 => true,
         self::SONNET_5   => true,
         self::SONNET_4_6 => true,

@@ -552,8 +552,12 @@ class ConversationController extends Controller {
                 }
 
                 $model = $conversation->getModel();
-                if (!ClaudeModels::supportsFastMode(ClaudeModels::resolveModel($model))) {
-                    return $this->clientError(400, 'Model ' . $model . ' does not support fast mode; it is available on Opus 5.5, Opus 5 and Opus 4.8 only');
+                $resolved = ClaudeModels::resolveModel($model);
+                $supported = $provider instanceof ClaudeSDKService
+                    ? $provider->supportsFastMode($resolved)
+                    : ClaudeModels::supportsFastMode($resolved);
+                if (!$supported) {
+                    return $this->clientError(400, 'Model ' . $model . ' does not support fast mode on ' . $provider->getLabel());
                 }
             }
             $conversation->setSpeedFast($speedFast === '' ? null : $speedFast === 'on');

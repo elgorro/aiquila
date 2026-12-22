@@ -10,6 +10,7 @@ use OCA\AIquila\Batch\SummarizeOperation;
 use OCA\AIquila\Batch\TranslateOperation;
 use OCA\AIquila\Db\CoworkerRun;
 use OCA\AIquila\Service\ClaudeSDKService;
+use OCA\AIquila\Service\Exception\SchemaEnforcementException;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
 use OCA\AIquila\Service\UsageStatService;
@@ -240,6 +241,25 @@ class BatchDocumentRunnerTest extends TestCase {
         $this->assertSame('flow', $this->usageRecorded[0][3]);
         $this->assertSame('Translated', $run->getDecodedLog()[0]['message']);
         $this->assertSame('/In/a.txt', $run->getDecodedLog()[0]['item']);
+    }
+
+    /** A discarded answer writes nothing, but its tokens were billed, so they are counted. */
+    public function testResumeCountsTheTokensOfADiscardedAnswer(): void {
+        $this->userFolder->method('getById')->willReturn([$this->file(7, 'a.txt', 'body')]);
+        $this->provider->method('getBatchStatus')->willReturn(['status' => 'ended', 'ended' => true, 'counts' => []]);
+        $this->provider->method('fetchBatchResults')->willReturn(['f7' => (new SchemaEnforcementException(['output_tokens' => 7]))->toResult()]);
+
+        $result = $this->runner->resume(
+            $this->ctx(['targetLanguage' => 'German'], '/Out'),
+            new CoworkerRun(),
+            ['batch_id' => 'batch_X', 'file_ids' => ['f7' => 7], 'submitted_at' => time()],
+            $this->noProgress(),
+        );
+
+        $this->assertSame(1, $result['itemsFailed']);
+        $this->assertSame([], $this->written);
+        $this->assertCount(1, $this->usageRecorded);
+        $this->assertSame(7, $this->usageRecorded[0][2]['usage']['output_tokens']);
     }
 
     /**

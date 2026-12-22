@@ -9,6 +9,7 @@ use OCA\AIquila\Batch\BatchDocumentRunner;
 use OCA\AIquila\Batch\ExtractOperation;
 use OCA\AIquila\Db\CoworkerRun;
 use OCA\AIquila\Service\ClaudeSDKService;
+use OCA\AIquila\Service\Exception\SchemaEnforcementException;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
 use OCA\AIquila\Service\UsageStatService;
@@ -341,6 +342,26 @@ class ExtractOperationTest extends TestCase {
         });
         $this->assertStringStartsWith("file_id,file,vendor,total,issued,paid,items,extracted_at\r\n", $this->folderFiles['invoices.csv']);
         $this->assertSame('20', BatchDocumentRunner::csvRows($this->folderFiles['invoices.csv'])['2']['total']);
+    }
+
+    /**
+     * An answer the API could not fit to the schema is no answer: it leaves
+     * no row, so the next run sends the document again.
+     */
+    public function testAnAnswerThatMissedTheSchemaIsTriedAgain(): void {
+        $folder = $this->folder();
+        $p = $this->createStub(ClaudeSDKService::class);
+        $p->method('ask')->willReturn((new SchemaEnforcementException(['output_tokens' => 7]))->toResult());
+        $runner = $this->runner($p);
+        $source = $this->source(2, 'b.txt', $folder, time() - 60);
+
+        $result = $runner->process($this->ctx(), new CoworkerRun(), [$source], static function (): void {
+        });
+
+        $this->assertSame(1, $result['itemsFailed']);
+        $this->assertStringContainsString('requested format', $result['summary']);
+        $this->assertArrayNotHasKey('invoices.csv', $this->folderFiles);
+        $this->assertSame([$source], $runner->collect($this->ctx(), $source));
     }
 
     /** A rerun replaces a document's row and keeps the others, including rows of an older schema. */
