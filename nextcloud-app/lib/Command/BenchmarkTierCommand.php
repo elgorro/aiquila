@@ -295,7 +295,7 @@ class BenchmarkTierCommand extends Base {
             $p95 = $this->percentile($r['latencies'], 0.95);
             // Throughput over the whole call, so it includes time to first
             // token. That is the number a user actually waits through.
-            $tokensPerSecond = (float)array_sum($r['output_tokens']) / (array_sum($r['latencies']) / 1000.0);
+            $tokensPerSecond = (float)array_sum($r['output_tokens']) / ((float)array_sum($r['latencies']) / 1000.0);
 
             $line = sprintf(
                 '  %-14s %8.0fms %8.0fms %11.1f %10s  %d/%d',
