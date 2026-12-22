@@ -388,7 +388,13 @@ class CloudProvidersTest extends TestCase {
             $this->assertFalse($provider->supportsFilesApi(), $class);
         }
         $this->assertFalse($this->provider(ClaudePlatformAwsProvider::class)->getCapabilities()['fast_mode']);
-        $this->assertTrue($this->provider(ClaudePlatformGoogleCloudProvider::class)->getCapabilities()['fast_mode']);
+        $google = $this->provider(ClaudePlatformGoogleCloudProvider::class);
+        $this->assertTrue($google->getCapabilities()['fast_mode']);
+        // Its models differ from the Claude API's: Opus 5.6 has it, Opus 5 does not.
+        $this->assertTrue($google->supportsFastMode(ClaudeModels::OPUS_5_6));
+        $this->assertTrue($google->supportsFastMode(ClaudeModels::OPUS_5_5));
+        $this->assertFalse($google->supportsFastMode(ClaudeModels::OPUS_5));
+        $this->assertFalse($this->provider(ClaudePlatformAwsProvider::class)->supportsFastMode(ClaudeModels::OPUS_5_5));
     }
 
     /**

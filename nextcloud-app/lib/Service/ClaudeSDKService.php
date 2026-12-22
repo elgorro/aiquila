@@ -34,6 +34,7 @@ use Anthropic\Messages\Usage;
 use Anthropic\Models\ModelInfo;
 use OCA\AIquila\Service\Exception\ModelUnavailableException;
 use OCA\AIquila\Service\Exception\RefusalException;
+use OCA\AIquila\Service\Exception\SchemaEnforcementException;
 use Anthropic\ServiceContracts\MessagesContract;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
 use OCA\AIquila\Service\Provider\ModelCatalog;
@@ -209,6 +210,11 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
 
     public function supportsNativeMcp(): bool {
         return $this->hasFeature(self::FEATURE_NATIVE_MCP);
+    }
+
+    /** Whether this platform serves $model in fast mode. */
+    public function supportsFastMode(string $model): bool {
+        return $this->hasFeature(self::FEATURE_FAST_MODE) && ClaudeModels::supportsFastMode($model);
     }
 
     /**
@@ -972,7 +978,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * Whether this request should ask for fast mode: per-request override →
      * admin default (app config `speed_fast`, default off).
      *
-     * Fast mode is Opus 5.5 / Opus 5 / Opus 4.8 only and the API rejects the combination
+     * Only some models have fast mode (supportsFastMode()) and the API rejects the combination
      * at create time, so the model gate is applied here. A per-request `true`
      * on an unsupported model throws — the caller pinned something specific and
      * silently dropping it would hide the mistake — while an *admin* default is
@@ -993,9 +999,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                     sprintf('Fast mode is not available on %s.', $this->getLabel())
                 );
             }
-            if (!ClaudeModels::supportsFastMode($model)) {
+            if (!$this->supportsFastMode($model)) {
                 throw new \InvalidArgumentException(
-                    sprintf('Model %s does not support fast mode; it is available on Opus 5.5, Opus 5 and Opus 4.8 only.', $model)
+                    sprintf('Model %s does not support fast mode on %s.', $model, $this->getLabel())
                 );
             }
             return true;
@@ -1005,7 +1011,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
         if (!$adminDefault || !$this->hasFeature(self::FEATURE_FAST_MODE)) {
             return false;
         }
-        if (!ClaudeModels::supportsFastMode($model)) {
+        if (!$this->supportsFastMode($model)) {
             $this->logger->debug('AIquila SDK: Ignoring fast-mode default on a model without fast mode', [
                 'model' => $model,
             ]);
@@ -1170,6 +1176,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             return $this->callCreate($client, $params);
         });
         $this->checkRefusal($response, (string)$params['model']);
+        $this->checkSchemaEnforcement($response);
         return $response;
     }
 
@@ -1207,6 +1214,20 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             $response->stopDetails->explanation ?? null,
             $this->extractUsage($response),
         );
+    }
+
+    /**
+     * Raise an answer that never matched the requested schema as an error, so
+     * no caller parses its cut-off JSON.
+     *
+     * @throws SchemaEnforcementException
+     */
+    private function checkSchemaEnforcement(Message $response): void {
+        if (($response->stopReason ?? null) !== SchemaEnforcementException::STOP_REASON) {
+            return;
+        }
+        $this->logger->info('AIquila SDK: answer did not match the requested schema', ['model' => $response->model]);
+        throw new SchemaEnforcementException($this->extractUsage($response));
     }
 
     /**
@@ -1770,6 +1791,10 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             // Already logged by checkRefusal(); not an error on our side.
             return $e->toResult();
         }
+        if ($e instanceof SchemaEnforcementException) {
+            // Already logged by checkSchemaEnforcement().
+            return $e->toResult();
+        }
         $prefix = $context ? "AIquila SDK: $context" : 'AIquila SDK';
         $logCtx = $this->buildErrorLogContext($e);
         $described = $this->describeSdkException($e);
@@ -2235,7 +2260,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * for non-interactive paths (`TaskProcessing` runs `process()` from a
      * background job already). Do not use from HTTP request handlers.
      *
-     * @return array{response: string, usage: array, citations: array}|array{error: string, error_type: string, refusal_category?: string|null}
+     * @return array{response: string, usage: array, citations: array}|array{error: string, error_type: string, refusal_category?: string|null, usage?: array}
      */
     public function summarizeViaBatch(string $content, ?string $userId = null, ?callable $reportProgress = null): array {
         try {
@@ -2404,7 +2429,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * A `custom_id` that is simply absent from the map has no result at all;
      * that is a condition for the caller to report, not an exception here.
      *
-     * @return array<string, array{response: string, usage: array, citations: array}|array{error: string, error_type: string, refusal_category?: string|null}>
+     * @return array<string, array{response: string, usage: array, citations: array}|array{error: string, error_type: string, refusal_category?: string|null, usage?: array}>
      */
     public function fetchBatchResults(string $batchId, ?string $userId = null): array {
         $results = [];
@@ -2509,7 +2534,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * `refusal`, not as an error, so it has to be unpacked before the text is
      * read; otherwise it would surface as an empty response.
      *
-     * @return array{response: string, usage: array, citations: array}|array{error: string, error_type: string, refusal_category?: string|null}
+     * @return array{response: string, usage: array, citations: array}|array{error: string, error_type: string, refusal_category?: string|null, usage?: array}
      */
     private function convertBatchResult(MessageBatchIndividualResponse $entry): array {
         $r = $entry->result;
@@ -2521,6 +2546,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                     'error_type'       => 'refused',
                     'refusal_category' => $r->message->stopDetails->category ?? null,
                 ];
+            }
+            if (($r->message->stopReason ?? null) === SchemaEnforcementException::STOP_REASON) {
+                return (new SchemaEnforcementException($this->extractUsage($r->message)))->toResult();
             }
             return [
                 'response'  => $this->extractText($r->message),
@@ -2913,8 +2941,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'speed_fast',
                 'speed_fast',
                 'Fast mode (premium pricing)',
-                'Generates output roughly 2.5x faster at about twice the token price. Available on Opus 5.5, Opus 5 and '
-                    . 'Opus 4.8 only and silently ignored on every other model, including the default. Fast mode '
+                'Generates output roughly 2.5x faster at about twice the token price. Available on Fable 5.2, '
+                    . 'Opus 5.5, Opus 5 (Claude API only) and Opus 5.6 (Google Cloud only), and silently ignored '
+                    . 'on every other model, including the default. Fast mode '
                     . 'has its own rate limit. Overridable per conversation with /fast.',
                 storage: ProviderSettingsSchema::STORAGE_BOOL,
                 group: ProviderSettingsSchema::GROUP_ADVANCED,
@@ -2924,7 +2953,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'batch_output_300k',
                 'Extended output on batch requests (beta)',
                 'Raises the output ceiling on Batch API requests from 128,000 to 300,000 tokens. Available on '
-                    . 'Opus 5, Opus 4.8/4.7/4.6, Sonnet 5 and Sonnet 4.6, and silently ignored on every other '
+                    . 'Opus 5.5 and 5, Opus 4.8/4.7/4.6, Sonnet 5.5 and 5, Sonnet 4.6 and Haiku 5.5, and silently ignored on every other '
                     . 'model. Interactive requests are unaffected and keep the standard ceiling. It lifts a cap '
                     . 'rather than setting one, so it changes nothing until "Max output tokens" is also raised '
                     . 'above 128,000.',

@@ -691,6 +691,37 @@ class ClaudeSDKServiceCapabilityTest extends TestCase {
         $this->assertSame(10, $result['usage']['input_tokens']);
     }
 
+    /** An answer that never matched the schema is an error, so its cut-off JSON is not parsed. */
+    public function testSchemaEnforcementFailureBecomesAnErrorResult(): void {
+        $this->cache->method('get')->willReturn([
+            'max_tokens' => 64000,
+            'supports_thinking' => false,
+            'supports_effort' => false,
+        ]);
+        $logger = $this->createStub(LoggerInterface::class);
+        $service = new class($this->config, $logger, $this->credentials, $this->cacheFactory, $this->requestMetadata) extends ClaudeSDKService {
+            protected function callCreate(\Anthropic\Core\BaseClient $client, array $params): \Anthropic\Messages\Message {
+                $stub = (new \ReflectionClass(\Anthropic\Messages\Message::class))->newInstanceWithoutConstructor();
+                $ref = new \ReflectionClass($stub);
+                $text = (object)['type' => 'text', 'text' => '{"amount": 1'];
+                $usage = \Anthropic\Messages\Usage::with(null, null, null, null, 10, 5, null, null, null, null);
+                foreach (['content' => [$text], 'model' => 'claude-sonnet-5-6', 'stopReason' => 'schema_enforcement_failed', 'usage' => $usage] as $prop => $val) {
+                    $ref->getProperty($prop)->setValue($stub, $val);
+                }
+                return $stub;
+            }
+            protected function getClient(?string $userId = null): Client {
+                return (new \ReflectionClass(Client::class))->newInstanceWithoutConstructor();
+            }
+        };
+
+        $result = $service->ask('test', '', 'testuser');
+
+        $this->assertArrayNotHasKey('response', $result);
+        $this->assertSame('errored', $result['error_type']);
+        $this->assertSame(10, $result['usage']['input_tokens']);
+    }
+
     public function testUsageIncludesCacheTokens(): void {
         $this->cache->method('get')->willReturn([
             'max_tokens' => 128000,
@@ -791,9 +822,18 @@ class ClaudeSDKServiceCapabilityTest extends TestCase {
     }
 
     public function testFastModeAdminDefaultApplies(): void {
-        $service = $this->makeServiceForModel(ClaudeModels::OPUS_4_8, ['speed_fast' => 'true']);
+        $service = $this->makeServiceForModel(ClaudeModels::OPUS_5_5, ['speed_fast' => 'true']);
         $service->chat([['role' => 'user', 'content' => 'Hi']], null, 'testuser');
         $this->assertSame('fast', $service->lastCreateParams['speed']);
+    }
+
+    /** The API answers `speed: fast` on these with an error, so the admin default must not send it. */
+    public function testFastModeAdminDefaultIsNotSentToModelsWithoutIt(): void {
+        foreach ([ClaudeModels::OPUS_4_8, ClaudeModels::OPUS_5_6] as $model) {
+            $service = $this->makeServiceForModel($model, ['speed_fast' => 'true']);
+            $service->chat([['role' => 'user', 'content' => 'Hi']], null, 'testuser');
+            $this->assertArrayNotHasKey('speed', $service->lastCreateParams, $model);
+        }
     }
 
     /**

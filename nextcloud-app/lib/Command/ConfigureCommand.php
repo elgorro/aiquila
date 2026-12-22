@@ -51,7 +51,7 @@ class ConfigureCommand extends Base {
                 'model',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Set Claude model (e.g., claude-fable-5, claude-opus-5, claude-sonnet-5)'
+                'Set Claude model (e.g., claude-fable-5-2, claude-opus-5-6, claude-sonnet-5-6)'
             )
             ->addOption(
                 'max-tokens',
@@ -105,7 +105,7 @@ class ConfigureCommand extends Base {
                 'fast',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Enable fast mode by default — premium pricing, Opus 5 / Opus 4.8 only (on|off)'
+                'Enable fast mode by default — premium pricing, only on models that support it (on|off)'
             )
             ->addOption(
                 'auto-cache',
@@ -433,7 +433,7 @@ class ConfigureCommand extends Base {
             $this->config->setAppValue(self::APP_NAME, 'speed_fast', $fast === 'on' ? 'true' : 'false');
             $output->writeln('<info>✓ Fast mode default updated to: ' . $fast . '</info>');
             if ($fast === 'on') {
-                $output->writeln('<comment>  Fast mode costs roughly twice as much per token and only applies on Opus 5 and Opus 4.8.</comment>');
+                $output->writeln('<comment>  Fast mode costs roughly twice as much per token and only applies on models that support it.</comment>');
             }
             $updated = true;
         }

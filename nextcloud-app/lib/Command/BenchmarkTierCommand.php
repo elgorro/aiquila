@@ -203,9 +203,9 @@ class BenchmarkTierCommand extends Base {
             ],
             'fast' => [
                 'options' => ['speed' => true],
-                'skip' => ClaudeModels::supportsFastMode($model)
+                'skip' => $this->claudeService->supportsFastMode($model)
                     ? null
-                    : 'fast mode is available on Opus 5.5, Opus 5 and Opus 4.8 only',
+                    : 'this model has no fast mode on the Claude API',
             ],
         ];
     }

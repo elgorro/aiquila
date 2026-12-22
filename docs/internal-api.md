@@ -248,7 +248,7 @@ Administrators can configure AIquila via:
 **OCC Command:**
 ```bash
 php occ aiquila:configure --api-key "sk-ant-..." \
-  --model "claude-sonnet-4-5-20250929" \
+  --model "claude-sonnet-5" \
   --max-tokens 8192 \
   --timeout 60
 ```

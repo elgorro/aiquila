@@ -8,8 +8,8 @@ Cloud or Azure account, billing and IAM:
 |---|---|---|---|
 | `claude_aws` | Claude Platform on AWS | [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws) (Anthropic-operated) | `aws-external-anthropic.{region}.api.aws` |
 | `claude_gcp` | Claude on Google Cloud (Anthropic managed) | [Claude Models on Google Cloud, Anthropic managed](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed) | `claude.googleapis.com` |
-| `bedrock` | Claude in Amazon Bedrock | [Claude in Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock) — Opus 4.7 and later; not every model | `bedrock-mantle.{region}.api.aws/anthropic` |
-| `bedrock_invoke` | Claude on Amazon Bedrock (InvokeModel) | [Bedrock InvokeModel](https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy) — Opus 4.6 and earlier, and most newer models | `bedrock-runtime.{region}.amazonaws.com` |
+| `bedrock` | Claude in Amazon Bedrock | [Claude in Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock) — Opus 4.7 and later; not every model, such as Opus 5.6 and Sonnet 5.6 | `bedrock-mantle.{region}.api.aws/anthropic` |
+| `bedrock_invoke` | Claude on Amazon Bedrock (InvokeModel) | [Bedrock InvokeModel](https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy) — Opus 4.6 and earlier, Opus 5.6 and Sonnet 5.6, and most models between | `bedrock-runtime.{region}.amazonaws.com` |
 | `vertex` | Claude on Vertex AI (Google managed) | [Claude Models on Google Cloud, Google managed](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed) | `aiplatform.googleapis.com` and regional hosts |
 | `foundry` | Claude in Microsoft Foundry | [Claude in Microsoft Foundry](https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry) | `{resource}.services.ai.azure.com/anthropic` |
 
@@ -46,6 +46,10 @@ platform lacks, so a request never fails on a missing endpoint:
 | Task budgets | ✓ | ✓ | — | — | — | ✓ | ✓ |
 | Mid-conversation tool changes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Changed tools redefined in place (`inline-tools-2026-09-15`) | ✓ | ✓ | ✓ | — | — | — | ✓ |
+
+Fast mode is offered on different models per platform
+(`supportsFastMode()`): `claude_gcp` has it on Opus 5.6 and not on Opus 5, the
+Claude API the other way round.
 
 Where a feature is off:
 
@@ -212,7 +216,7 @@ The model field takes whatever the platform expects:
 |---|---|
 | `claude_aws`, `claude_gcp` | `claude-sonnet-5` — the Claude API IDs |
 | `bedrock` | `anthropic.claude-opus-5-5`, or an inference profile such as `global.anthropic.claude-sonnet-5` or `eu.anthropic.claude-sonnet-5` |
-| `bedrock_invoke` | `global.anthropic.claude-opus-4-6-v1`, `us.anthropic.claude-haiku-4-5-20251001-v1:0`, or an inference profile ARN |
+| `bedrock_invoke` | `global.anthropic.claude-opus-5-6`, `global.anthropic.claude-opus-4-6-v1`, `us.anthropic.claude-haiku-4-5-20251001-v1:0`, or an inference profile ARN |
 | `vertex` | `claude-opus-5-5`; snapshots before Claude 4.6 use `@`, e.g. `claude-haiku-4-5@20251001` |
 | `foundry` | the deployment name |
 

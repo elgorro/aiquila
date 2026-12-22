@@ -11,7 +11,7 @@ namespace OCA\AIquila\Service\Exception;
  * error, so it is raised from the response and mapped back to an error
  * result. Any partial output is incomplete and must be discarded.
  *
- * `$category` (`cyber`, `bio`, `frontier_llm`, `reasoning_extraction`,
+ * `$category` (`cyber`, `bio`, `cryptanalysis`, `frontier_llm`, `reasoning_extraction`,
  * `general_harms`) and `$explanation` may both be null: that is a normal,
  * permanent value for a refusal outside the named categories.
  *

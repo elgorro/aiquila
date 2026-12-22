@@ -115,6 +115,13 @@ class BatchTestableService extends ClaudeSDKService {
                         message: $this->makeMessage('', 'refusal')
                     ),
                 );
+            case 'schema_failed':
+                return MessageBatchIndividualResponse::with(
+                    customID: $customId,
+                    result: MessageBatchSucceededResult::with(
+                        message: $this->makeMessage('{"amount": 1', 'schema_enforcement_failed')
+                    ),
+                );
             case 'errored':
                 $error = new InvalidRequestError();
                 $error->message = 'prompt is too long';
@@ -297,9 +304,9 @@ class ClaudeSDKServiceBatchTest extends TestCase {
         $this->assertSame(['type' => 'json_schema', 'schema' => $schema], $format);
     }
 
-    /** Sonnet 4.5 is not documented to take JSON outputs: the answer is prompted and checked instead. */
+    /** A model the app doesn't know is not documented to take JSON outputs: the answer is prompted and checked instead. */
     public function testBatchParamsLeaveTheSchemaOutWhereTheModelLacksStructuredOutputs(): void {
-        $svc = $this->makeService(['model' => 'claude-sonnet-4-5-20250929']);
+        $svc = $this->makeService(['model' => 'claude-unknown-model']);
         $svc->submitBatch([['custom_id' => 'f1', 'messages' => [['role' => 'user', 'content' => 'q']], 'options' => ['json_schema' => ['type' => 'object']]]]);
 
         $this->assertArrayNotHasKey('format', $svc->lastBatchRequests[0]['params']['outputConfig'] ?? []);
@@ -415,6 +422,22 @@ class ClaudeSDKServiceBatchTest extends TestCase {
         $this->assertStringContainsString('prompt is too long', $results['bad']['error']);
         $this->assertSame('canceled', $results['stopped']['error_type']);
         $this->assertSame('expired', $results['late']['error_type']);
+    }
+
+    /**
+     * An answer that never matched the schema also arrives as a *succeeded*
+     * result. Its cut-off JSON is dropped; the tokens are billed.
+     */
+    public function testFetchBatchResultsReportsAnAnswerThatMissedTheSchema(): void {
+        $svc = $this->makeService();
+        $svc->resultSpecs = [['custom_id' => 'cut', 'kind' => 'schema_failed']];
+
+        $result = $svc->fetchBatchResults('batch_test')['cut'];
+
+        $this->assertArrayNotHasKey('response', $result);
+        $this->assertSame('errored', $result['error_type']);
+        $this->assertStringContainsString('requested format', $result['error']);
+        $this->assertSame(7, $result['usage']['output_tokens']);
     }
 
     /** A request with no result at all is the caller's to report, not an exception. */

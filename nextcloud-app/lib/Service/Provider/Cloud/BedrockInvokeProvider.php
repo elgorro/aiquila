@@ -16,8 +16,8 @@ use Psr\Http\Message\ResponseInterface;
  * (`bedrock-runtime`), with ARN-versioned model IDs such as
  * `global.anthropic.claude-opus-4-6-v1`.
  *
- * This is the route for Opus 4.6 and earlier, and it also serves most newer
- * models; a few are served only by BedrockProvider (Mantle). AWS lists which
+ * This is the only route for Opus 4.6 and earlier and for the 5.6 models, and
+ * it also serves most models between them; a few are served only by BedrockProvider (Mantle). AWS lists which
  * endpoint serves each model:
  * https://docs.aws.amazon.com/bedrock/latest/userguide/models-endpoint-availability.html
  * `bedrock-runtime` has no listing of its own, so the picker cannot tell

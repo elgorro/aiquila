@@ -33,6 +33,8 @@ class ThinkingPolicyTest extends TestCase {
             'Opus 5 off high'  => [ClaudeModels::OPUS_5, 'off', null, 'high', $disabled, 'high', 'off', []],
             'Opus 5 off low'   => [ClaudeModels::OPUS_5, 'off', null, 'low', $disabled, 'low', 'off', []],
             'Sonnet 5 off max' => [ClaudeModels::SONNET_5, 'off', null, 'max', $disabled, 'max', 'off', []],
+            'Opus 5.6 off'     => [ClaudeModels::OPUS_5_6, 'off', null, 'medium', null, 'medium', 'adaptive', ['thinking_always_on']],
+            'Sonnet 5.6 off'   => [ClaudeModels::SONNET_5_6, 'off', null, 'medium', null, 'medium', 'adaptive', ['thinking_always_on']],
             'Opus 5.5 off'     => [ClaudeModels::OPUS_5_5, 'off', null, 'xhigh', null, 'xhigh', 'adaptive', ['thinking_always_on']],
             'Fable 5.1 off'    => [ClaudeModels::FABLE_5_1, 'off', null, 'max', null, 'max', 'adaptive', ['thinking_always_on']],
             'Fable 5 off'      => [ClaudeModels::FABLE_5, 'off', null, 'max', null, 'max', 'adaptive', ['thinking_always_on']],

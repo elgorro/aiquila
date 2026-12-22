@@ -101,7 +101,7 @@ export const configureTool = {
       .string()
       .optional()
       .describe(
-        "Claude model to use (e.g., 'claude-fable-5-2', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5')"
+        "Claude model to use (e.g., 'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5')"
       ),
     maxTokens: z
       .number()
@@ -116,7 +116,7 @@ export const configureTool = {
       .enum(THINKING_MODES)
       .optional()
       .describe(
-        "Default thinking: 'auto' follows the model (Fable, Opus 5.x and Sonnet 5 think on their own), 'on' or 'off'. Fable and Opus 5.5 always think."
+        "Default thinking: 'auto' follows the model (Fable, Opus 5.x and Sonnet 5 think on their own), 'on' or 'off'. Fable, Opus 5.5 and 5.6, and Sonnet 5.5 and 5.6 always think."
       ),
     taskEffort: z
       .enum(['', ...EFFORTS])

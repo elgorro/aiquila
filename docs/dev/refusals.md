@@ -9,7 +9,7 @@ server-side fallback. The reference is
 
 ## Recognising a refusal
 
-The check runs on `stop_reason` alone. `stop_details.category` (`cyber`, `bio`,
+The check runs on `stop_reason` alone. `stop_details.category` (`cyber`, `bio`, `cryptanalysis`,
 `frontier_llm`, `reasoning_extraction`, `general_harms`) and
 `stop_details.explanation` can both be `null` on a refusal, and that is a
 normal value.

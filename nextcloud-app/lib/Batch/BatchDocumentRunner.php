@@ -982,6 +982,10 @@ class BatchDocumentRunner {
                 }
                 $result = $results[$customId];
                 if (isset($result['error'])) {
+                    if (isset($result['usage'])) {
+                        // The answer was discarded, but it is billed.
+                        $this->usageStats->record($userId, $provider, $result, $ctx->usageType);
+                    }
                     $bucket = (string)($result['error_type'] ?? 'errored');
                     $failures[$bucket][] = $name . ' — ' . $result['error'];
                     $run->appendLog(self::logLevelFor($bucket), ucfirst($bucket) . ': ' . $result['error'], $item ?? $name);

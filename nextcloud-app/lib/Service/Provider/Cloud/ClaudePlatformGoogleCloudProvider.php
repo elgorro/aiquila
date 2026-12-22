@@ -43,6 +43,20 @@ class ClaudePlatformGoogleCloudProvider extends AbstractGoogleClaudeProvider {
         return 'Leave at global. Where inference runs is a separate setting of the Anthropic organisation, not of this location.';
     }
 
+    /**
+     * Unlike the Claude API, this platform has fast mode on Opus 5.6 and not
+     * on Opus 5.
+     * https://platform.claude.com/docs/en/build-with-claude/fast-mode#feature-availability
+     */
+    public function supportsFastMode(string $model): bool {
+        return in_array(ClaudeModels::canonicalId($model), [
+            ClaudeModels::FABLE_5_2,
+            ClaudeModels::MYTHOS_5_2,
+            ClaudeModels::OPUS_5_6,
+            ClaudeModels::OPUS_5_5,
+        ], true);
+    }
+
     protected function platformFeatures(): array {
         return [
             self::FEATURE_BATCHES => true,

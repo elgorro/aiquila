@@ -83,7 +83,7 @@ class FoundryProvider extends AbstractCloudClaudeProvider {
 
     protected function capabilityModel(string $model): string {
         $base = $this->appValue('base_model');
-        return $base !== '' && in_array($base, ClaudeModels::getAllModels(), true) ? $base : $model;
+        return $base !== '' && ClaudeModels::isKnown($base) ? $base : $model;
     }
 
     protected function platformFeatures(): array {
