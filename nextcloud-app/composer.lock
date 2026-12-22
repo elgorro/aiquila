@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "anthropic-ai/sdk",
-            "version": "v1.20.0",
+            "version": "v1.25.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/anthropics/anthropic-sdk-php.git",
-                "reference": "c7167257bce7b9ace950ae42a7975713a08dc59e"
+                "reference": "938b5da7d0f82ced22a4e2653563a363a0e53a39"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/anthropics/anthropic-sdk-php/zipball/c7167257bce7b9ace950ae42a7975713a08dc59e",
-                "reference": "c7167257bce7b9ace950ae42a7975713a08dc59e",
+                "url": "https://api.github.com/repos/anthropics/anthropic-sdk-php/zipball/938b5da7d0f82ced22a4e2653563a363a0e53a39",
+                "reference": "938b5da7d0f82ced22a4e2653563a363a0e53a39",
                 "shasum": ""
             },
             "require": {
@@ -67,9 +67,10 @@
             "description": "Anthropic PHP SDK",
             "support": {
                 "issues": "https://github.com/anthropics/anthropic-sdk-php/issues",
-                "source": "https://github.com/anthropics/anthropic-sdk-php/tree/v1.20.0"
+                "source": "https://github.com/anthropics/anthropic-sdk-php/tree/v1.25.0"
             },
-            "time": "2026-12-10T18:12:18+00:00"
+            "time": "2026-12-22T18:32:35+00:00",
+            "published-time": "2026-12-22T18:34:09+00:00"
         },
         {
             "name": "nyholm/psr7",
@@ -6852,5 +6853,5 @@
         "php": "^8.4"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
