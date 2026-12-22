@@ -1923,6 +1923,66 @@ class McpClientServiceTest extends TestCase {
         ]);
     }
 
+    /** The MCP server must not steer a request into Nextcloud's network with a redirect. */
+    public function testMcpRequestsDoNotFollowARedirectToAnInternalAddress(): void {
+        $urls = [];
+        [$service, $server] = $this->refreshableServer(function (string $method, string $url) use (&$urls): MockResponse {
+            $urls[] = $url;
+            return new MockResponse('', ['http_code' => 307, 'response_headers' => ['location' => 'http://127.0.0.1:8080/admin']]);
+        });
+
+        try {
+            $service->listTools($server);
+            $this->fail('expected a refusal');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('non-public address', $e->getMessage());
+        }
+        $this->assertSame(['https://cloud.example/apps/mcp/mcp'], $urls);
+    }
+
+    /** The request sent again after a 401 is vetted like the first one. */
+    public function testTheRetryAfterARefreshDoesNotFollowARedirectToAnInternalAddress(): void {
+        $urls = [];
+        [$service, $server] = $this->refreshableServer(function (string $method, string $url, ?string $auth) use (&$urls): MockResponse {
+            $urls[] = $url;
+            if (str_ends_with($url, '/token')) {
+                return $this->json(200, ['access_token' => 'new-at', 'refresh_token' => 'new-rt', 'expires_in' => 3600]);
+            }
+            return str_contains((string)$auth, 'new-at')
+                ? new MockResponse('', ['http_code' => 307, 'response_headers' => ['location' => 'http://127.0.0.1:8080/admin']])
+                : new MockResponse('', ['http_code' => 401]);
+        });
+
+        try {
+            $service->listTools($server);
+            $this->fail('expected a refusal');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('non-public address', $e->getMessage());
+        }
+        $this->assertNotContains('http://127.0.0.1:8080/admin', $urls);
+    }
+
+    /** MockHttpClient follows no redirect itself, so the option the real client obeys is checked too. */
+    public function testTheDiscoveryProbeDoesNotFollowARedirectToAnInternalAddress(): void {
+        [$service, $server] = $this->refreshableServer(fn() => new MockResponse(''));
+        $posts = [];
+        $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$posts): MockResponse {
+            if ($method !== 'POST') {
+                return new MockResponse('', ['http_code' => 404]);
+            }
+            $posts[] = [$url, $options['max_redirects']];
+            return new MockResponse('', ['http_code' => 307, 'response_headers' => ['location' => 'http://127.0.0.1:8080/admin']]);
+        });
+        (new \ReflectionProperty(McpClientService::class, 'httpClient'))->setValue($service, $client);
+
+        try {
+            $service->discoverOAuth($server);
+        } catch (\RuntimeException) {
+            // No metadata anywhere: only the requests matter here.
+        }
+        $this->assertSame([['https://cloud.example/apps/mcp/mcp', 0]], $posts);
+    }
+
     /** RFC 6749 §5.2: only an error that invalidates the grant ends it; a 503 is transient. */
     public function testTransientRefreshFailureKeepsTokens(): void {
         [$service, $server] = $this->refreshableServer(fn() => $this->json(503, ['error' => 'temporarily_unavailable']));

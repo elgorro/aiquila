@@ -7,16 +7,20 @@ use OCA\AIquila\Db\McpServer;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
+use OCA\AIquila\Service\McpEndpointGuard;
 use OCA\AIquila\Service\NativeMcpService;
 use OCA\AIquila\Service\AppSettings;
+use OCP\IConfig;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 
 class NativeMcpServiceTest extends TestCase {
     /**
      * @param list<McpServer> $servers
      */
-    private function service(string $connectorIds = '', array $servers = [], ?McpClientService $mcpClient = null): NativeMcpService {
+    private function service(string $connectorIds = '', array $servers = [], ?McpClientService $mcpClient = null, ?McpEndpointGuard $guard = null): NativeMcpService {
         $mapper = $this->createStub(McpServerMapper::class);
         $mapper->method('findAllEnabled')->willReturn($servers);
         $credentials = $this->createStub(CredentialService::class);
@@ -33,6 +37,7 @@ class NativeMcpServiceTest extends TestCase {
             $config,
             $mcpClient ?? $this->createStub(McpClientService::class),
             $logger,
+            $guard ?? new McpEndpointGuard($this->createStub(IConfig::class)),
         );
     }
 
@@ -109,5 +114,21 @@ class NativeMcpServiceTest extends TestCase {
         $defs = $this->service(servers: [$this->oauthServer('Unsigned', null)])->buildServerDefinitions();
 
         $this->assertSame([], $defs);
+    }
+
+    public function testTheReachabilityProbeDoesNotFollowARedirectToAnInternalAddress(): void {
+        $urls = [];
+        $service = $this->service(servers: [$this->oauthServer('Live', null)]);
+        $client = new MockHttpClient(function (string $method, string $url) use (&$urls): MockResponse {
+            $urls[] = $url;
+            return new MockResponse('', ['http_code' => 302, 'response_headers' => ['location' => 'http://127.0.0.1:8080/']]);
+        });
+        (new \ReflectionProperty(NativeMcpService::class, 'httpClient'))->setValue($service, $client);
+
+        $row = $service->probeAll()[0];
+
+        $this->assertFalse($row['reachable']);
+        $this->assertStringContainsString('non-public address', $row['message']);
+        $this->assertSame(['https://live.example/mcp'], $urls);
     }
 }

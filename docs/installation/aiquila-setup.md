@@ -501,10 +501,16 @@ requesting it: the `resource_metadata` URL, each authorization server, and its t
 registration and revocation endpoints. A URL must use `http` or `https` and carry no
 user name or password. If its host is not the host of the MCP URL you entered, that host must
 resolve only to public addresses. Loopback, private, link-local (such as a cloud metadata
-service at `169.254.169.254`) and other reserved ranges are refused. The request is then
-pinned to the address that was checked. A redirect is followed only to a URL that passes
-the same check. A refused URL is logged as a warning, and discovery moves on to the next
+service at `169.254.169.254`) and other reserved ranges are refused. So is a host name
+with percent-encoding, Unicode characters, a trailing dot or a number as its last part: an
+internationalised name must be in its `xn--` form. The request is then pinned to the address
+that was checked. A redirect is followed only to a URL that passes the same check. A refused URL is logged as a warning, and discovery moves on to the next
 candidate.
+
+The same check applies when the MCP server answers an ordinary request with a redirect. A
+`307` or `308` is followed if its target passes; your credentials are sent on only within the
+origin (scheme, host and port) you entered. A `301`, `302` or `303` ends the request with an
+error that names the new address. If you trust it, enter it as the server URL.
 
 If your authorization server is on an internal network but the MCP host is not, set
 `'allow_local_remote_servers' => true` in Nextcloud's `config.php`. This is the setting

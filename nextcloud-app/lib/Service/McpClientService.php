@@ -216,7 +216,7 @@ class McpClientService {
      * @param array<string, string> $extraHeaders Headers mirrored from the body (2026-07-28)
      */
     private function post(McpServer $server, array $body, array $extraHeaders = []): ResponseInterface {
-        $response = $this->httpClient->request('POST', $server->getUrl(), [
+        $response = $this->endpointGuard->request($this->httpClient, 'POST', $server->getUrl(), [
             'headers' => $extraHeaders + $this->buildHeaders($server),
             'json' => $body,
         ]);
@@ -227,7 +227,7 @@ class McpClientService {
         }
 
         $this->refreshOAuthToken($server, true);
-        $response = $this->httpClient->request('POST', $server->getUrl(), [
+        $response = $this->endpointGuard->request($this->httpClient, 'POST', $server->getUrl(), [
             'headers' => $extraHeaders + $this->buildHeaders($server),
             'json' => $body,
         ]);
@@ -1076,7 +1076,7 @@ class McpClientService {
      */
     private function probeChallenge(McpServer $server): array {
         try {
-            $response = $this->httpClient->request('POST', $server->getUrl(), [
+            $response = $this->endpointGuard->request($this->httpClient, 'POST', $server->getUrl(), [
                 'headers' => [
                     'Content-Type' => 'application/json',
                     'Accept' => 'application/json, text/event-stream',
@@ -1089,6 +1089,12 @@ class McpClientService {
             }
             $values = $response->getHeaders(false)['www-authenticate'] ?? [];
             return self::parseBearerChallenge($values) ?? [];
+        } catch (UnsafeEndpointException $e) {
+            $this->logger->warning('MCP: refused a redirect of the discovery probe', [
+                'server' => $server->getDisplayName(),
+                'error' => $e->getMessage(),
+            ]);
+            return [];
         } catch (\Throwable $e) {
             $this->logger->debug('MCP: discovery probe failed', [
                 'server' => $server->getDisplayName(),

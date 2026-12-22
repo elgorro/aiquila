@@ -24,6 +24,7 @@ class NativeMcpService {
     private AppSettings $config;
     private McpClientService $mcpClient;
     private LoggerInterface $logger;
+    private McpEndpointGuard $endpointGuard;
     private HttpClientInterface $httpClient;
 
     public function __construct(
@@ -32,12 +33,14 @@ class NativeMcpService {
         AppSettings $config,
         McpClientService $mcpClient,
         LoggerInterface $logger,
+        McpEndpointGuard $endpointGuard,
     ) {
         $this->mapper = $mapper;
         $this->credentials = $credentials;
         $this->config = $config;
         $this->mcpClient = $mcpClient;
         $this->logger = $logger;
+        $this->endpointGuard = $endpointGuard;
         $this->httpClient = HttpClient::create(['timeout' => 5]);
     }
 
@@ -173,10 +176,7 @@ class NativeMcpService {
         }
 
         try {
-            $resp = $this->httpClient->request('HEAD', $url, [
-                'timeout' => 5,
-                'max_redirects' => 2,
-            ]);
+            $resp = $this->endpointGuard->request($this->httpClient, 'HEAD', $url, ['timeout' => 5]);
             $status = $resp->getStatusCode();
             // Treat 2xx, 401 (auth challenge), 405 (HEAD not allowed but server is up) as reachable.
             $reachable = ($status >= 200 && $status < 300) || $status === 401 || $status === 405;
