@@ -70,6 +70,7 @@ failure from `fetchBatchResults()` carries an `error_type`:
 |---|---|---|
 | `refused` | The safety classifiers declined the request | No |
 | `errored` | The API rejected it — too long, malformed, and so on | After fixing the input |
+| `errored`, with `usage` | The answer never matched the requested JSON schema (`stop_reason: schema_enforcement_failed`). It is billed | Yes |
 | `expired` | The batch ran out of time before reaching it | Yes |
 | `canceled` | The batch was cancelled | Yes |
 | *absent from the map* | No result came back for that `custom_id` at all | Yes |
@@ -77,7 +78,9 @@ failure from `fetchBatchResults()` carries an `error_type`:
 A refusal is the awkward one: it arrives as a **succeeded** result whose message
 stopped with `refusal`, not as an error. Without unpacking that it would read
 back as an empty response, so `convertBatchResult()` turns it into a failure with
-the refusal category attached.
+the refusal category attached. An answer that never matched its schema arrives the
+same way, and its JSON may be cut off, so it becomes a failure too
+(`SchemaEnforcementException`, which the synchronous path raises as well).
 
 Refusals are also terminal here. The Messages API can fall back to another model
 server-side; **the Batch API cannot**, and returns no fallback credit either. If
@@ -107,7 +110,8 @@ Two things have to line up, and the switch does both:
    clamps against the model's ordinary 128,000, so the header alone would change
    nothing.
 
-Supported on Opus 5, Opus 4.8/4.7/4.6, Sonnet 5 and Sonnet 4.6. On any other
+Supported on Opus 5.5 and 5, Opus 4.8/4.7/4.6, Sonnet 5.5 and 5, Sonnet 4.6 and
+Haiku 5.5, not on Opus 5.6 and Sonnet 5.6. On any other
 model the switch is ignored — no header, no lifted ceiling, no error — because
 sending the header where it is not accepted risks a 400 on the whole batch.
 
@@ -238,7 +242,10 @@ source's folder when none is set. So there is one table per folder.
   the reason in `_error`, and the done-tag, so the next run passes it over like a
   finished document. Without that, a document the model reliably answers wrongly
   would be sent, and billed, on every run. It is tried again once the document or
-  the fields change.
+  the fields change. Models later than Claude 5.5 can also
+  [stop without matching the schema](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches).
+  That fails the file as *errored*, with no row and no done-tag, so the next run
+  tries it again.
 - **The table** is RFC 4180 CSV (CRLF, fields quoted when needed) with the
   columns `file_id`, `file`, the fields, `_error` while any row has a reason in it,
   and `extracted_at` (UTC). Field names start with a letter, so none can be

@@ -98,7 +98,7 @@ The row reaches the model as a
 `Provider\SystemMessages` makes that call per request:
 
 - **Claude, natively**: on models in `ClaudeModels::supportsMidConversationSystem()`
-  (Fable 5, 5.1 and 5.2, Mythos 5.2, Opus 5 and 5.5, Opus 4.8; not Sonnet 5) and on platforms with
+  (the Fable and Mythos models, Opus 4.8 and later, Sonnet 5.5 and 5.6, Haiku 5.5; not Sonnet 5) and on platforms with
   `FEATURE_MID_CONVERSATION_SYSTEM`, which is every Claude platform: the Claude API,
   Claude Platform on AWS, Claude on Google Cloud (Anthropic managed), Bedrock on both
   routes, Vertex AI and Foundry
@@ -279,7 +279,7 @@ generation to the next:
 
 | Model | Minimum cacheable prefix |
 |---|---|
-| Opus 5, Fable 5 | 512 tokens |
+| Fable models, Opus 5, 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5 | 512 tokens |
 | Opus 4.8, Sonnet 5, Sonnet 4.6, Sonnet 4.5 | 1024 tokens |
 | Opus 4.7 | 2048 tokens |
 | Opus 4.6, Opus 4.5, Haiku 4.5 | 4096 tokens |

@@ -223,9 +223,11 @@ these:
 - `claude-fable-5-2` - Most capable; thinking always on, xhigh effort, fast mode
 - `claude-fable-5-1` - Previous Fable; thinking always on, xhigh effort
 - `claude-fable-5` - Older Fable; thinking always on, xhigh effort
-- `claude-opus-5-5` - Newest Opus; thinking always on, xhigh effort
+- `claude-opus-5-6` - Newest Opus; thinking always on, medium effort. Requires 30-day data retention at Anthropic (see below)
+- `claude-opus-5-5` - Previous Opus; thinking always on, xhigh effort
 - `claude-opus-5` - Complex agentic coding and enterprise work; adaptive thinking (can be turned off up to effort high), xhigh effort
-- `claude-sonnet-5-5` - Newest Sonnet; thinking always on, medium effort
+- `claude-sonnet-5-6` - Newest Sonnet; thinking always on, medium effort
+- `claude-sonnet-5-5` - Previous Sonnet; thinking always on, medium effort
 - `claude-sonnet-5` - Best speed/intelligence balance; adaptive thinking, medium effort (**default**)
 - `claude-haiku-5-5` - Newest Haiku; adaptive thinking (can be turned off up to effort high), medium effort
 - `claude-opus-4-8` - Previous-generation Opus; adaptive thinking, xhigh effort
@@ -233,12 +235,17 @@ these:
 - `claude-opus-4-6` - Adaptive thinking, high effort
 - `claude-sonnet-4-6` - Adaptive thinking, medium effort
 - `claude-haiku-4-5-20251001` - Fastest, most economical
-- `claude-opus-4-5-20251101` - Older Opus generation
 
-The retired `claude-sonnet-4-20250514` and `claude-opus-4-20250514` are mapped
-to `claude-sonnet-4-6` and `claude-opus-4-8`. Deprecated models, such as
-`claude-sonnet-4-5-20250929`, are not suggested; the live list marks them with their
-retirement date.
+The retired `claude-sonnet-4-20250514`, `claude-opus-4-20250514` and
+`claude-sonnet-4-5-20250929` are mapped to `claude-sonnet-4-6`, `claude-opus-4-8` and
+`claude-sonnet-5-6`. Amazon Bedrock still serves Sonnet 4.5, so its Bedrock model IDs are
+left alone. Deprecated models, such as `claude-opus-4-5-20251101`, are not suggested; the
+live list marks them with their retirement date.
+
+Anthropic keeps the requests and answers of Claude Opus 5.6 for 30 days, except for
+eligible organisations. An organisation with zero data retention that isn't eligible gets
+an error from it: use Opus 5.5 or Sonnet 5.6 instead, which don't have this requirement. See
+[model-specific data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention#model-specific-data-retention-requirements).
 
 `claude-mythos-5-2`, `claude-mythos-5-1` and `claude-mythos-5` have the limits of the
 matching Fable but are open only to organisations verified through Anthropic's
@@ -258,7 +265,7 @@ three values:
 
 | Value | Meaning |
 |---|---|
-| *blank* (auto) | Follow the model. The Fable models, Opus 5, Opus 5.5 and Sonnet 5 think adaptively on their own; Opus 4.x and Sonnet 4.6 do not. |
+| *blank* (auto) | Follow the model. The Fable models, Opus 5.x, Sonnet 5.x and Haiku 5.5 think adaptively on their own; Opus 4.x and Sonnet 4.6 do not. |
 | `on` | Adaptive thinking on every model that supports it. |
 | `off` | No thinking, where the model allows it. |
 
@@ -266,8 +273,8 @@ three values:
 
 | Model | Thinking off |
 |---|---|
-| Fable 5.2, Mythos 5.2, Fable 5.1, Fable 5, Opus 5.5 | Not possible — these models always think. Lower the effort to make them cheaper. |
-| Opus 5 | Possible up to effort `high`; a higher effort is lowered to `high` while thinking is off. |
+| Fable and Mythos models, Opus 5.6 and 5.5, Sonnet 5.6 and 5.5 | Not possible — these models always think. Lower the effort to make them cheaper. |
+| Opus 5, Haiku 5.5 | Possible up to effort `high`; a higher effort is lowered to `high` while thinking is off. |
 | Sonnet 5 | Possible at any effort. |
 | Opus 4.x, Sonnet 4.6 | Possible; it is also their default. |
 
@@ -327,7 +334,7 @@ occ aiquila:configure --task-budget=64000
 occ aiquila:configure --task-budget=      # off
 ```
 
-It applies on Opus 4.7 and later, the Fable models, Sonnet 5.5 and Haiku 5.5,
+It applies on Opus 4.7 and later, the Fable models, Sonnet 5.6 and 5.5, and Haiku 5.5,
 not on Sonnet 5. It works through the Claude API, Claude Platform on AWS,
 Vertex AI and Microsoft Foundry. Elsewhere the setting does nothing.
 
@@ -340,7 +347,7 @@ model before concluding a setting is broken.
 | Setting | What it does | Where it applies | Cost |
 |---|---|---|---|
 | **Service tier** | `auto` lets a request use priority capacity; `standard_only` never does. Blank leaves your Anthropic account's own default in charge. | Only if your organisation has purchased Priority Tier. Priority Tier is not offered on Opus 5, Sonnet 5 or the Fable models. | None |
-| **Fast mode** | Generates output roughly 2.5x faster. | Fable 5.2, Mythos 5.2, Opus 5.5, Opus 5 and Opus 4.8 only; silently ignored elsewhere. Not available for batched work. | Roughly double the price per token |
+| **Fast mode** | Generates output roughly 2.5x faster. | Claude API: Fable 5.2, Mythos 5.2, Opus 5.5 and Opus 5. Google Cloud (Anthropic managed): the same without Opus 5, plus Opus 5.6. Silently ignored elsewhere. Not available for batched work. | Roughly double the price per token |
 
 Fast mode has its own rate limit, separate from the model's standard one.
 
@@ -1117,7 +1124,7 @@ Content-Type: application/json
 ```json
 {
   "response": "Claude's answer...",
-  "model": "claude-sonnet-4-5-20250929",
+  "model": "claude-sonnet-5",
   "usage": {
     "input_tokens": 15,
     "output_tokens": 120
