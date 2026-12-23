@@ -206,10 +206,12 @@ stacks apply the same settings; see
 ### Updating base images
 
 The Nextcloud image is built `FROM nextcloud:35-apache`, a floating tag that upstream
-rebuilds for PHP and Nextcloud security releases. `make up`, `make up-tools` and
-`make reset` pass `--pull`, so each run picks up a newer base; `make build` is a full
-`--pull --no-cache` rebuild. A plain `docker compose up --build` reuses the cached
-base and does not. The [PHP Images workflow](ci-cd.md#php-images-workflow-php-imagesyml)
+rebuilds for PHP and Nextcloud security releases. The dev MCP server image is built
+`FROM node:26-alpine`, which floats the same way. `make up`, `make up-tools`,
+`make up-office` and `make reset` build both with `--pull`, so each run picks up a newer
+base; `make build` is a full `--pull --no-cache` rebuild. A plain
+`docker compose up --build` builds from the local base tag, which `--pull` builds don't
+update, so it can put an older base back. The [PHP Images workflow](ci-cd.md#php-images-workflow-php-imagesyml)
 flags when a pinned image falls behind.
 
 ### Port Conflicts
@@ -234,8 +236,8 @@ The MCP server uses `MCP_TRANSPORT=http` in Docker. For local development outsid
 ## Troubleshooting
 
 ### `buildx plugin is not installed`
-`make build`, `make up`, `make up-tools` and `make reset` stop with this message when
-`docker buildx version` fails. Without the plugin, Compose would fall back to Docker's
+`make build`, `make up`, `make up-tools`, `make up-office` and `make reset` stop with this
+message when `docker buildx version` fails. Without the plugin, Compose would fall back to Docker's
 deprecated legacy builder, which ignores the `RUN --mount=type=cache` steps in the
 Dockerfiles. Install buildx (see [Prerequisites](#prerequisites)) and re-run.
 `make build-tarball` only runs a container, so it works without buildx.
