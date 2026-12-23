@@ -56,16 +56,28 @@ export default {
 
 	emits: ['update:modelValue'],
 	mounted() {
-		// The hash makes a tab linkable, so an admin can be pointed straight at
-		// the one that matters ("see Settings → AIquila#mcp").
-		const fromHash = window.location.hash.replace('#', '')
-		if (fromHash && this.tabs.some((t) => t.id === fromHash) && fromHash !== this.modelValue) {
-			this.$emit('update:modelValue', fromHash)
-		}
+		this.selectFromHash()
+		window.addEventListener('hashchange', this.selectFromHash)
+	},
+
+	beforeUnmount() {
+		window.removeEventListener('hashchange', this.selectFromHash)
 	},
 
 	methods: {
 		t,
+
+		/**
+		 * The hash makes a tab linkable, so an admin can be pointed straight at
+		 * the one that matters ("see Settings → AIquila#mcp"). It can also change
+		 * while the page is open, which does not mount the component again.
+		 */
+		selectFromHash() {
+			const fromHash = window.location.hash.replace('#', '')
+			if (fromHash && this.tabs.some((t) => t.id === fromHash) && fromHash !== this.modelValue) {
+				this.$emit('update:modelValue', fromHash)
+			}
+		},
 
 		select(id) {
 			if (!id || id === this.modelValue) {
