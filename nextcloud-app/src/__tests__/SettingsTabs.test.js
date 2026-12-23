@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import SettingsTabs from '../components/settings/SettingsTabs.vue'
 
 const tabs = [
@@ -30,6 +30,18 @@ async function mountTabs(modelValue = 'defaults') {
 
 function radio(wrapper, id) {
 	return wrapper.find(`input[type="radio"][value="${id}"]`)
+}
+
+// Changes the hash the way a link does and waits for the event, which browsers
+// and happy-dom fire asynchronously. Don't set it with replaceState: happy-dom
+// fires hashchange for that too, late and against the HTML spec.
+async function setHash(hash) {
+	const changed = new Promise((resolve) => {
+		window.addEventListener('hashchange', resolve, { once: true })
+	})
+	window.location.hash = hash
+	await changed
+	await flushPromises()
 }
 
 describe('SettingsTabs', () => {
@@ -80,8 +92,31 @@ describe('SettingsTabs', () => {
 	})
 
 	it('opens the tab named in the URL hash', async () => {
-		window.history.replaceState(null, '', '#mcp')
+		await setHash('#mcp')
 		const wrapper = await mountTabs('providers')
 		expect(wrapper.emitted('update:modelValue')).toEqual([['mcp']])
+	})
+
+	it('follows a hash change while the page is open', async () => {
+		const wrapper = await mountTabs('providers')
+		await setHash('#mcp')
+		expect(wrapper.emitted('update:modelValue')).toEqual([['mcp']])
+		expect(radio(wrapper, 'mcp').element.checked).toBe(true)
+	})
+
+	it('ignores a hash that names no tab', async () => {
+		const wrapper = await mountTabs('providers')
+		await setHash('#nope')
+		expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+		expect(radio(wrapper, 'providers').element.checked).toBe(true)
+	})
+
+	it('removes its hashchange listener when unmounted', async () => {
+		const added = vi.spyOn(window, 'addEventListener')
+		const removed = vi.spyOn(window, 'removeEventListener')
+		const wrapper = await mountTabs()
+		const [, listener] = added.mock.calls.find(([type]) => type === 'hashchange')
+		wrapper.unmount()
+		expect(removed).toHaveBeenCalledWith('hashchange', listener)
 	})
 })

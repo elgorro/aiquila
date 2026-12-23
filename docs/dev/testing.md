@@ -40,8 +40,9 @@ It covers:
 - **Conversations and projects** (`conversations.spec.js`): create, rename,
   switch and delete in the sidebar; switch between projects.
 - **Admin settings** (`admin-settings.spec.js`): the provider's health light and
-  Test connection, a bad API key failing the test without being saved, and the
-  setup checks on the overview page.
+  Test connection, a bad API key failing the test without being saved, a link to
+  another tab switching to it on the open page, and the setup checks on the
+  overview page.
 - **Personal settings** (`personal-settings.spec.js`): pick a provider, and
   follow the instance default again.
 - **Dashboard** (`dashboard.spec.js`): the usage and conversations widgets.

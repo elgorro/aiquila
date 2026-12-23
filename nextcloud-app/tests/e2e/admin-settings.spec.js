@@ -47,6 +47,21 @@ test.describe('admin settings', () => {
 		await page.reload()
 		await expect(card(page, 'DeepSeek').locator('.provider-card__status')).toHaveText(statusBefore)
 	})
+
+	test('a link to another tab switches to it while the page is open', async ({ page }) => {
+		const tab = (name) => page.getByRole('group', { name: 'Settings sections' }).getByRole('radio', { name, exact: true })
+		await expect(tab('Providers')).toBeChecked()
+
+		// Only the hash differs, so the browser does not load the page again.
+		await page.goto('/settings/admin/aiquila#prompts')
+		await expect(tab('Prompts')).toBeChecked()
+
+		// Selecting a tab updates the hash, and a link still works after it.
+		await tab('MCP servers').check({ force: true })
+		await expect(page).toHaveURL(/#mcp$/)
+		await page.goto('/settings/admin/aiquila#usage')
+		await expect(tab('Usage')).toBeChecked()
+	})
 })
 
 test('the setup checks run, and AIquila reports no buffered streaming', async ({ page }) => {
