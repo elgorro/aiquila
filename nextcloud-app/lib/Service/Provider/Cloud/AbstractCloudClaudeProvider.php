@@ -51,7 +51,7 @@ abstract class AbstractCloudClaudeProvider extends ClaudeSDKService {
     public const AUTH_ADC = 'adc';
 
     /** Settings inherited from the Claude API card, re-keyed per provider. */
-    private const INHERITED_FIELDS = ['effort', 'thinking', 'thinking_budget', 'task_budget', 'task_effort', 'task_thinking', 'structured_outputs', 'max_tokens'];
+    private const INHERITED_FIELDS = ['effort', 'thinking', 'thinking_budget', 'task_budget', 'task_effort', 'task_thinking', 'structured_outputs', 'max_tokens', 'timeout'];
 
     private ?BaseClient $client = null;
 
@@ -333,7 +333,7 @@ abstract class AbstractCloudClaudeProvider extends ClaudeSDKService {
         }
         $fields[] = $model;
 
-        // Thinking, effort, structured outputs and the token cap mean exactly what they mean on the
+        // Thinking, effort, structured outputs, the token cap and the timeout mean exactly what they mean on the
         // Claude API card, so they are taken from there and only re-keyed.
         foreach (parent::getSettingsSchema() as $field) {
             if (!in_array($field['id'] ?? null, self::INHERITED_FIELDS, true)) {
@@ -465,7 +465,7 @@ abstract class AbstractCloudClaudeProvider extends ClaudeSDKService {
             'api_key' => '',
             'model' => $this->getModel(),
             'max_tokens' => $this->getMaxTokens(),
-            'timeout' => (int)$this->config->getAppValue($this->appName, 'api_timeout', '30'),
+            'timeout' => $this->requestTimeout(),
         ];
     }
 }

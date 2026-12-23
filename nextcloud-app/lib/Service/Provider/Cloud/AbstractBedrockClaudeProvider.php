@@ -139,15 +139,16 @@ abstract class AbstractBedrockClaudeProvider extends AbstractAwsClaudeProvider {
         $region = $this->region();
         $baseUrl = CloudEndpoints::bedrockControlPlaneUrl($region);
         return match ($mode) {
-            self::AUTH_API_KEY => BedrockClient::withApiKey($this->requiredApiKey(), $region, $baseUrl),
+            self::AUTH_API_KEY => BedrockClient::withApiKey($this->requiredApiKey(), $region, $baseUrl, requestOptions: $this->clientRequestOptions()),
             self::AUTH_ACCESS_KEYS => BedrockClient::withCredentials(
                 accessKeyId: $this->awsAccessKeyId(),
                 secretAccessKey: $this->requiredSecret('aws_secret_access_key'),
                 region: $region,
                 securityToken: $this->optionalSecret('aws_session_token'),
                 baseUrl: $baseUrl,
+                requestOptions: $this->clientRequestOptions(),
             ),
-            default => BedrockClient::fromEnvironment($region, $baseUrl),
+            default => BedrockClient::fromEnvironment($region, $baseUrl, requestOptions: $this->clientRequestOptions()),
         };
     }
 

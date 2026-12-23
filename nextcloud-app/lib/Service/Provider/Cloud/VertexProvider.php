@@ -49,9 +49,9 @@ class VertexProvider extends AbstractGoogleClaudeProvider {
         $baseUrl = CloudEndpoints::vertexUrl($location);
 
         return match ($authMode) {
-            self::AUTH_ACCESS_TOKEN => VertexClient::withAccessToken($this->requiredSecret('access_token'), $location, $project, $baseUrl),
-            self::AUTH_SERVICE_ACCOUNT => VertexClient::withCredentials($this->googleServiceAccountCredentials(), $location, $project, $baseUrl),
-            default => VertexClient::fromEnvironment($location, $project, $baseUrl),
+            self::AUTH_ACCESS_TOKEN => VertexClient::withAccessToken($this->requiredSecret('access_token'), $location, $project, $baseUrl, requestOptions: $this->clientRequestOptions()),
+            self::AUTH_SERVICE_ACCOUNT => VertexClient::withCredentials($this->googleServiceAccountCredentials(), $location, $project, $baseUrl, requestOptions: $this->clientRequestOptions()),
+            default => VertexClient::fromEnvironment($location, $project, $baseUrl, requestOptions: $this->clientRequestOptions()),
         };
     }
 

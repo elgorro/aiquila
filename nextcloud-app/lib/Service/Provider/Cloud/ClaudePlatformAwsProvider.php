@@ -78,7 +78,7 @@ class ClaudePlatformAwsProvider extends AbstractAwsClaudeProvider {
         $workspaceId = $this->endpointValue('workspace_id', CloudEndpoints::requireWorkspaceId(...));
 
         return match ($authMode) {
-            self::AUTH_API_KEY => new AwsClient(apiKey: $this->requiredApiKey(), awsRegion: $region, workspaceId: $workspaceId, baseUrl: $baseUrl),
+            self::AUTH_API_KEY => new AwsClient(apiKey: $this->requiredApiKey(), awsRegion: $region, workspaceId: $workspaceId, baseUrl: $baseUrl, requestOptions: $this->clientRequestOptions()),
             self::AUTH_ACCESS_KEYS => new AwsClient(
                 awsAccessKey: $this->awsAccessKeyId(),
                 awsSecretAccessKey: $this->requiredSecret('aws_secret_access_key'),
@@ -86,8 +86,9 @@ class ClaudePlatformAwsProvider extends AbstractAwsClaudeProvider {
                 awsRegion: $region,
                 workspaceId: $workspaceId,
                 baseUrl: $baseUrl,
+                requestOptions: $this->clientRequestOptions(),
             ),
-            default => new AwsClient(awsRegion: $region, workspaceId: $workspaceId, baseUrl: $baseUrl),
+            default => new AwsClient(awsRegion: $region, workspaceId: $workspaceId, baseUrl: $baseUrl, requestOptions: $this->clientRequestOptions()),
         };
     }
 

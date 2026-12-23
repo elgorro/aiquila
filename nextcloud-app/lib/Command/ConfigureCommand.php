@@ -129,7 +129,7 @@ class ConfigureCommand extends Base {
                 'timeout',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Set API timeout in seconds (10-1800, default: 30)'
+                'Set the request timeout of the target provider in seconds (10-1800; default: 600 for Claude, 30 for other hosted providers, 300 for local)'
             )
             ->addOption(
                 'provider',
@@ -485,8 +485,8 @@ class ConfigureCommand extends Base {
                 $output->writeln('<error>Timeout must be between 10 and 1800 seconds</error>');
                 return 1;
             }
-            $this->config->setAppValue(self::APP_NAME, 'api_timeout', (string)$timeoutInt);
-            $output->writeln('<info>✓ API timeout updated to: ' . $timeoutInt . ' seconds</info>');
+            $this->config->setAppValue(self::APP_NAME, (string)$schema['timeout']['key'], (string)$timeoutInt);
+            $output->writeln('<info>✓ Request timeout for ' . $targetProvider . ' updated to: ' . $timeoutInt . ' seconds</info>');
             $updated = true;
         }
 
@@ -542,7 +542,8 @@ class ConfigureCommand extends Base {
         $autoCache = in_array($this->config->getAppValue(self::APP_NAME, 'auto_cache', '1'), ['true', '1'], true);
         $filesApi = in_array($this->config->getAppValue(self::APP_NAME, 'files_api', '1'), ['true', '1'], true);
         $serverFallbackOn = in_array($this->config->getAppValue(self::APP_NAME, 'server_fallback', '1'), ['true', '1'], true);
-        $timeout = $this->config->getAppValue(self::APP_NAME, 'api_timeout', '30');
+        $timeoutField = $this->indexSchema($provider)['timeout'];
+        $timeout = $this->config->getAppValue(self::APP_NAME, (string)$timeoutField['key'], (string)$timeoutField['default']);
 
         $output->writeln('');
         $output->writeln('<info>AIquila Configuration:</info>');

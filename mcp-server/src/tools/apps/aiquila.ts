@@ -107,7 +107,12 @@ export const configureTool = {
       .number()
       .optional()
       .describe("Maximum tokens for responses (1-128000; default: the model's own limit)"),
-    timeout: z.number().optional().describe('Request timeout in seconds (10-1800, default: 30)'),
+    timeout: z
+      .number()
+      .optional()
+      .describe(
+        'Request timeout of the target provider in seconds (10-1800; default: 600 for Claude, 30 for other hosted providers, 300 for local)'
+      ),
     effort: z
       .enum(['', ...EFFORTS])
       .optional()
@@ -138,7 +143,7 @@ export const configureTool = {
       .string()
       .optional()
       .describe(
-        'Provider that providerKey, providerModel and providerSettings apply to, without changing the instance default. Defaults to provider, else anthropic'
+        'Provider that providerKey, providerModel, providerSettings and timeout apply to, without changing the instance default. Defaults to provider, else anthropic'
       ),
     providerKey: z.string().optional().describe('API key for the target provider'),
     providerModel: z.string().optional().describe('Model for the target provider'),

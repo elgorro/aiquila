@@ -8,6 +8,7 @@ use Anthropic\Aws\Client as AwsClient;
 use Anthropic\Bedrock\Client as BedrockClient;
 use Anthropic\Bedrock\MantleClient;
 use Anthropic\Core\BaseClient;
+use Anthropic\Core\Implementation\DiscoveredHttpClient;
 use Anthropic\Foundry\Client as FoundryClient;
 use Anthropic\GoogleCloud\Client as GoogleCloudClient;
 use Anthropic\Messages\Message;
@@ -31,6 +32,9 @@ use OCA\AIquila\Service\AppSettings;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
 
 /** Bedrock with the transport stubbed out, so the request it would send can be inspected. */
 class CapturingBedrockProvider extends BedrockProvider {
@@ -194,7 +198,7 @@ class CloudProvidersTest extends TestCase {
                 $this->assertStringStartsWith($id . '_', $field['secret'], $field['id']);
             }
         }
-        foreach (['auth_mode', 'model', 'effort', 'thinking', 'structured_outputs', 'max_tokens'] as $expected) {
+        foreach (['auth_mode', 'model', 'effort', 'thinking', 'structured_outputs', 'max_tokens', 'timeout'] as $expected) {
             $this->assertContains($expected, $ids);
         }
         foreach (['service_tier', 'speed_fast', 'batch_output_300k', RequestMetadataService::ENABLED_KEY] as $absent) {
@@ -203,6 +207,54 @@ class CloudProvidersTest extends TestCase {
     }
 
     // ── Clients ─────────────────────────────────────────────────────────────
+
+    /** @return iterable<string, array{0: class-string<AbstractCloudClaudeProvider>, 1: string}> */
+    public static function clientProvider(): iterable {
+        $modes = [
+            AbstractCloudClaudeProvider::AUTH_API_KEY,
+            AbstractCloudClaudeProvider::AUTH_ACCESS_KEYS,
+            AbstractCloudClaudeProvider::AUTH_ACCESS_TOKEN,
+        ];
+        foreach (self::schemaProviders() as $id => [$class]) {
+            $supported = (new \ReflectionMethod($class, 'authModes'))->invoke((new \ReflectionClass($class))->newInstanceWithoutConstructor());
+            // The other modes need credentials from the environment or an optional package.
+            foreach (array_intersect($modes, $supported) as $mode) {
+                yield "$id, $mode" => [$class, $mode];
+            }
+        }
+    }
+
+    /** @param class-string<AbstractCloudClaudeProvider> $class */
+    #[DataProvider('clientProvider')]
+    public function testTheTimeoutReachesTheClient(string $class, string $mode): void {
+        if ($mode === AbstractCloudClaudeProvider::AUTH_ACCESS_KEYS && !class_exists(\Aws\Credentials\Credentials::class)) {
+            $this->markTestSkipped('needs aws/aws-sdk-php');
+        }
+        if ($class === VertexProvider::class && !interface_exists(\Google\Auth\FetchAuthTokenInterface::class)) {
+            $this->markTestSkipped('needs google/auth');
+        }
+        $id = $this->provider($class)->getId();
+        $this->keys[$id] = 'platform-key';
+        $this->app = [
+            'auth_mode_' . $id => $mode,
+            'region_' . $id => 'us-east-1',
+            'project_' . $id => 'my-project-1',
+            'workspace_id_' . $id => 'wrkspc_01Ab',
+            'resource_' . $id => 'my-res',
+            'aws_access_key_id_' . $id => 'AKIAIOSFODNN7EXAMPLE',
+            'claude_timeout' => '10',
+            'claude_timeout_' . $id => '45',
+        ];
+        $this->secrets = [
+            $id . '_aws_secret_access_key' => 'secret',
+            $id . '_access_token' => 'token',
+        ];
+        $provider = $this->provider($class);
+        $options = $this->client($provider)->mergedOptions(null);
+        $this->assertSame(45.0, $options->timeout);
+        $this->assertCount($class === BedrockInvokeProvider::class ? 2 : 1, $options->middleware ?? []);
+        $this->assertSame(45, $provider->getConfiguration()['timeout']);
+    }
 
     public function testBedrockBuildsAMantleClientForTheRegion(): void {
         $this->app['region_bedrock'] = 'eu-central-1';
@@ -229,18 +281,22 @@ class CloudProvidersTest extends TestCase {
         $this->keys['bedrock_invoke'] = 'bedrock-key';
         $client = $this->client($this->provider(BedrockInvokeProvider::class));
 
-        $transport = new class implements \Psr\Http\Client\ClientInterface {
-            public ?\Psr\Http\Message\RequestInterface $request = null;
-            public function sendRequest(\Psr\Http\Message\RequestInterface $request): \Psr\Http\Message\ResponseInterface {
-                $this->request = $request;
-                return new \Nyholm\Psr7\Response(200, ['Content-Type' => 'application/json'], (string)json_encode([
-                    'id' => 'msg', 'type' => 'message', 'role' => 'assistant', 'model' => 'm',
-                    'content' => [['type' => 'text', 'text' => 'ok']],
-                    'stop_reason' => 'end_turn', 'stop_sequence' => null,
-                    'usage' => ['input_tokens' => 1, 'output_tokens' => 1],
-                ]));
+        $sent = null;
+        $http = new MockHttpClient(function (string $method, string $url, array $options) use (&$sent): MockResponse {
+            $body = $options['body'];
+            if ($body instanceof \Closure) {
+                for ($read = $body, $body = ''; ($chunk = $read(16384)) !== ''; $body .= $chunk);
             }
-        };
+            $sent = ['path' => parse_url($url, PHP_URL_PATH), 'body' => (string)$body];
+            return new MockResponse((string)json_encode([
+                'id' => 'msg', 'type' => 'message', 'role' => 'assistant', 'model' => 'm',
+                'content' => [['type' => 'text', 'text' => 'ok']],
+                'stop_reason' => 'end_turn', 'stop_sequence' => null,
+                'usage' => ['input_tokens' => 1, 'output_tokens' => 1],
+            ]), ['response_headers' => ['Content-Type' => 'application/json']]);
+        });
+        // Wrapped as the SDK wraps the client it finds: it refuses a timeout with any other.
+        $transport = DiscoveredHttpClient::wrap(new Psr18Client($http));
 
         $client->messages->create(
             maxTokens: 16,
@@ -250,9 +306,9 @@ class CloudProvidersTest extends TestCase {
             requestOptions: ['transporter' => $transport, 'maxRetries' => 0],
         );
 
-        $this->assertNotNull($transport->request);
-        $this->assertSame('/model/global.anthropic.claude-opus-4-6-v1/invoke', $transport->request->getUri()->getPath());
-        $body = (string)$transport->request->getBody();
+        $this->assertNotNull($sent);
+        $this->assertSame('/model/global.anthropic.claude-opus-4-6-v1/invoke', rawurldecode($sent['path']));
+        $body = $sent['body'];
         $this->assertSame(BedrockInvokeProvider::ANTHROPIC_VERSION, json_decode($body, true)['anthropic_version'] ?? null);
         $this->assertStringContainsString('"properties":{}', $body);
     }

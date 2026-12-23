@@ -128,7 +128,7 @@ Get current AIquila configuration status.
       'configured' => bool,      // Whether an API key is set
       'model' => string,         // Claude model (e.g., 'claude-opus-5', 'claude-sonnet-5')
       'max_tokens' => int,       // Maximum tokens (1-100000)
-      'timeout' => int           // API timeout in seconds (10-1800)
+      'timeout' => int           // Request timeout of the active provider in seconds
   ]
   ```
 
