@@ -574,8 +574,14 @@ its `paths:` filter cannot leave a PR waiting.
 database, waits for the install hook to enable the app, and runs `make test-e2e`: the
 Playwright suite in Firefox, with the `mock-llm` service as the model. On failure it
 uploads the traces, screenshots, videos and HTML report as the `playwright-results`
-artifact, and prints the container logs. No secrets are used. What the suite covers and
-how to run it locally: [Frontend E2E tests](testing.md#frontend-e2e-tests).
+artifact, and prints the container logs. No secrets are used.
+
+Caddy gets host port 8443 here (`CADDY_HTTPS_PORT`), because 443 is sometimes taken on the
+runner; the suite uses `http://localhost:8080` and does not go through Caddy. The step logs
+what listens on 443 before the start, and all listening ports when `make up` fails.
+
+What the suite covers and how to run it locally:
+[Frontend E2E tests](testing.md#frontend-e2e-tests).
 
 ## Local Development
 

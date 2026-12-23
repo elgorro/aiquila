@@ -45,8 +45,19 @@ jobs:
 
       - name: Start the dev stack
         working-directory: docker/installation
+        env:
+          # Port 443 is sometimes taken on the runner (#1274). The suite uses
+          # http://localhost:8080, so Caddy's host port does not matter to it.
+          CADDY_HTTPS_PORT: '8443'
         run: |
-          make up
+          # What holds 443 is not known yet, so record it on every run.
+          echo "Listening on port 443 before the start:"
+          sudo ss -ltnp 'sport = :443' || true
+          if ! make up; then
+            echo "The stack did not start. Listening ports:" >&2
+            sudo ss -ltnp >&2 || true
+            exit 1
+          fi
           # The first-run install and the app's install hook run before
           # Apache starts, so an installed status.php means both are done.
           for i in $(seq 1 120); do
