@@ -43,6 +43,10 @@ It covers:
   Test connection, a bad API key failing the test without being saved, a link to
   another tab switching to it on the open page, and the setup checks on the
   overview page.
+- **MCP sign-in** (`mcp-oauth.spec.js`): signing in to an OAuth-protected MCP
+  server and coming back to the settings page, when it works and when it is
+  refused. The mock is the MCP server and its authorization server; Playwright
+  answers for the authorize page, which the browser cannot reach.
 - **Personal settings** (`personal-settings.spec.js`): pick a provider, and
   follow the instance default again.
 - **Dashboard** (`dashboard.spec.js`): the usage and conversations widgets.
@@ -53,7 +57,8 @@ It covers:
 
 The model is `docker/mock-llm/server.py`, the dev stack's `mock-llm` service
 (profile `e2e`). It answers as an OpenAI-compatible endpoint with a fixed reply,
-one word every 250 ms. The global setup (`tests/e2e/global-setup.js`):
+one word every 250 ms. It is also a minimal OAuth authorization server for the MCP
+sign-in test. The global setup (`tests/e2e/global-setup.js`):
 
 1. checks that Nextcloud is installed, AIquila is enabled and the mock answers;
 2. points the app's `local` provider at the mock and makes it the default. The
