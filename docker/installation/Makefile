@@ -82,11 +82,12 @@ aiquila.tar.gz:
 	@$(MAKE) build-tarball
 
 # Start everything (builds if needed)
-# --pull re-checks the nextcloud base image so upstream security rebuilds
-# land; without it a cached base is reused indefinitely.
+# --pull re-checks the base images so upstream security rebuilds land. It does
+# not update the local base tag, so don't add --build to the `up` that follows:
+# that second build would use the local tag and could put back an older base.
 up: check-buildx aiquila.tar.gz
-	$(COMPOSE) build --pull nextcloud
-	$(COMPOSE) up -d --build --remove-orphans
+	$(COMPOSE) build --pull
+	$(COMPOSE) up -d --remove-orphans
 	@echo ""
 	@echo "=== Starting... ==="
 	@echo "Follow logs:  make logs-follow"
@@ -97,14 +98,14 @@ up: check-buildx aiquila.tar.gz
 
 # Start everything plus the opt-in tools (Adminer)
 up-tools: check-buildx aiquila.tar.gz
-	$(COMPOSE) build --pull nextcloud
-	$(COMPOSE) --profile tools up -d --build --remove-orphans
+	$(COMPOSE) build --pull
+	$(COMPOSE) --profile tools up -d --remove-orphans
 	@echo "Adminer:      http://localhost:8081"
 
 # Start everything plus Collabora, and connect Nextcloud to it
 up-office: check-buildx aiquila.tar.gz
-	$(COMPOSE) build --pull nextcloud
-	$(COMPOSE) --profile office up -d --build --remove-orphans
+	$(COMPOSE) build --pull
+	$(COMPOSE) --profile office up -d --remove-orphans
 	./scripts/connect-collabora.sh
 
 # Stop all services (including opt-in ones)
@@ -181,8 +182,8 @@ clean:
 
 # Full reset: rebuild everything from scratch
 reset: check-buildx clean build-tarball
-	$(COMPOSE) build --pull nextcloud
-	$(COMPOSE) up -d --build --remove-orphans
+	$(COMPOSE) build --pull
+	$(COMPOSE) up -d --remove-orphans
 	@echo ""
 	@echo "Full reset complete. Follow logs: make logs-follow"
 
