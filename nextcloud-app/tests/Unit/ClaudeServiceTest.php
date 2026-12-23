@@ -393,7 +393,7 @@ class ClaudeServiceTest extends TestCase {
                 'api_key'     => 'test-key',
                 'model'       => ClaudeModels::DEFAULT_MODEL,
                 'max_tokens'  => '4096',
-                'api_timeout' => '30',
+                'claude_timeout' => '30',
                 default       => $default,
             });
 
@@ -520,13 +520,13 @@ class ClaudeServiceTest extends TestCase {
         $this->assertStringContainsString('Connection to Claude API failed', $result['error']);
     }
 
-    public function testAskReturnsConnectionErrorOnAPITimeoutException(): void {
+    public function testAskReportsAnAnswerThatStalls(): void {
         $this->configWithApiKey();
         $this->testable->throwOnCreate($this->makeTimeoutException());
 
         $result = $this->testable->ask('Hi', '', 'testuser');
         $this->assertArrayHasKey('error', $result);
-        $this->assertStringContainsString('Connection to Claude API failed', $result['error']);
+        $this->assertStringContainsString('stopped answering partway', $result['error']);
     }
 
     public function testAskReturnsErrorOnGenericAPIStatusException(): void {
@@ -1223,12 +1223,12 @@ class ClaudeServiceTest extends TestCase {
         iterator_to_array($this->testable->askStream('Hi', '', 'testuser'));
     }
 
-    public function testAskStreamThrowsConnectionErrorOnAPITimeoutException(): void {
+    public function testAskStreamThrowsOnAnAnswerThatStalls(): void {
         $this->configWithApiKey();
         $this->testable->throwOnStream($this->makeTimeoutException());
 
         $this->expectException(\Exception::class);
-        $this->expectExceptionMessageMatches('/Connection to Claude API failed/');
+        $this->expectExceptionMessageMatches('/stopped answering partway/');
         iterator_to_array($this->testable->askStream('Hi', '', 'testuser'));
     }
 

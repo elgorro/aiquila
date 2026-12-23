@@ -54,7 +54,7 @@ AIquila Configuration:
   Effort:     (model default)
   Thinking:   auto (model default)
   …
-  Timeout:    30 seconds
+  Timeout:    600 seconds
 ```
 
 ---
@@ -70,7 +70,6 @@ Anthropic and the defaults every provider uses:
 - `apiKey` (string): Anthropic API key
 - `model` (string): Claude model ID, e.g. `claude-sonnet-5`
 - `maxTokens` (number): maximum response tokens, 1–128000
-- `timeout` (number): request timeout in seconds, 10–1800 (default 30)
 - `effort` (string): default effort, `low`, `medium`, `high`, `xhigh` or `max`; an empty string
   resets to the model default
 - `thinking` (string): default thinking, `auto` (follow the model), `on` or `off`
@@ -82,10 +81,12 @@ Any provider:
 - `provider` (string): make this provider the instance default for every user (`anthropic`,
   `mistral`, `hetzner`, `local`, …). Applied last, only after every other value in the call was
   accepted
-- `targetProvider` (string): the provider `providerKey`, `providerModel` and `providerSettings`
-  apply to, **without** changing the instance default. Defaults to `provider`, else `anthropic`
+- `targetProvider` (string): the provider `providerKey`, `providerModel`, `providerSettings`
+  and `timeout` apply to, **without** changing the instance default. Defaults to `provider`, else `anthropic`
 - `providerKey` (string): API key for the target provider
 - `providerModel` (string): model for the target provider
+- `timeout` (number): request timeout of the target provider in seconds, 10–1800 (default 600
+  for Claude, 30 for the other hosted providers, which share one value, and 300 for `local`)
 - `providerSettings` (object): any other setting of the target provider, keyed by setting id or
   app config key (`timeout` or `local_timeout`). Values are validated like the admin settings
   page: checkboxes take `on` / `off`, access lists (`allowed_users`, `allowed_groups`,
@@ -202,8 +203,8 @@ server.
 **`OCC command failed (exit 1): …`**: the command rejected a value (an unknown provider or
 setting id, a number out of range, an invalid model). The message says which; nothing was stored.
 
-**`aiquila_test` times out**: raise the provider's timeout (`timeout` for Anthropic,
-`providerSettings: { "timeout": "…" }` for others) and check that the Nextcloud server can reach
+**`aiquila_test` times out**: raise the provider's timeout (`timeout`, with
+`targetProvider` for any provider but Anthropic) and check that the Nextcloud server can reach
 the provider.
 
 ## Development

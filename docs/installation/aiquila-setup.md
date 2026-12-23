@@ -1324,7 +1324,12 @@ and the log line gives the reason `unreachable` or `tls`.
    local endpoint with a private CA, see [TLS and mTLS](../dev/local-provider.md#tls-and-mtls);
    otherwise `occ security:certificates:import` adds a CA for every outbound request.
 6. For timeouts, raise **Request timeout** under **Advanced** on the provider's card
-   (default: 30s; the local endpoint defaults to 300s).
+   (default: 600s on the Claude cards, 300s on the local endpoint, 30s on the others). Each
+   Claude card has its own value; the other hosted providers share one. On a Claude card a
+   request that reaches the limit is not sent again. A streamed answer may take longer than
+   the limit, which then covers only the wait until the stream opens; the app gives up on a
+   stream that sends nothing for five minutes. Requests with more than 16384 max output
+   tokens are always streamed.
 
 #### Permission Errors
 

@@ -55,7 +55,7 @@ class ConfigureCommandTest extends TestCase {
         );
 
         $providers = [
-            'anthropic' => $this->provider('anthropic', 'model'),
+            'anthropic' => $this->provider('anthropic', 'model', [ProviderSettingsSchema::timeout('claude_timeout', 600)]),
             'local' => $this->provider('local', 'model_local', [
                 ProviderSettingsSchema::baseUrl('local_base_url', 'Endpoint URL', ''),
                 ProviderSettingsSchema::timeout('local_timeout', 600),
@@ -139,6 +139,18 @@ class ConfigureCommandTest extends TestCase {
         $this->assertSame('900', $this->appConfig['local_timeout']);
         $this->assertSame('yes', $this->appConfig['local_vision']);
         $this->assertArrayNotHasKey('provider', $this->appConfig);
+    }
+
+    public function testTimeoutGoesToTheTargetProvider(): void {
+        $this->assertSame(0, $this->tester->execute(['--timeout' => '120']), $this->tester->getDisplay());
+        $this->assertSame(['claude_timeout' => '120'], $this->appConfig);
+
+        $this->tester->execute(['--show' => true]);
+        $this->assertMatchesRegularExpression('/Timeout:\s+120 seconds/', $this->tester->getDisplay());
+
+        $this->appConfig = [];
+        $this->tester->execute(['--target-provider' => 'local', '--timeout' => '900']);
+        $this->assertSame(['local_timeout' => '900'], $this->appConfig);
     }
 
     public function testCheckboxRejectsAnUnknownWord(): void {

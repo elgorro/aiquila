@@ -171,7 +171,7 @@ class MistralProvider implements LLMProviderInterface, ModelCatalogInterface {
                 userKey: 'user_effort_mistral',
             ),
             ProviderSettingsSchema::maxTokens('max_tokens_mistral', MistralModels::DEFAULT_MAX_TOKENS),
-            ProviderSettingsSchema::timeout('api_timeout', 30, 'Shared across all hosted providers.'),
+            ProviderSettingsSchema::timeout('api_timeout', 30, 'Shared by all hosted providers except the Claude ones, which have their own.'),
             ProviderSettingsSchema::text(
                 'mistral_connector_ids',
                 'mistral_connector_ids',

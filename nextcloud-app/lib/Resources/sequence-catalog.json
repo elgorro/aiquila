@@ -1730,7 +1730,7 @@
       "type": "number"
      },
      "timeout": {
-      "description": "Request timeout in seconds (10-1800, default: 30)",
+      "description": "Request timeout of the target provider in seconds (10-1800; default: 600 for Claude, 30 for other hosted providers, 300 for local)",
       "type": "number"
      },
      "effort": {
@@ -1781,7 +1781,7 @@
       "type": "string"
      },
      "targetProvider": {
-      "description": "Provider that providerKey, providerModel and providerSettings apply to, without changing the instance default. Defaults to provider, else anthropic",
+      "description": "Provider that providerKey, providerModel, providerSettings and timeout apply to, without changing the instance default. Defaults to provider, else anthropic",
       "type": "string"
      },
      "providerKey": {

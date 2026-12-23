@@ -103,8 +103,8 @@ class FoundryProvider extends AbstractCloudClaudeProvider {
         // `resource: ''` keeps the SDK from reading ANTHROPIC_FOUNDRY_RESOURCE,
         // which would clash with the explicit base URL.
         return $authMode === self::AUTH_ACCESS_TOKEN
-            ? FoundryClient::withCredentials(authToken: $this->requiredSecret('access_token'), baseUrl: $baseUrl, resource: '')
-            : FoundryClient::withCredentials(apiKey: $this->requiredApiKey(), baseUrl: $baseUrl, resource: '');
+            ? FoundryClient::withCredentials(authToken: $this->requiredSecret('access_token'), baseUrl: $baseUrl, resource: '', requestOptions: $this->clientRequestOptions())
+            : FoundryClient::withCredentials(apiKey: $this->requiredApiKey(), baseUrl: $baseUrl, resource: '', requestOptions: $this->clientRequestOptions());
     }
 
     // ── Models ──────────────────────────────────────────────────────────────

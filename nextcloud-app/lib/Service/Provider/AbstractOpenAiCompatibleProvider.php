@@ -150,7 +150,7 @@ abstract class AbstractOpenAiCompatibleProvider implements LLMProviderInterface 
                 'Used for every request unless a conversation pins a different one.',
             ),
             ProviderSettingsSchema::maxTokens('max_tokens_' . $id, $this->defaultMaxTokens()),
-            ProviderSettingsSchema::timeout('api_timeout', 30, 'Shared across all hosted providers.'),
+            ProviderSettingsSchema::timeout('api_timeout', 30, 'Shared by all hosted providers except the Claude ones, which have their own.'),
         ];
     }
 

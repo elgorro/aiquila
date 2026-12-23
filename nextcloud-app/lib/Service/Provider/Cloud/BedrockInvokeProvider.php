@@ -68,7 +68,8 @@ class BedrockInvokeProvider extends AbstractBedrockClaudeProvider {
         $region = $this->region();
         $baseUrl = CloudEndpoints::bedrockRuntimeUrl($region);
 
-        $requestOptions = ['middleware' => [self::pinAnthropicVersion(...)]];
+        $requestOptions = $this->clientRequestOptions();
+        $requestOptions['middleware'][] = self::pinAnthropicVersion(...);
 
         return match ($authMode) {
             self::AUTH_API_KEY => BedrockClient::withApiKey($this->requiredApiKey(), $region, $baseUrl, $requestOptions),

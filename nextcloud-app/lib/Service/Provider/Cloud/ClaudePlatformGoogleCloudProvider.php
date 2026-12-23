@@ -105,6 +105,7 @@ class ClaudePlatformGoogleCloudProvider extends AbstractGoogleClaudeProvider {
                 location: $location,
                 workspaceId: $workspaceId,
                 baseUrl: $baseUrl,
+                requestOptions: $this->clientRequestOptions(),
                 tokenProvider: fn (): string => $this->requiredSecret('access_token'),
             ),
             self::AUTH_SERVICE_ACCOUNT => new GoogleCloudClient(
@@ -112,9 +113,10 @@ class ClaudePlatformGoogleCloudProvider extends AbstractGoogleClaudeProvider {
                 location: $location,
                 workspaceId: $workspaceId,
                 baseUrl: $baseUrl,
+                requestOptions: $this->clientRequestOptions(),
                 googleCredentials: $this->googleServiceAccountCredentials(),
             ),
-            default => new GoogleCloudClient(project: $project, location: $location, workspaceId: $workspaceId, baseUrl: $baseUrl),
+            default => new GoogleCloudClient(project: $project, location: $location, workspaceId: $workspaceId, baseUrl: $baseUrl, requestOptions: $this->clientRequestOptions()),
         };
     }
 

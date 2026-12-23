@@ -256,13 +256,15 @@ loop and thinking are inherited unchanged. A platform supplies:
 - its SDK client, built in `buildClient()` from the `Anthropic\Bedrock`,
   `Anthropic\Vertex`, `Anthropic\Foundry`, `Anthropic\Aws` or
   `Anthropic\GoogleCloud` clients of `anthropic-ai/sdk`. The client is built once
-  per provider instance and caches its own tokens and signatures;
+  per provider instance and caches its own tokens and signatures. Pass it
+  `clientRequestOptions()`, which carries the card's request timeout and keeps the
+  SDK from retrying a request that timed out;
 - its endpoint fields and auth modes;
 - `platformFeatures()`, which switches off what the platform does not serve. See
   [Platform features](provider-settings.md#platform-features).
 
 Settings are namespaced with the provider id (`model_bedrock`, `effort_vertex`,
-`region_claude_aws`) through `configKey()`, so the cards are independent of one
+`region_claude_aws`, `claude_timeout_foundry`) through `configKey()`, so the cards are independent of one
 another and of the Claude API card. API keys use the per-provider credential
 slot; the other secrets are named `<provider>_<name>`.
 

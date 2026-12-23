@@ -84,15 +84,16 @@ class BedrockProvider extends AbstractBedrockClaudeProvider {
         $region = $this->region();
         $baseUrl = CloudEndpoints::bedrockMantleRootUrl($region);
         $client = match ($mode) {
-            self::AUTH_API_KEY => new MantleClient(apiKey: $this->requiredApiKey(), awsRegion: $region, baseUrl: $baseUrl),
+            self::AUTH_API_KEY => new MantleClient(apiKey: $this->requiredApiKey(), awsRegion: $region, baseUrl: $baseUrl, requestOptions: $this->clientRequestOptions()),
             self::AUTH_ACCESS_KEYS => new MantleClient(
                 awsAccessKey: $this->awsAccessKeyId(),
                 awsSecretAccessKey: $this->requiredSecret('aws_secret_access_key'),
                 awsSessionToken: $this->optionalSecret('aws_session_token'),
                 awsRegion: $region,
                 baseUrl: $baseUrl,
+                requestOptions: $this->clientRequestOptions(),
             ),
-            default => new MantleClient(awsRegion: $region, baseUrl: $baseUrl),
+            default => new MantleClient(awsRegion: $region, baseUrl: $baseUrl, requestOptions: $this->clientRequestOptions()),
         };
         $response = $client->request(method: 'get', path: 'v1/models');
         $data = json_decode((string)$response->getBody(), true);
@@ -107,15 +108,16 @@ class BedrockProvider extends AbstractBedrockClaudeProvider {
         $baseUrl = CloudEndpoints::bedrockMantleUrl($region);
 
         return match ($authMode) {
-            self::AUTH_API_KEY => new MantleClient(apiKey: $this->requiredApiKey(), awsRegion: $region, baseUrl: $baseUrl),
+            self::AUTH_API_KEY => new MantleClient(apiKey: $this->requiredApiKey(), awsRegion: $region, baseUrl: $baseUrl, requestOptions: $this->clientRequestOptions()),
             self::AUTH_ACCESS_KEYS => new MantleClient(
                 awsAccessKey: $this->awsAccessKeyId(),
                 awsSecretAccessKey: $this->requiredSecret('aws_secret_access_key'),
                 awsSessionToken: $this->optionalSecret('aws_session_token'),
                 awsRegion: $region,
                 baseUrl: $baseUrl,
+                requestOptions: $this->clientRequestOptions(),
             ),
-            default => new MantleClient(awsRegion: $region, baseUrl: $baseUrl),
+            default => new MantleClient(awsRegion: $region, baseUrl: $baseUrl, requestOptions: $this->clientRequestOptions()),
         };
     }
 }

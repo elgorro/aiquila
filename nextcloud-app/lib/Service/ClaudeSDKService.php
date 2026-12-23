@@ -34,6 +34,7 @@ use Anthropic\Messages\Usage;
 use Anthropic\Models\ModelInfo;
 use OCA\AIquila\Service\Exception\ModelUnavailableException;
 use OCA\AIquila\Service\Exception\RefusalException;
+use OCA\AIquila\Service\Exception\RequestTimeoutException;
 use OCA\AIquila\Service\Exception\SchemaEnforcementException;
 use Anthropic\ServiceContracts\MessagesContract;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
@@ -48,6 +49,8 @@ use OCA\AIquila\Service\Provider\ThinkingProfileInterface;
 use OCA\AIquila\Service\Provider\UnsupportedModalities;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -150,6 +153,18 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * createMessage() transparently switches to the streaming transport.
      */
     private const STREAMING_THRESHOLD = 16384;
+
+    /** Seconds a request may take unless the admin says otherwise; the SDK's own default. */
+    public const DEFAULT_REQUEST_TIMEOUT = 600;
+
+    /** Seconds a model metadata lookup may take at most; the static tables answer without it. */
+    private const MODEL_LOOKUP_TIMEOUT = 15;
+
+    /** Seconds to go without the lookup after one timed out: a request makes several. */
+    private const CAPABILITY_TIMEOUT_TTL = 60;
+
+    /** Seconds a file upload gets at least, however low the request timeout is. */
+    private const MIN_UPLOAD_TIMEOUT = 300;
 
     /**
      * The API accepts at most four cache_control breakpoints per request and
@@ -335,7 +350,47 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             throw new \RuntimeException('No API key configured');
         }
 
-        return new Client(apiKey: $apiKey);
+        return new Client(apiKey: $apiKey, requestOptions: $this->clientRequestOptions());
+    }
+
+    /**
+     * Seconds a request to this provider may take. A stream is only limited
+     * until it opens; after that the SDK ends it when it stays silent for
+     * five minutes.
+     *
+     * Separate from `api_timeout`, the other hosted providers' setting: its
+     * 30 s would cut off ordinary non-streaming answers here, and saving any
+     * of their cards stores it.
+     */
+    protected function requestTimeout(): int {
+        $stored = (int)$this->appValue('claude_timeout', (string)self::DEFAULT_REQUEST_TIMEOUT);
+        return $stored > 0 ? $stored : self::DEFAULT_REQUEST_TIMEOUT;
+    }
+
+    /**
+     * Options every SDK client of this provider is built with.
+     *
+     * @return array{timeout: float, middleware: list<\Closure(RequestInterface, \Closure): ResponseInterface>}
+     */
+    protected function clientRequestOptions(): array {
+        return [
+            'timeout' => (float)$this->requestTimeout(),
+            'middleware' => [self::failOnTimeout(...)],
+        ];
+    }
+
+    /**
+     * Ends a request at its first timeout. The SDK would retry it twice; it
+     * passes on unchanged any exception that is not a PSR-18 one.
+     *
+     * @param \Closure(RequestInterface): ResponseInterface $next
+     */
+    private static function failOnTimeout(RequestInterface $request, \Closure $next): ResponseInterface {
+        try {
+            return $next($request);
+        } catch (APITimeoutException $e) {
+            throw new RequestTimeoutException('Request timed out.', 0, $e);
+        }
     }
 
     /**
@@ -445,7 +500,11 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 'error' => $e->getMessage(),
             ]);
 
-            return $this->staticCapabilities($model);
+            $caps = $this->staticCapabilities($model);
+            if ($e instanceof RequestTimeoutException) {
+                $this->cache->set($cacheKey, $caps, self::CAPABILITY_TIMEOUT_TTL);
+            }
+            return $caps;
         }
     }
 
@@ -1025,7 +1084,11 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * Overridable for testing.
      */
     protected function callFilesUpload(Client $client, FileParam $file, ?int $expiresInSeconds): FileMetadata {
-        return $client->files->upload(file: $file, expiresInSeconds: $expiresInSeconds);
+        return $client->files->upload(
+            file: $file,
+            expiresInSeconds: $expiresInSeconds,
+            requestOptions: ['timeout' => (float)max($this->requestTimeout(), self::MIN_UPLOAD_TIMEOUT)],
+        );
     }
 
     /** Delete a file from Anthropic's Files API. Overridable for testing. */
@@ -1431,7 +1494,10 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * Dispatch models->retrieve(). Overridable for testing.
      */
     protected function callRetrieveModel(Client $client, string $modelId): ModelInfo {
-        return $client->models->retrieve($modelId);
+        return $client->models->retrieve(
+            $modelId,
+            requestOptions: ['timeout' => (float)min($this->requestTimeout(), self::MODEL_LOOKUP_TIMEOUT)],
+        );
     }
 
     /**
@@ -1555,7 +1621,8 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
         return match (true) {
             $e instanceof AuthenticationException => 'the credentials were rejected.',
             $e instanceof PermissionDeniedException => 'these credentials are not allowed to list models.',
-            $e instanceof APIConnectionException, $e instanceof APITimeoutException => 'the service could not be reached.',
+            $e instanceof RequestTimeoutException, $e instanceof APITimeoutException => 'the service did not answer in time.',
+            $e instanceof APIConnectionException => 'the service could not be reached.',
             default => self::probeDetail($e),
         };
     }
@@ -1636,7 +1703,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             return ProviderProbe::unauthorized($label . ' rejected the credentials: ' . self::probeDetail($e), $model);
         } catch (RateLimitException $e) {
             return ProviderProbe::rateLimited($label . ' is rate-limiting these credentials: ' . self::probeDetail($e), $model);
-        } catch (APIConnectionException|APITimeoutException $e) {
+        } catch (APIConnectionException|RequestTimeoutException $e) {
             return ProviderProbe::unreachable('Could not reach ' . $label . ': ' . self::probeDetail($e), $model);
         } catch (\Throwable $e) {
             return ProviderProbe::fromThrowable($e, $label . ' error: ' . self::probeDetail($e), $model);
@@ -1831,10 +1898,17 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             $e instanceof RateLimitException => ['Rate limit exceeded', 'Rate limit exceeded. Please try again later.'],
             $e instanceof OverloadedException => ['Overloaded', 'Claude is overloaded right now. Please try again in a moment.'],
             $e instanceof InternalServerException => ['Anthropic server error', 'Anthropic API is temporarily unavailable. Please try again later.'],
-            $e instanceof APIConnectionException,
-            $e instanceof APITimeoutException => ['Connection error', 'Connection to Claude API failed: ' . $e->getMessage()],
+            $e instanceof RequestTimeoutException => ['Request timeout', $this->timeoutMessage()],
+            // The answer had begun, so the setting would not help. Before its parent, APIConnectionException.
+            $e instanceof APITimeoutException => ['Response timeout', $this->getLabel() . ' stopped answering partway. Please try again.'],
+            $e instanceof APIConnectionException => ['Connection error', 'Connection to Claude API failed: ' . $e->getMessage()],
             default => null,
         };
+    }
+
+    private function timeoutMessage(): string {
+        return $this->getLabel() . ' did not answer in time. If this keeps happening, an administrator can raise '
+            . '"Request timeout" under Advanced on the provider\'s card (now ' . $this->requestTimeout() . ' seconds).';
     }
 
     /**
@@ -2846,10 +2920,9 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
      * @return array{api_key: string, model: string, max_tokens: int, timeout: int}
      */
     /**
-     * Anthropic keeps the unsuffixed config keys (`model`, `max_tokens`,
-     * `api_timeout`) for backwards compatibility — it predates the provider
-     * abstraction. `effort` and `thinking` are Anthropic-only and previously
-     * lived in AdminModelDeclarativeSettings; they now render on this card,
+     * Anthropic keeps the unsuffixed config keys (`model`, `max_tokens`) for
+     * backwards compatibility — it predates the provider abstraction. `effort`
+     * and `thinking` are Anthropic-only and previously lived in AdminModelDeclarativeSettings; they now render on this card,
      * which is also the only place they are meaningful.
      */
     public function getSettingsSchema(): array {
@@ -2973,7 +3046,11 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
                 group: ProviderSettingsSchema::GROUP_ADVANCED,
             ),
             ProviderSettingsSchema::maxTokens('max_tokens', ClaudeModels::DEFAULT_MAX_TOKENS),
-            ProviderSettingsSchema::timeout('api_timeout', 30, 'Shared across all hosted providers.'),
+            ProviderSettingsSchema::timeout(
+                'claude_timeout',
+                self::DEFAULT_REQUEST_TIMEOUT,
+                'How long to wait for an answer before giving up. A streamed answer may take longer: there it limits only the wait until the stream opens.',
+            ),
             ProviderSettingsSchema::checkbox(
                 RequestMetadataService::ENABLED_KEY,
                 RequestMetadataService::ENABLED_KEY,
@@ -3059,7 +3136,7 @@ class ClaudeSDKService implements LLMProviderInterface, ProviderActionsInterface
             'api_key' => $this->config->getAppValue($this->appName, 'api_key', ''),
             'model' => $this->getModel(),
             'max_tokens' => $this->getMaxTokens(),
-            'timeout' => (int)$this->config->getAppValue($this->appName, 'api_timeout', '30'),
+            'timeout' => $this->requestTimeout(),
         ];
     }
 
