@@ -203,7 +203,7 @@ services:
       - nextcloud
       - mcp-server
     ports:
-      - "443:443"
+      - "${CADDY_HTTPS_PORT:-443}:443"
       - "3340:3340"
     volumes:
       - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro

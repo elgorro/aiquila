@@ -83,8 +83,8 @@ make logs-follow
 
 Caddy uses self-signed certificates — expect a browser warning on first visit.
 
-Only Caddy (443, 3340) listens on all interfaces. The direct ports are bound to
-`127.0.0.1`, because Docker-published ports bypass host firewalls such as ufw — a
+Only Caddy (443 or [`CADDY_HTTPS_PORT`](#port-conflicts), and 3340) listens on all
+interfaces. The direct ports are bound to `127.0.0.1`, because Docker-published ports bypass host firewalls such as ufw — a
 ufw rule does not protect a port Docker publishes on `0.0.0.0`. To reach the stack
 from another machine, go through Caddy.
 
@@ -216,7 +216,10 @@ flags when a pinned image falls behind.
 
 ### Port Conflicts
 
-Edit `docker/installation/docker-compose.yml` to change port mappings if needed.
+If port 443 is taken, set `CADDY_HTTPS_PORT` in `docker/installation/.env`, for example
+`CADDY_HTTPS_PORT=8443`; Caddy then serves Nextcloud at `https://localhost:8443`. The default is
+443. The other ports are fixed: edit `docker/installation/docker-compose.yml` to change
+them.
 
 ## Testing MCP Server Integration
 
