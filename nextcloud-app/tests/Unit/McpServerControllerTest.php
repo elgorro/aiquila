@@ -8,7 +8,9 @@ use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Http\RedirectResponse;
 use OCP\IRequest;
+use OCP\IURLGenerator;
 use PHPUnit\Framework\TestCase;
 
 class McpServerControllerTest extends TestCase {
@@ -40,8 +42,26 @@ class McpServerControllerTest extends TestCase {
             $this->mapper,
             $this->mcpClient,
             $this->credentials,
-            $this->createStub(\Psr\Log\LoggerInterface::class)
+            $this->createStub(\Psr\Log\LoggerInterface::class),
+            $this->urlGenerator()
         );
+    }
+
+    private function urlGenerator(): IURLGenerator {
+        $urlGenerator = $this->createStub(IURLGenerator::class);
+        $urlGenerator->method('linkToRouteAbsolute')->willReturnCallback(
+            fn(string $route, array $args) => 'https://nc.example/' . $route . '?' . http_build_query($args)
+        );
+        return $urlGenerator;
+    }
+
+    /** A failure returns to the settings page with a log reference and nothing else, and is throttled. */
+    private function assertFailedSignIn(RedirectResponse $response): void {
+        $this->assertMatchesRegularExpression(
+            '~^https://nc\.example/settings\.AdminSettings\.index\?section=aiquila&mcpOauth=failed&mcpOauthRef=[0-9a-f]{8}#mcp$~',
+            $response->getRedirectURL()
+        );
+        $this->assertTrue($response->isThrottled());
     }
 
     private function makeServer(int $id = 1): McpServer {
@@ -319,15 +339,14 @@ class McpServerControllerTest extends TestCase {
         $server->setAuthType('oauth2');
         $this->mapper->method('findById')->willReturn($server);
 
-        $this->request->method('getParam')->willReturnMap([
-            ['code', '', 'auth-code-123'],
-            ['state', '', 'state-abc'],
-        ]);
+        $response = $this->controller->oauthCallback(1, 'auth-code-123', 'state-abc');
 
-        $response = $this->controller->oauthCallback(1);
-
-        $this->assertEquals(200, $response->getStatus());
-        $this->assertStringContainsString('aiquila-oauth-complete', $response->getData());
+        $this->assertSame(303, $response->getStatus());
+        $this->assertSame(
+            'https://nc.example/settings.AdminSettings.index?section=aiquila&mcpOauth=ok#mcp',
+            $response->getRedirectURL()
+        );
+        $this->assertFalse($response->isThrottled());
     }
 
     public function testCreateStoresPreRegisteredClient(): void {
@@ -426,7 +445,8 @@ class McpServerControllerTest extends TestCase {
             $this->mapper,
             $mcpClient,
             $this->credentials,
-            $this->createStub(\Psr\Log\LoggerInterface::class)
+            $this->createStub(\Psr\Log\LoggerInterface::class),
+            $this->urlGenerator()
         );
     }
 
@@ -525,11 +545,14 @@ class McpServerControllerTest extends TestCase {
         $this->mapper->expects($this->once())->method('findByOauthState')->with('state-abc')->willReturn($server);
         $client = $this->createMock(McpClientService::class);
         $client->expects($this->once())->method('completeOAuth')->with($server, 'code-1', 'state-abc', null, '');
-        $controller = new McpServerController('aiquila', $this->request, $this->mapper, $client, $this->credentials, $this->createStub(\Psr\Log\LoggerInterface::class));
+        $controller = new McpServerController('aiquila', $this->request, $this->mapper, $client, $this->credentials, $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator());
 
         $response = $controller->oauthCallbackShared('code-1', 'state-abc');
 
-        $this->assertStringContainsString('serverId:5', $response->getData());
+        $this->assertSame(
+            'https://nc.example/settings.AdminSettings.index?section=aiquila&mcpOauth=ok#mcp',
+            $response->getRedirectURL()
+        );
         $this->assertSame([], $response->getThrottleMetadata());
     }
 
@@ -542,13 +565,11 @@ class McpServerControllerTest extends TestCase {
         $client->expects($this->once())->method('completeOAuth')
             ->with($server, '', 'state-abc', 'https://attacker.example', 'access_denied')
             ->willThrowException(new \RuntimeException('Authorization response issuer mismatch'));
-        $controller = new McpServerController('aiquila', $this->request, $this->mapper, $client, $this->credentials, $this->createStub(\Psr\Log\LoggerInterface::class));
+        $controller = new McpServerController('aiquila', $this->request, $this->mapper, $client, $this->credentials, $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator());
 
         $response = $controller->oauthCallback(5, '', 'state-abc', 'https://attacker.example', 'access_denied');
 
-        $this->assertStringContainsString('Authentication Failed', $response->getData());
-        $this->assertStringNotContainsString('access_denied', $response->getData());
-        $this->assertTrue($response->isThrottled());
+        $this->assertFailedSignIn($response);
     }
 
     public function testSharedOauthCallbackWithUnknownStateIsThrottled(): void {
@@ -556,8 +577,7 @@ class McpServerControllerTest extends TestCase {
 
         $response = $this->controller->oauthCallbackShared('code', 'guess');
 
-        $this->assertStringContainsString('Authentication Failed', $response->getData());
-        $this->assertTrue($response->isThrottled());
+        $this->assertFailedSignIn($response);
     }
 
     public function testClientMetadataServesTheDocument(): void {

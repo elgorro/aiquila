@@ -39,9 +39,10 @@ export async function newChat(page) {
  * @param {string} method HTTP method
  * @param {string} path path under /apps/aiquila/api
  * @param {object} [data] JSON body
+ * @param {Record<string, string>} [headers] another account's headers
  */
-export async function api(method, path, data) {
-	const ctx = await request.newContext({ baseURL: BASE_URL, extraHTTPHeaders: userApiHeaders() })
+export async function api(method, path, data, headers = userApiHeaders()) {
+	const ctx = await request.newContext({ baseURL: BASE_URL, extraHTTPHeaders: headers })
 	try {
 		const res = await ctx.fetch(`/apps/aiquila/api${path}`, { method, data })
 		if (!res.ok()) {

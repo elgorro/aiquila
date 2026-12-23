@@ -118,10 +118,10 @@ export function occ(args, { env = {}, allowFail = false } = {}) {
 	}
 }
 
-/** Basic-auth headers for the app's API, as the E2E user. */
-export function userApiHeaders() {
+/** Basic-auth headers for the app's API, as the E2E user unless told otherwise. */
+export function userApiHeaders(user = USER, password = USER_PASSWORD) {
 	return {
-		Authorization: 'Basic ' + Buffer.from(`${USER}:${USER_PASSWORD}`).toString('base64'),
+		Authorization: 'Basic ' + Buffer.from(`${user}:${password}`).toString('base64'),
 		'OCS-APIRequest': 'true',
 		'Content-Type': 'application/json',
 		Accept: 'application/json',

@@ -1639,7 +1639,7 @@ class McpClientService {
     }
 
     /**
-     * Initiate the OAuth 2.1 PKCE flow. Returns the authorize URL for the popup.
+     * Initiate the OAuth 2.1 PKCE flow. Returns the authorize URL for the browser.
      */
     public function initiateOAuth(McpServer $server): string {
         // Rediscover on every sign-in: the protected resource may have moved
@@ -1653,6 +1653,11 @@ class McpClientService {
 
         if (!$authorizeEndpoint) {
             throw new \RuntimeException('No authorization_endpoint in OAuth metadata');
+        }
+        // The settings page navigates to this URL and the MCP server chose it:
+        // a javascript: URL would run as the admin.
+        if (!is_string($authorizeEndpoint) || preg_match('#^https?://#i', $authorizeEndpoint) !== 1) {
+            throw new \RuntimeException('The authorization_endpoint in OAuth metadata is not an http(s) URL');
         }
 
         // PKCE: generate verifier and challenge

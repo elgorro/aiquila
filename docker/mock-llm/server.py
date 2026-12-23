@@ -7,6 +7,11 @@ and SSE). This answers both with a fixed reply and fixed token usage, so a chat
 and a Coworker run work, and write usage rows, without a real model. Anything
 else is a 404, which the provider's backend detection treats as "plain OpenAI".
 
+For the MCP sign-in test it is also an OAuth-protected MCP server (/mcp, which only
+answers 401) and its authorization server: metadata, registration and token
+endpoints that accept anything. The test answers for /authorize itself, as the
+browser cannot reach this server.
+
 Environment:
   MOCK_MODEL           model id it lists and answers as (default: upgrade-mock)
   MOCK_REPLY           the reply (default: upgrade-smoke-ok)
@@ -55,6 +60,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.rstrip("/") in ("/v1/models", "/models"):
             self._json(200, {"object": "list", "data": [{"id": MODEL, "object": "model", "owned_by": "mock-llm"}]})
+        elif self.path == "/.well-known/oauth-authorization-server":
+            origin = "http://" + self.headers.get("Host", "")
+            self._json(200, {
+                "issuer": origin,
+                "authorization_endpoint": origin + "/authorize",
+                "token_endpoint": origin + "/token",
+                "registration_endpoint": origin + "/register",
+                "response_types_supported": ["code"],
+                "code_challenge_methods_supported": ["S256"],
+                "token_endpoint_auth_methods_supported": ["none"],
+            })
         elif self.path == "/health":
             self._json(200, {"ok": True})
         else:
@@ -66,6 +82,15 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
         except json.JSONDecodeError:
             body = {}
+        if self.path == "/mcp":
+            self._json(401, {"error": "invalid_token"})
+            return
+        if self.path == "/register":
+            self._json(201, {**body, "client_id": "mock-client"})
+            return
+        if self.path == "/token":
+            self._json(200, {"access_token": "mock-token", "token_type": "Bearer", "expires_in": 3600})
+            return
         if self.path.rstrip("/") not in ("/v1/chat/completions", "/chat/completions"):
             self._json(404, {"error": {"message": "not found"}})
             return

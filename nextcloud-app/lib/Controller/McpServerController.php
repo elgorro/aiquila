@@ -17,8 +17,9 @@ use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\JSONResponse;
-use OCP\AppFramework\Http\DataDisplayResponse;
+use OCP\AppFramework\Http\RedirectResponse;
 use OCP\IRequest;
+use OCP\IURLGenerator;
 use Psr\Log\LoggerInterface;
 
 class McpServerController extends Controller {
@@ -27,6 +28,7 @@ class McpServerController extends Controller {
     private McpClientService $mcpClient;
     private CredentialService $credentials;
     private LoggerInterface $logger;
+    private IURLGenerator $urlGenerator;
 
     public function __construct(
         string $appName,
@@ -34,13 +36,15 @@ class McpServerController extends Controller {
         McpServerMapper $mapper,
         McpClientService $mcpClient,
         CredentialService $credentials,
-        LoggerInterface $logger
+        LoggerInterface $logger,
+        IURLGenerator $urlGenerator
     ) {
         parent::__construct($appName, $request);
         $this->mapper = $mapper;
         $this->mcpClient = $mcpClient;
         $this->credentials = $credentials;
         $this->logger = $logger;
+        $this->urlGenerator = $urlGenerator;
     }
 
     /**
@@ -306,7 +310,7 @@ class McpServerController extends Controller {
      *
      * @param int $id Server ID
      *
-     * 200: Authorize URL to open in popup
+     * 200: Authorize URL to send the browser to
      * 404: Server not found
      * 500: Starting the authorization flow failed
      *
@@ -329,7 +333,8 @@ class McpServerController extends Controller {
     }
 
     /**
-     * OAuth callback endpoint — receives the authorization code from the popup
+     * OAuth callback endpoint — receives the authorization code
+     * and returns the browser to the settings page
      *
      * The redirect URI registered by dynamic client registration.
      *
@@ -345,7 +350,7 @@ class McpServerController extends Controller {
     #[AnonRateLimit(limit: 10, period: 60)]
     #[BruteForceProtection(action: 'aiquilaMcpOauthCallback')]
     #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
-    public function oauthCallback(int $id, string $code = '', string $state = '', ?string $iss = null, string $error = ''): DataDisplayResponse {
+    public function oauthCallback(int $id, string $code = '', string $state = '', ?string $iss = null, string $error = ''): RedirectResponse {
         return $this->finishOAuth(fn() => $this->mapper->findById($id), $code, $state, $iss, $error);
     }
 
@@ -364,7 +369,7 @@ class McpServerController extends Controller {
     #[AnonRateLimit(limit: 10, period: 60)]
     #[BruteForceProtection(action: 'aiquilaMcpOauthCallback')]
     #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
-    public function oauthCallbackShared(string $code = '', string $state = '', ?string $iss = null, string $error = ''): DataDisplayResponse {
+    public function oauthCallbackShared(string $code = '', string $state = '', ?string $iss = null, string $error = ''): RedirectResponse {
         return $this->finishOAuth(function () use ($state) {
             if ($state === '') {
                 throw new \RuntimeException('OAuth callback without state');
@@ -400,46 +405,38 @@ class McpServerController extends Controller {
     /**
      * @param callable(): McpServer $findServer
      */
-    private function finishOAuth(callable $findServer, string $code, string $state, ?string $iss, string $error): DataDisplayResponse {
-        $failed = false;
-
+    private function finishOAuth(callable $findServer, string $code, string $state, ?string $iss, string $error): RedirectResponse {
         try {
             $server = $findServer();
             $this->mcpClient->completeOAuth($server, $code, $state, $iss, $error);
-            $id = $server->getId();
-
-            $html = '<!DOCTYPE html><html><body><script>'
-                . 'window.opener.postMessage({type:"aiquila-oauth-complete",serverId:' . $id . '}, window.location.origin);'
-                . 'window.close();'
-                . '</script><p>Authentication successful. This window should close automatically.</p></body></html>';
+            return $this->settingsRedirect(['mcpOauth' => 'ok']);
         } catch (\Throwable $e) {
-            $failed = true;
-            // Rendered into the popup the user sees. Guzzle/cURL failures embed
-            // request URLs, CA bundle paths and config paths, so show only a
-            // correlation id and keep the detail in the log.
+            // The admin sees only a correlation id: Guzzle/cURL failures embed
+            // request URLs, CA bundle paths and config paths, and `error` is
+            // the other site's text. The detail stays in the log.
             $errorId = $this->newErrorId();
             $this->logger->error(
                 'McpServerController::oauthCallback failed [' . $errorId . ']',
                 ['exception' => $e, 'errorId' => $errorId],
             );
-            $html = '<!DOCTYPE html><html><body>'
-                . '<h3>Authentication Failed</h3>'
-                . '<p>Ask your administrator to check the log for reference '
-                . htmlspecialchars($errorId, ENT_QUOTES, 'UTF-8') . '.</p>'
-                . '<p><button onclick="window.close()">Close</button></p></body></html>';
-        }
-
-        $response = new DataDisplayResponse($html);
-        $response->addHeader('Content-Type', 'text/html; charset=utf-8');
-
-        // BruteForceProtection only counts an attempt when the response is
-        // throttled, so a failed exchange must mark itself explicitly. A wrong
-        // or replayed state lands here, which is what makes guessing expensive.
-        if ($failed) {
+            $response = $this->settingsRedirect(['mcpOauth' => 'failed', 'mcpOauthRef' => $errorId]);
+            // BruteForceProtection only counts an attempt when the response is
+            // throttled, so a failed exchange must mark itself explicitly. A wrong
+            // or replayed state lands here, which is what makes guessing expensive.
             $response->throttle(['action' => 'aiquilaMcpOauthCallback']);
+            return $response;
         }
+    }
 
-        return $response;
+    /**
+     * Back to the MCP servers tab, which shows the result and drops the
+     * parameters again (McpServerList.vue).
+     *
+     * @param array<string, string> $result
+     */
+    private function settingsRedirect(array $result): RedirectResponse {
+        $url = $this->urlGenerator->linkToRouteAbsolute('settings.AdminSettings.index', ['section' => 'aiquila'] + $result);
+        return new RedirectResponse($url . '#mcp');
     }
 
     /**

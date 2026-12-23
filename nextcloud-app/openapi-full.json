@@ -17421,7 +17421,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Authorize URL to open in popup",
+                        "description": "Authorize URL to send the browser to",
                         "content": {
                             "application/json": {
                                 "schema": {

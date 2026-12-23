@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
 	<div class="mcp-servers">
+		<NcNoteCard v-if="signIn" :type="signIn.type">
+			{{ signIn.message }}
+		</NcNoteCard>
+
 		<NcEmptyContent
 			v-if="!loading && servers.length === 0"
 			:name="t('aiquila', 'No MCP servers configured')"
@@ -113,9 +117,12 @@
 								: t('aiquila', 'Only needed if the MCP server gates dynamic client registration (MCP_REGISTRATION_TOKEN). Leave empty for open registration.') }}
 						</p>
 					</div>
-					<NcButton variant="secondary" @click="authorize">
+					<NcButton variant="secondary" :disabled="unsaved || authorizing" @click="authorize">
 						{{ t('aiquila', 'Authenticate') }}
 					</NcButton>
+					<p v-if="unsaved" class="mcp-form__hint">
+						{{ t('aiquila', 'Save first, then authenticate. Signing in leaves this page.') }}
+					</p>
 					<p v-if="oauthStatus" class="mcp-form__hint">
 						{{ oauthStatus }}
 					</p>
@@ -176,6 +183,9 @@ export default {
 			saving: false,
 			testing: null,
 			form: null,
+			savedForm: '',
+			authorizing: false,
+			signIn: null,
 			formError: '',
 			oauthStatus: '',
 			results: {},
@@ -183,6 +193,12 @@ export default {
 	},
 
 	computed: {
+		// Signing in uses the stored server and leaves the page, so anything
+		// typed but not saved would be ignored and lost.
+		unsaved() {
+			return !this.form.id || JSON.stringify(this.form) !== this.savedForm
+		},
+
 		authTypes() {
 			return [
 				{ id: 'none', label: t('aiquila', 'None') },
@@ -199,17 +215,40 @@ export default {
 	},
 
 	mounted() {
+		this.showSignInResult()
 		this.load()
-		// The authorize flow finishes in a popup, which posts back here.
-		window.addEventListener('message', this.onOauthMessage)
-	},
-
-	beforeUnmount() {
-		window.removeEventListener('message', this.onOauthMessage)
 	},
 
 	methods: {
 		t,
+
+		/**
+		 * The OAuth callback returns here with the result in the query. It is
+		 * shown once: a reload or a bookmark must not repeat it. Anyone can
+		 * craft such a link, so only a well-formed reference is displayed.
+		 */
+		showSignInResult() {
+			const url = new URL(window.location.href)
+			const result = url.searchParams.get('mcpOauth')
+			if (result === null) {
+				return
+			}
+			const ref = url.searchParams.get('mcpOauthRef') ?? ''
+			url.searchParams.delete('mcpOauth')
+			url.searchParams.delete('mcpOauthRef')
+			window.history.replaceState(window.history.state, '', url)
+			if (result === 'ok') {
+				this.signIn = { type: 'success', message: t('aiquila', 'Signed in to the MCP server.') }
+			} else if (result === 'failed') {
+				this.signIn = {
+					type: 'error',
+					message: /^[0-9a-f]{8}$/.test(ref)
+						? t('aiquila', 'Signing in to the MCP server failed. The Nextcloud log has the details under reference {ref}.', { ref })
+						: t('aiquila', 'Signing in to the MCP server failed.'),
+				}
+			}
+		},
+
 		async load() {
 			this.loading = true
 			try {
@@ -288,6 +327,7 @@ export default {
 				staticClientSecretDirty: false,
 				hasStaticClientSecret: !!server.static_client_secret_masked,
 			}
+			this.savedForm = JSON.stringify(this.form)
 			this.formError = ''
 			this.oauthStatus = server.auth_type === 'oauth2' && server.oauth_status
 				? this.oauthLabel(server.oauth_status)
@@ -363,11 +403,7 @@ export default {
 		},
 
 		async authorize() {
-			if (!this.form.id) {
-				// The flow needs a server row to hang the token on.
-				this.oauthStatus = t('aiquila', 'Save the server first, then authenticate.')
-				return
-			}
+			this.authorizing = true
 			this.oauthStatus = t('aiquila', 'Starting OAuth flow…')
 			try {
 				const { data } = await authorizeMcpServer(this.form.id)
@@ -375,23 +411,12 @@ export default {
 					this.oauthStatus = data.error
 					return
 				}
-				const popup = window.open(data.authorize_url, 'aiquila-oauth', 'width=600,height=700,popup=yes')
-				this.oauthStatus = popup
-					? t('aiquila', 'Waiting for authentication…')
-					: t('aiquila', 'Popup blocked. Allow popups for this site and try again.')
+				// The same tab, not a popup: the callback returns to this page.
+				window.location.assign(data.authorize_url)
 			} catch (err) {
 				this.oauthStatus = err.response?.data?.error || err.message
-			}
-		},
-
-		onOauthMessage(event) {
-			// Same-origin only: the callback page is served by this instance.
-			if (event.origin !== window.location.origin) {
-				return
-			}
-			if (event.data?.type === 'aiquila-oauth-complete') {
-				this.form = null
-				this.load()
+			} finally {
+				this.authorizing = false
 			}
 		},
 	},

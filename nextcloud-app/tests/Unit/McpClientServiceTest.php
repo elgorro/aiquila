@@ -671,6 +671,16 @@ class McpClientServiceTest extends TestCase {
         $this->assertNotNull($server->getOauthState());
     }
 
+    /** The browser navigates to this URL, so a javascript: one would run as the admin. */
+    public function testInitiateOAuthRefusesANonHttpAuthorizationEndpoint(): void {
+        $server = $this->oauthServer(['authorization_endpoint' => 'javascript:alert(1)//']);
+        $server->setOauthClientId('existing-client-id');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageIsOrContains('not an http(s) URL');
+        $this->service->initiateOAuth($server);
+    }
+
     public function testCompleteOAuthStoresTokens(): void {
         $server = $this->makeServer();
         $server->setAuthType('oauth2');

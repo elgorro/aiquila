@@ -472,7 +472,15 @@ Each entry takes one of three authentication types:
 |---|---|
 | None | A server that needs no credentials |
 | Bearer token | A server that takes a static token. It is stored encrypted |
-| OAuth 2.0 | A server protected by OAuth. Save the entry, then click **Authenticate** to sign in in a popup |
+| OAuth 2.0 | A server protected by OAuth. Save the entry, then click **Authenticate** to sign in |
+
+#### Signing in
+
+Edit the saved entry and click **Authenticate**. The button is disabled while the dialog has
+unsaved changes: signing in uses the saved values and leaves the page. The tab goes to the
+server's sign-in page and comes back to **MCP servers**, where a message shows the result and
+the entry reads "OAuth: OK". If signing in failed, the message has a reference; search the
+Nextcloud log for it to find the cause.
 
 #### Finding the authorization server
 
@@ -524,14 +532,14 @@ with the scheme and host in lowercase, the fragment removed and no trailing slas
 authorization server that serves several resources may reject a value it does not know
 with `invalid_target`. Enter the MCP URL exactly as the server publishes it.
 
-When the popup returns, AIquila checks that the response came from the authorization
+When the browser returns, AIquila checks that the response came from the authorization
 server it sent you to (RFC 9207), as the
 [MCP authorization spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 requires. Any `iss` parameter must equal that server's `issuer` character for character.
 A server that advertises `authorization_response_iss_parameter_supported` must send `iss`.
 A response that fails the check is rejected before the code goes to a token endpoint,
 and any error it carries is ignored. The sign-in also fails if the MCP server moved to
-another authorization server while the popup was open. Click **Authenticate** again.
+another authorization server in the meantime. Click **Authenticate** again.
 
 #### Staying signed in
 

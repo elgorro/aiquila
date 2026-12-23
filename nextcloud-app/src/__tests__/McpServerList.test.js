@@ -69,7 +69,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-	vi.unstubAllGlobals()
+	vi.restoreAllMocks()
+	window.history.replaceState(null, '', '/')
 })
 
 describe('McpServerList', () => {
@@ -233,34 +234,48 @@ describe('McpServerList', () => {
 	})
 
 	describe('authorize', () => {
-		it('asks to save a new server first', async () => {
+		function stubAssign() {
+			return vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+		}
+
+		it('needs a new server to be saved first', async () => {
 			const wrapper = await mountWith([])
 			await button(wrapper, 'Add MCP server').trigger('click')
 			wrapper.vm.form.authType = 'oauth2'
 			await flushPromises()
 
-			await button(wrapper, 'Authenticate').trigger('click')
-
-			expect(authorizeMcpServer).not.toHaveBeenCalled()
-			expect(wrapper.text()).toContain('Save the server first, then authenticate.')
+			expect(button(wrapper, 'Authenticate').element.disabled).toBe(true)
+			expect(wrapper.text()).toContain('Save first, then authenticate.')
 		})
 
-		it('reports a blocked popup', async () => {
+		it('needs unsaved changes to be saved first', async () => {
+			const wrapper = await mountWith([server({ auth_type: 'oauth2' })])
+			await button(wrapper, 'Edit').trigger('click')
+			expect(button(wrapper, 'Authenticate').element.disabled).toBe(false)
+
+			wrapper.vm.form.url = 'https://other.example.com/mcp'
+			await flushPromises()
+
+			expect(button(wrapper, 'Authenticate').element.disabled).toBe(true)
+			expect(wrapper.text()).toContain('Save first, then authenticate.')
+		})
+
+		it('sends this tab to the authorization server', async () => {
 			authorizeMcpServer.mockResolvedValue({ data: { authorize_url: 'https://as.example.com/authorize' } })
-			const open = vi.fn(() => null)
-			vi.stubGlobal('open', open)
+			const assign = stubAssign()
 			const wrapper = await mountWith([server({ auth_type: 'oauth2' })])
 			await button(wrapper, 'Edit').trigger('click')
 
 			await button(wrapper, 'Authenticate').trigger('click')
 			await flushPromises()
 
-			expect(open).toHaveBeenCalledWith('https://as.example.com/authorize', 'aiquila-oauth', expect.any(String))
-			expect(wrapper.text()).toContain('Popup blocked.')
+			expect(authorizeMcpServer).toHaveBeenCalledWith(3)
+			expect(assign).toHaveBeenCalledWith('https://as.example.com/authorize')
 		})
 
 		it('shows an error the server returns instead of a URL', async () => {
 			authorizeMcpServer.mockResolvedValue({ data: { error: 'Discovery failed' } })
+			const assign = stubAssign()
 			const wrapper = await mountWith([server({ auth_type: 'oauth2' })])
 			await button(wrapper, 'Edit').trigger('click')
 
@@ -268,53 +283,41 @@ describe('McpServerList', () => {
 			await flushPromises()
 
 			expect(wrapper.text()).toContain('Discovery failed')
+			expect(assign).not.toHaveBeenCalled()
 		})
 	})
 
-	describe('popup message', () => {
-		async function openOauthDialog() {
-			const wrapper = await mountWith([server({ auth_type: 'oauth2' })])
-			await button(wrapper, 'Edit').trigger('click')
-			return wrapper
+	describe('sign-in result', () => {
+		async function returnWith(query) {
+			window.history.replaceState(null, '', `/settings/admin/aiquila${query}#mcp`)
+			return mountWith([server({ auth_type: 'oauth2', oauth_status: 'authenticated' })])
 		}
 
-		it('closes the dialog and reloads on completion from this origin', async () => {
-			const wrapper = await openOauthDialog()
+		it('is shown once, and leaves the rest of the URL alone', async () => {
+			const wrapper = await returnWith('?keep=1&mcpOauth=ok')
 
-			window.dispatchEvent(new MessageEvent('message', {
-				origin: window.location.origin,
-				data: { type: 'aiquila-oauth-complete' },
-			}))
-			await flushPromises()
-
-			expect(wrapper.find('.dialog').exists()).toBe(false)
-			expect(listMcpServers).toHaveBeenCalledTimes(2)
+			expect(wrapper.find('.note[data-type="success"]').text()).toBe('Signed in to the MCP server.')
+			expect(window.location.search).toBe('?keep=1')
+			expect(window.location.hash).toBe('#mcp')
 		})
 
-		it('ignores a message from another origin', async () => {
-			const wrapper = await openOauthDialog()
+		it('names the log reference of a failure', async () => {
+			const wrapper = await returnWith('?mcpOauth=failed&mcpOauthRef=0a1b2c3d')
 
-			window.dispatchEvent(new MessageEvent('message', {
-				origin: 'https://evil.example',
-				data: { type: 'aiquila-oauth-complete' },
-			}))
-			await flushPromises()
-
-			expect(wrapper.find('.dialog').exists()).toBe(true)
-			expect(listMcpServers).toHaveBeenCalledTimes(1)
+			expect(wrapper.find('.note[data-type="error"]').text()).toContain('reference 0a1b2c3d')
+			expect(window.location.search).toBe('')
 		})
 
-		it('stops listening once unmounted', async () => {
-			const wrapper = await openOauthDialog()
-			wrapper.unmount()
+		it('does not show a reference the app did not make', async () => {
+			const wrapper = await returnWith('?mcpOauth=failed&mcpOauthRef=call+555-0100')
 
-			window.dispatchEvent(new MessageEvent('message', {
-				origin: window.location.origin,
-				data: { type: 'aiquila-oauth-complete' },
-			}))
-			await flushPromises()
+			expect(wrapper.find('.note[data-type="error"]').text()).toBe('Signing in to the MCP server failed.')
+		})
 
-			expect(listMcpServers).toHaveBeenCalledTimes(1)
+		it('shows nothing without one', async () => {
+			const wrapper = await returnWith('')
+
+			expect(wrapper.find('.note').exists()).toBe(false)
 		})
 	})
 })
