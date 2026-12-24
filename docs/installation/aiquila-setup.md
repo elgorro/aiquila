@@ -504,6 +504,11 @@ Nextcloud app on another domain.
 A server that publishes no Protected Resource Metadata is treated as its own
 authorization server, at the origin of its URL.
 
+If no authorization server is found and the MCP server gave another address for itself, the
+error under **Authenticate** names it: the target of a `301`, `302` or `303`, or else the
+`resource` of an ignored document. This is typical for a server that has moved. If you trust
+the address, enter it as the server URL. AIquila never does that by itself.
+
 The URLs in these documents come from the MCP server, so Nextcloud checks each one before
 requesting it: the `resource_metadata` URL, each authorization server, and its token,
 registration and revocation endpoints. A URL must use `http` or `https` and carry no

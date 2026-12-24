@@ -1000,11 +1000,17 @@ class McpClientService {
      * Binding"): when the issuer changes, the tokens from the old one are
      * dropped, and resolveClient() refuses or replaces a client bound to it.
      *
+     * When discovery fails and the server named another address for itself,
+     * the error says so. That address is only shown, never requested or saved.
+     *
      * @return array<string, mixed> The authorization server metadata
+     * @throws McpSignInException when no authorization server metadata is usable
      */
     public function discoverOAuth(McpServer $server): array {
-        $challenge = $this->probeChallenge($server);
-        $resourceMetadata = $this->fetchResourceMetadata($server, $challenge['resource_metadata'] ?? null);
+        $redirectTarget = null;
+        $otherResource = null;
+        $challenge = $this->probeChallenge($server, $redirectTarget);
+        $resourceMetadata = $this->fetchResourceMetadata($server, $challenge['resource_metadata'] ?? null, $otherResource);
 
         if ($resourceMetadata !== null) {
             $issuers = array_values(array_filter(
@@ -1034,8 +1040,9 @@ class McpClientService {
             }
         }
         if ($metadata === null) {
-            throw new \RuntimeException(
-                'No valid authorization server metadata found. Tried: ' . implode(', ', $tried)
+            throw new McpSignInException(
+                $this->discoveryFailure($server, $redirectTarget, $resourceMetadata === null ? $otherResource : null),
+                'No valid authorization server metadata found. Tried: ' . implode(', ', $tried),
             );
         }
 
@@ -1067,14 +1074,37 @@ class McpClientService {
     }
 
     /**
+     * What to tell the admin when discovery found no authorization server.
+     *
+     * The redirect target comes first: it answered the URL the admin entered,
+     * while a metadata document at the root may describe another MCP server on
+     * the same host. An address equal to the entered one is no help.
+     */
+    private function discoveryFailure(McpServer $server, ?string $redirectTarget, ?string $otherResource): string {
+        $entered = self::comparableUrl($server->getUrl());
+        if ($redirectTarget !== null && self::comparableUrl($redirectTarget) !== $entered) {
+            return 'The MCP server redirects to ' . $redirectTarget
+                . '. If you trust it, enter that address as the server URL.';
+        }
+        $published = $otherResource !== null ? McpEndpointGuard::displayUrl($otherResource) : null;
+        if ($published !== null && self::comparableUrl($published) !== $entered) {
+            return 'The MCP server publishes itself as ' . $published
+                . '. If you trust it, enter that address as the server URL.';
+        }
+        return 'No valid authorization server metadata found for this MCP server.';
+    }
+
+    /**
      * Send an unauthenticated MCP request and return the Bearer challenge's
      * parameters when the server answers 401 (MCP 2026-07-28: clients MUST
      * parse WWW-Authenticate on a 401). Any other outcome yields [] and
      * discovery falls back to the well-known URIs.
      *
+     * @param string|null $redirectTarget Set to the address of a redirect that was not followed, for the error message
+     * @param-out string|null $redirectTarget
      * @return array<string, string>
      */
-    private function probeChallenge(McpServer $server): array {
+    private function probeChallenge(McpServer $server, ?string &$redirectTarget): array {
         try {
             $response = $this->endpointGuard->request($this->httpClient, 'POST', $server->getUrl(), [
                 'headers' => [
@@ -1096,6 +1126,9 @@ class McpClientService {
             ]);
             return [];
         } catch (\Throwable $e) {
+            if ($e instanceof McpRedirectException) {
+                $redirectTarget = $e->target;
+            }
             $this->logger->debug('MCP: discovery probe failed', [
                 'server' => $server->getDisplayName(),
                 'error' => $e->getMessage(),
@@ -1171,9 +1204,11 @@ class McpClientService {
      * compared case-insensitively and a trailing slash is ignored, as the MCP
      * "Canonical Server URI" section asks.
      *
+     * @param string|null $otherResource Set to the `resource` of the first document ignored for naming another one, for the error message
+     * @param-out string|null $otherResource
      * @return array<string, mixed>|null
      */
-    private function fetchResourceMetadata(McpServer $server, ?string $challengeUrl): ?array {
+    private function fetchResourceMetadata(McpServer $server, ?string $challengeUrl, ?string &$otherResource): ?array {
         $resource = $server->getUrl();
         $parts = parse_url($resource);
         if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
@@ -1204,6 +1239,7 @@ class McpClientService {
                 true
             );
             if (!$matches) {
+                $otherResource ??= is_string($actual) ? $actual : null;
                 $this->logger->warning('MCP: ignoring protected resource metadata for another resource', [
                     'server' => $server->getDisplayName(),
                     'url' => $url,
@@ -1403,13 +1439,12 @@ class McpClientService {
                 ? $e->getResponse()->getStatusCode()
                 : 0;
             if ($status === 401 || $status === 403) {
-                throw new \RuntimeException(
+                throw new McpSignInException(
                     'Dynamic client registration was rejected (HTTP ' . $status . '). '
                     . ($registrationToken === null || $registrationToken === ''
                         ? 'This MCP server requires a registration token — set one on the server entry.'
                         : 'The configured registration token was not accepted.'),
-                    0,
-                    $e
+                    previous: $e,
                 );
             }
             throw $e;
@@ -1454,7 +1489,7 @@ class McpClientService {
         if ($static !== null && $static !== '') {
             if ($current === $static && $bound !== null && $bound !== $issuer) {
                 // SHOULD surface an error rather than use mismatched credentials.
-                throw new \RuntimeException(
+                throw new McpSignInException(
                     'The pre-registered OAuth client was registered with ' . $bound
                     . ', but this MCP server now uses the authorization server ' . $issuer
                     . '. Register a client there and update the client ID.'
@@ -1482,7 +1517,7 @@ class McpClientService {
         }
 
         if (empty($metadata['registration_endpoint'])) {
-            throw new \RuntimeException(
+            throw new McpSignInException(
                 'The authorization server supports neither Client ID Metadata Documents'
                 . ($this->isHttpsUrl($documentUrl) ? '' : ' (which need Nextcloud to be served over HTTPS)')
                 . ' nor dynamic client registration. Register an OAuth client with it and enter'

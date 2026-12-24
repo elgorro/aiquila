@@ -9,6 +9,7 @@ use OCA\AIquila\Db\McpServer;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
+use OCA\AIquila\Service\McpSignInException;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\AnonRateLimit;
@@ -328,7 +329,8 @@ class McpServerController extends Controller {
             $authorizeUrl = $this->mcpClient->initiateOAuth($server);
             return new JSONResponse(['authorize_url' => $authorizeUrl]);
         } catch (\Throwable $e) {
-            return $this->errorResponse($e, 500, 'Could not start the OAuth flow', 'McpServerController::initiateOAuth');
+            $message = $e instanceof McpSignInException ? $e->publicMessage : 'Could not start the OAuth flow';
+            return $this->errorResponse($e, 500, $message, 'McpServerController::initiateOAuth');
         }
     }
 

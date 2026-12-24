@@ -137,7 +137,8 @@ class McpEndpointGuard {
      *
      * @param array<string, mixed> $options `headers` keyed by name
      * @throws UnsafeEndpointException for a redirect target that is refused
-     * @throws \RuntimeException for a redirect that cannot be followed
+     * @throws McpRedirectException for a redirect that would lose the message
+     * @throws \RuntimeException for too many redirects
      */
     public function request(HttpClientInterface $client, string $method, string $configuredUrl, array $options = []): ResponseInterface {
         $url = $configuredUrl;
@@ -154,7 +155,11 @@ class McpEndpointGuard {
             $response->cancel();
             $target = McpClientService::resolveReference($url, $location);
             if ($method !== 'HEAD' && $status < 307) {
-                throw new \RuntimeException('HTTP ' . $status . ': the MCP server redirects to another address. If you trust it, enter that address as the server URL: ' . self::describe($target));
+                $address = self::displayUrl($target);
+                throw new McpRedirectException(
+                    'HTTP ' . $status . ': the MCP server redirects to another address. If you trust it, enter that address as the server URL: ' . ($address ?? '(not a valid URL)'),
+                    $address,
+                );
             }
             if ($hop >= self::MAX_REDIRECTS) {
                 throw new \RuntimeException('The MCP server redirects too many times');
@@ -237,10 +242,17 @@ class McpEndpointGuard {
         return $scheme . '://' . strtolower($parts['host'] ?? '') . ':' . ($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
     }
 
-    /** A redirect target for an error message, without credentials or query. */
-    private static function describe(string $url): string {
+    /**
+     * A URL from the remote side for a message to the admin, without
+     * credentials, query or fragment. Null unless it is an absolute http(s) URL.
+     */
+    public static function displayUrl(string $url): ?string {
         $parts = parse_url($url);
-        return is_array($parts) && isset($parts['scheme'], $parts['host']) ? self::redact($parts) : '(not a valid URL)';
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])
+            || !in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+            return null;
+        }
+        return self::redact($parts);
     }
 
     /** @param array<string, int|string> $parts */
