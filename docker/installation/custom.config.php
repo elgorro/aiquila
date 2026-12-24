@@ -30,8 +30,9 @@ $CONFIG = array(
   /**
    * Network / Proxy
    */
+  // No overwriteprotocol: it would win over the X-Forwarded-Proto header Caddy
+  // sends, and the stack is reached over both HTTPS and plain HTTP (8080).
   'trusted_proxies' => array('172.16.0.0/12', '10.0.0.0/8'),
-  'overwriteprotocol' => 'http',
 
   /**
    * App paths - allows installation into custom_apps
