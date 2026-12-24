@@ -123,11 +123,19 @@ export async function sendMessageStream(conversationId, prompt, files = [], onEv
 			if (data === '') {
 				continue
 			}
+			let event
 			try {
-				onEvent(JSON.parse(data))
+				event = JSON.parse(data)
 			} catch (e) {
 				// malformed event — log and continue
 				logger.warn('malformed SSE event', { error: e, data })
+				continue
+			}
+			try {
+				onEvent(event)
+			} catch (e) {
+				// A bug in the caller, not in the stream: the rest of the reply still counts.
+				logger.error('SSE event handler failed', { error: e, type: event?.type })
 			}
 		}
 	}
