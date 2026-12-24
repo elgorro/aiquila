@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { ref } from 'vue'
 
@@ -149,10 +150,24 @@ marked.setOptions({
 	gfm: true,
 })
 
+// A reply can carry HTML from a document, mail or tool result the model read.
+// Formatting stays; anything that could run, submit or restyle the page goes.
+const SANITIZE = {
+	USE_PROFILES: { html: true },
+	FORBID_TAGS: ['style', 'form'],
+	FORBID_ATTR: ['style', 'id', 'name'],
+}
+
+/**
+ * Markdown as sanitised HTML, safe for `v-html`.
+ *
+ * @param {string} text markdown
+ * @return {string}
+ */
 export function renderMarkdown(text) {
 	// Read so that a computed property calling this re-runs once a grammar loads.
 	void loadTick.value
-	return marked.parse(text)
+	return DOMPurify.sanitize(marked.parse(text), SANITIZE)
 }
 
 export function attachCopyHandlers(el) {

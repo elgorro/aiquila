@@ -26,7 +26,7 @@ export default defineConfig({
 			reporter: ['text-summary', 'lcov', 'json-summary'],
 			reportsDirectory: 'coverage',
 			thresholds: {
-				statements: 33.3,
+				statements: 33.4,
 			},
 		},
 	},

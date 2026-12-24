@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// DOMPurify does not work in happy-dom.
+// @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed } from 'vue'
@@ -89,6 +91,31 @@ describe('renderMarkdown', () => {
 
 		expect(html.value).not.toContain('hljs-')
 		expect(dom(html.value).querySelector('code').textContent).toBe('func main() {}')
+	})
+})
+
+describe('sanitising', () => {
+	it.each([
+		['<img src=x onerror=alert(1)>', '[onerror]'],
+		['<script>alert(1)</script>', 'script'],
+		['<svg><script>alert(1)</script></svg>', 'svg, script'],
+		['<iframe src="https://evil.example"></iframe>', 'iframe'],
+		['<form action="https://evil.example"><input></form>', 'form'],
+		['<style>body { display: none }</style>', 'style'],
+		['<p style="position:fixed">x</p>', '[style]'],
+		['<p id="content" name="x">x</p>', '[id], [name]'],
+		['[x](javascript:alert(1))', '[href]'],
+		['<a href="java&#10;script:alert(1)">x</a>', '[href]'],
+	])('%s leaves no %s', (text, selector) => {
+		expect(dom(renderMarkdown('before\n\n' + text)).querySelector(selector)).toBeNull()
+	})
+
+	it('keeps harmless HTML, task lists and ordinary links', () => {
+		const el = dom(renderMarkdown('H<sub>2</sub>O <a href="mailto:a@example.com">mail</a>\n\n- [x] done'))
+
+		expect(el.querySelector('sub').textContent).toBe('2')
+		expect(el.querySelector('a').getAttribute('href')).toBe('mailto:a@example.com')
+		expect(el.querySelector('input[type=checkbox]').checked).toBe(true)
 	})
 })
 
