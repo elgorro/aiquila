@@ -7,6 +7,7 @@ use OCA\AIquila\Db\McpServer;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
+use OCA\AIquila\Service\McpSignInException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\IRequest;
@@ -325,6 +326,24 @@ class McpServerControllerTest extends TestCase {
         $this->assertEquals(200, $response->getStatus());
         $this->assertArrayHasKey('authorize_url', $data);
         $this->assertStringContainsString('authorize', $data['authorize_url']);
+    }
+
+    /** @return iterable<string, array{0: \Throwable, 1: string}> */
+    public static function authorizeFailureProvider(): iterable {
+        yield 'written for the admin' => [new McpSignInException('Enter another URL.', 'Tried: https://internal'), 'Enter another URL.'];
+        yield 'anything else' => [new \RuntimeException('/var/www/html/config'), 'Could not start the OAuth flow'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('authorizeFailureProvider')]
+    public function testAuthorizeShowsOnlyMessagesWrittenForTheAdmin(\Throwable $failure, string $shown): void {
+        $this->mapper->method('findById')->willReturn($this->makeServer());
+        $this->mcpClient->method('initiateOAuth')->willThrowException($failure);
+
+        $response = $this->controller->authorize(1);
+
+        $this->assertSame(500, $response->getStatus());
+        $this->assertSame($shown, $response->getData()['error']);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $response->getData()['errorId']);
     }
 
     public function testAuthorizeNotFound(): void {

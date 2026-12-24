@@ -287,6 +287,18 @@ describe('McpServerList', () => {
 		})
 	})
 
+	it('shows why the sign-in could not start', async () => {
+		const error = 'The MCP server publishes itself as https://mcp.example.com/mcp.'
+		authorizeMcpServer.mockRejectedValue({ message: 'Request failed', response: { status: 500, data: { error } } })
+		const wrapper = await mountWith([server({ auth_type: 'oauth2' })])
+		await button(wrapper, 'Edit').trigger('click')
+
+		await button(wrapper, 'Authenticate').trigger('click')
+		await flushPromises()
+
+		expect(wrapper.text()).toContain(error)
+	})
+
 	describe('sign-in result', () => {
 		async function returnWith(query) {
 			window.history.replaceState(null, '', `/settings/admin/aiquila${query}#mcp`)

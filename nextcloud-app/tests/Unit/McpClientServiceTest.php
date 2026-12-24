@@ -6,6 +6,7 @@ use OCA\AIquila\Db\McpServer;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
+use OCA\AIquila\Service\McpSignInException;
 use OCA\AIquila\Service\McpEndpointGuard;
 use OCP\IConfig;
 use OCP\App\IAppManager;
@@ -770,7 +771,7 @@ class McpClientServiceTest extends TestCase {
         $captured = [];
         $this->injectHttpClient($captured, 401);
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(McpSignInException::class);
         $this->expectExceptionMessageMatches('/requires a registration token/');
         $this->service->registerOAuthClient($server, 'https://nc.example/callback');
     }
@@ -1024,7 +1025,7 @@ class McpClientServiceTest extends TestCase {
         $server->setOauthClientId('admin-registered');
         $server->setOauthClientIssuer('https://cloud.example');
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(McpSignInException::class);
         $this->expectExceptionMessageMatches('/registered with https:\/\/cloud\.example.*https:\/\/other-as\.example/');
         $this->service->initiateOAuth($server);
     }
@@ -1096,7 +1097,7 @@ class McpClientServiceTest extends TestCase {
     public function testNoRegistrationPathExplainsWhatToConfigure(): void {
         $server = $this->oauthServer([]);
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(McpSignInException::class);
         $this->expectExceptionMessageMatches('/neither Client ID Metadata Documents nor dynamic client registration.*client ID/');
         $this->service->initiateOAuth($server);
     }
@@ -1496,6 +1497,95 @@ class McpClientServiceTest extends TestCase {
             $this->assertStringContainsString('No valid authorization server metadata', $e->getMessage());
         }
         $this->assertNull($server->getOauthMetadata());
+    }
+
+    /** @return iterable<string, array{0: int, 1: string}> */
+    public static function movedServerProvider(): iterable {
+        foreach ([301, 302, 303, 307, 308] as $status) {
+            yield $status . ' on the same host' => [$status, 'https://mcp.example'];
+            yield $status . ' to a new host' => [$status, 'https://new.example'];
+        }
+    }
+
+    /** A moved server: the error names the address to enter, and nothing is saved (#1268). */
+    #[\PHPUnit\Framework\Attributes\DataProvider('movedServerProvider')]
+    public function testAFailureBehindARedirectNamesTheNewAddress(int $status, string $origin): void {
+        $this->guard->dns['new.example'] = ['93.184.215.16'];
+        $document = [200, ['resource' => $origin . '/mcp', 'authorization_servers' => [$origin . '/']]];
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [$status, '', ['Location' => $origin . '/mcp']],
+            'POST ' . $origin . '/mcp' => [401, '', [
+                'WWW-Authenticate' => 'Bearer resource_metadata="' . $origin . '/.well-known/oauth-protected-resource/mcp"',
+            ]],
+            'GET ' . $origin . '/.well-known/oauth-protected-resource/mcp' => $document,
+            'GET ' . $origin . '/.well-known/oauth-protected-resource' => $document,
+        ]);
+
+        $error = $this->discoveryError($server);
+
+        $this->assertSame(
+            'The MCP server ' . ($status < 307 ? 'redirects to ' : 'publishes itself as ') . $origin
+            . '/mcp. If you trust it, enter that address as the server URL.',
+            $error->publicMessage,
+        );
+        $this->assertStringContainsString('Tried: https://mcp.example/.well-known/', $error->getMessage(), 'the log keeps the detail');
+        $this->assertSame(self::MCP_URL, $server->getUrl());
+        $this->assertNull($server->getOauthMetadata());
+    }
+
+    /** The root document may describe another MCP server on the host. */
+    public function testTheRedirectTargetIsNamedBeforeAPublishedResource(): void {
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [301, '', ['Location' => '/moved']],
+            'GET https://mcp.example/.well-known/oauth-protected-resource' => [200, ['resource' => 'https://mcp.example/other']],
+        ]);
+
+        $this->assertStringContainsString('redirects to https://mcp.example/moved.', $this->discoveryError($server)->publicMessage);
+    }
+
+    /** @return iterable<string, array{0: mixed, 1: string|null}> */
+    public static function publishedResourceProvider(): iterable {
+        yield 'credentials and query are left out' => ['https://user:pw@mcp.example/new?token=x', 'https://mcp.example/new'];
+        yield 'not http' => ['javascript://mcp.example/%0aalert(1)', null];
+        yield 'not a URL' => ['somewhere else', null];
+        yield 'not a string' => [['https://mcp.example/new'], null];
+        yield 'missing' => [null, null];
+        yield 'the entered address with a query' => [self::MCP_URL . '?a=1', null];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('publishedResourceProvider')]
+    public function testOnlyAUsefulPublishedAddressIsNamed(mixed $resource, ?string $named): void {
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, ''],
+            'GET https://mcp.example/.well-known/oauth-protected-resource' => [200, ['resource' => $resource]],
+        ]);
+
+        $this->assertSame(
+            $named === null
+                ? 'No valid authorization server metadata found for this MCP server.'
+                : 'The MCP server publishes itself as ' . $named . '. If you trust it, enter that address as the server URL.',
+            $this->discoveryError($server)->publicMessage,
+        );
+    }
+
+    /** A document for another resource does not stop discovery at the origin. */
+    public function testAnotherResourceDoesNotFailAWorkingFallback(): void {
+        $server = $this->discoveryServer([
+            'POST ' . self::MCP_URL => [401, ''],
+            'GET https://mcp.example/.well-known/oauth-protected-resource' => [200, ['resource' => 'https://mcp.example/other']],
+            'GET https://mcp.example/.well-known/oauth-authorization-server' => [200, $this->asMetadata('https://mcp.example')],
+        ]);
+
+        $this->assertSame('https://mcp.example', $this->service->discoverOAuth($server)['issuer']);
+    }
+
+    private function discoveryError(McpServer $server): McpSignInException {
+        try {
+            $this->service->discoverOAuth($server);
+        } catch (McpSignInException $e) {
+            return $e;
+        }
+        $this->fail('discovery must fail');
     }
 
     /** A later endpoint with the right issuer is still used after a mismatch. */
