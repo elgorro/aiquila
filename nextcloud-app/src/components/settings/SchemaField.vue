@@ -156,7 +156,9 @@ export default {
 		},
 
 		modelValue: {
-			type: [Boolean, String, Number, Array, null],
+			// String first: with Boolean first, Vue casts '' to true and an empty field shows "true".
+			// eslint-disable-next-line vue/prefer-prop-type-boolean-first
+			type: [String, Boolean, Number, Array, null],
 			default: '',
 		},
 
