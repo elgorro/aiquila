@@ -393,12 +393,23 @@ export default {
 			}
 		},
 
-		onMessageSent({ userMessage, assistantMessage, conversation }) {
-			if (this.activeConversation) {
-				this.activeConversation.messages.push(userMessage)
-				this.activeConversation.messages.push(assistantMessage)
+		/**
+		 * A turn ended. The user may have opened another conversation since, and
+		 * one opened again meanwhile already holds the messages stored so far.
+		 * `assistantMessage` and `conversation` are null when the reply was cut off.
+		 */
+		onMessageSent({ conversationId, userMessage, assistantMessage, conversation }) {
+			if (this.activeConversation?.id === conversationId) {
+				const { messages } = this.activeConversation
+				for (const message of [userMessage, assistantMessage]) {
+					if (message && !messages.some((m) => m.id === message.id)) {
+						messages.push(message)
+					}
+				}
 			}
-			this.onConversationUpdated(conversation)
+			if (conversation) {
+				this.onConversationUpdated(conversation)
+			}
 		},
 
 		// ── Delete confirmation ───────────────────────────────
