@@ -165,11 +165,8 @@ export function attachCopyHandlers(el) {
 		}
 		btn._copyHandlerAttached = true
 		btn.addEventListener('click', () => {
+			// The HTML parser already decoded the entities escapeHtml() wrote.
 			const code = btn.getAttribute('data-code')
-				.replace(/&amp;/g, '&')
-				.replace(/&quot;/g, '"')
-				.replace(/&lt;/g, '<')
-				.replace(/&gt;/g, '>')
 			navigator.clipboard.writeText(code).then(() => {
 				const original = btn.textContent
 				btn.textContent = 'Copied!'
