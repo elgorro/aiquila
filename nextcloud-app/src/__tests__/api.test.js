@@ -72,6 +72,30 @@ describe('sendMessageStream', () => {
 		expect(await eventsFrom([...bytes].map((b) => Uint8Array.of(b)))).toEqual(events)
 	})
 
+	it.each([['CRLF', '\r\n'], ['CR', '\r'], ['LF', '\n']])('accepts %s line endings, wherever the network cut them', async (name, eol) => {
+		const events = [{ type: 'text_delta', text: 'a' }, { type: 'done' }]
+		const stream = events.map((e) => frame(e).replaceAll('\n', eol)).join('')
+
+		expect(await eventsFrom([stream])).toEqual(events)
+		expect(await eventsFrom([...stream])).toEqual(events)
+	})
+
+	it('does not take a CRLF split across two chunks for a blank line', async () => {
+		// Read as two line endings, it would end the event after its first line.
+		expect(await eventsFrom(['data: {"type":\r', '\ndata: "done"}\r\n\r', '\n'])).toEqual([{ type: 'done' }])
+		expect(logger.warn).not.toHaveBeenCalled()
+	})
+
+	it('accepts data without a space after the colon', async () => {
+		expect(await eventsFrom(['data:{"type":"done"}\n\n'])).toEqual([{ type: 'done' }])
+	})
+
+	it('joins the data lines of one event with a newline', async () => {
+		// Joined without one, 1 and 2 would read as the number 12.
+		expect(await eventsFrom(['data: {"type":"done","n":1\ndata: 2}\n\n', 'data: {"type":\ndata: "done"}\n\n'])).toEqual([{ type: 'done' }])
+		expect(logger.warn).toHaveBeenCalledWith('malformed SSE event', expect.objectContaining({ data: '{"type":"done","n":1\n2}' }))
+	})
+
 	it('ignores comments and blocks without data', async () => {
 		expect(await eventsFrom([': ping\n\n', 'event: x\n\n', frame({ type: 'done' })])).toEqual([{ type: 'done' }])
 	})
