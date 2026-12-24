@@ -252,6 +252,16 @@ make logs
 make down && make up
 ```
 
+### `https://localhost` redirects to `http://`
+Stacks installed before `overwriteprotocol` was dropped from `custom.config.php` still have
+it in their data volume, where a new image does not replace it. After `make up`, remove it
+once (or start over with `make reset`, which deletes all data):
+```bash
+docker compose exec -u www-data nextcloud sh -c \
+  'cp /usr/src/nextcloud/config/custom.config.php config/ && php occ config:system:delete overwriteprotocol'
+docker compose restart nextcloud
+```
+
 ### AIquila app not installed
 Check the entrypoint logs — the tarball may be missing or corrupt:
 ```bash
