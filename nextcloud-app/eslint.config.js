@@ -5,7 +5,7 @@ import { recommendedJavascript } from '@nextcloud/eslint-config'
 
 export default [
 	{
-		ignores: ['js/**', 'vendor/**', 'css/**', 'openapi*.json', 'composer.*', 'tests/stubs/**'],
+		ignores: ['js/**', 'coverage/**', 'vendor/**', 'css/**', 'openapi*.json', 'composer.*', 'tests/stubs/**'],
 	},
 	...recommendedJavascript,
 	{

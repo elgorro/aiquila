@@ -33,7 +33,7 @@ component; each test job then gates its steps on the relevant one.
 | Job (status check) | Runs when | Does |
 |---|---|---|
 | `MCP Server Tests` | `mcp-server/**` changed (excluding `*.md`), or `docs/mcp/upstream-apis.md`, which a test checks against the tool registry | `npm ci`, `npm run test:coverage` ([coverage](#coverage)), `npm run build`, [dependency audit](#dependency-audit) |
-| `Nextcloud App Tests` | `nextcloud-app/**` changed (excluding `*.md`) | Composer install, `composer coverage` (the tests, with [coverage](#coverage)), `composer psalm`, regenerate the OpenAPI spec and fail if it differs, [dependency audit](#dependency-audit), `npm ci` and the frontend component tests (`npm test`) |
+| `Nextcloud App Tests` | `nextcloud-app/**` changed (excluding `*.md`) | Composer install, `composer coverage` (the tests, with [coverage](#coverage)), `composer psalm`, regenerate the OpenAPI spec and fail if it differs, [dependency audit](#dependency-audit), `npm ci`, `npm run test:coverage` (the frontend tests, with [coverage](#coverage)) |
 | `Hetzner CLI Tests` | `hetzner/**` or `docker/mock-llm/**` changed (excluding `*.md`); the UAT stack embeds a copy of the mock model and a test keeps the two equal | `go vet ./...`, fail if `gofmt -l .` lists any file (fix with `gofmt -w .` in `hetzner/`), `scripts/coverage.sh` (`go test ./...` with [coverage](#coverage)) |
 | `Nextcloud App Tests (PHP 8.6, experimental)` | as `Nextcloud App Tests` | `composer test` with `--fail-on-deprecation`, and `composer psalm` targeting that version, on the next PHP minor. `continue-on-error`, and not a required check |
 | `Nextcloud App Integration Tests` | as `Nextcloud App Tests` | Builds the dev stack from the checkout on an empty database and runs `composer test:integration` ([Testing](testing.md#integration-tests)). Not a required check |
@@ -70,12 +70,13 @@ baseline to the run summary.
 | Component | Command (from the component directory) | Baseline |
 |---|---|---|
 | MCP server | `npm run test:coverage` | `coverage.thresholds.statements` in `vitest.config.ts` |
-| Nextcloud app | `composer coverage` (needs pcov or Xdebug; CI uses pcov) | `tests/coverage-baseline.txt` |
+| Nextcloud app, PHP | `composer coverage` (needs pcov or Xdebug; CI uses pcov) | `tests/coverage-baseline.txt` |
+| Nextcloud app, frontend | `npm run test:coverage` | `coverage.thresholds.statements` in `vitest.config.js` |
 | Hetzner CLI | `make coverage` (runs `scripts/coverage.sh`) | `coverage-baseline.txt` |
 
 Reports land in `coverage/` (`nextcloud-app/build/coverage/` for PHP), which git
 ignores. The MCP server measures `src/` without `src/__tests__/`, the Nextcloud app
-`lib/`, the Hetzner CLI every package except the test fakes `internal/hcloudtest` and
+`lib/` for PHP and `src/` without `src/__tests__/` for the frontend, the Hetzner CLI every package except the test fakes `internal/hcloudtest` and
 `internal/sshtest`.
 
 A baseline is the measured value truncated to one decimal. When a change raises

@@ -50,7 +50,10 @@ classifiers is not half an answer (see [Refusals and fallback](refusals.md)).
 
 The frontend falls back to the non-streaming
 `POST /api/conversations/{id}/messages` if the stream cannot be opened at all,
-or if it ends without a `persisted` event. That endpoint sends the same turn
+or if it ends without sending a single stored message. Once `user_message` has arrived
+the message is stored, so a stream that breaks after that is not retried: it would store
+the message twice and pay for a second reply. The chat keeps the message and says the
+connection was lost. The fallback endpoint sends the same turn
 and returns it as a single JSON response. It is a supported endpoint, not a
 leftover: it keeps chat working on installs whose proxy breaks the stream (see
 [Checking an instance](#checking-an-instance)), and it is the simpler choice for

@@ -57,12 +57,12 @@
 					:verbose="verbose"
 					:model="conversation.model" />
 				<MessageBubble
-					v-if="draft.userMessage"
+					v-if="showDraftUserMessage"
 					key="draft-user"
 					:message="draft.userMessage"
 					:verbose="verbose"
 					:model="conversation.model" />
-				<div v-if="draft.active" class="message-bubble message-assistant draft-assistant">
+				<div v-if="showDraft" class="message-bubble message-assistant draft-assistant">
 					<div class="message-header">
 						<strong>{{ t('aiquila', 'Claude') }}</strong>
 					</div>
@@ -162,9 +162,10 @@ const DOT_PATTERNS = ['·····', '··●··', '·●●●·', '●●●�
 const STICK_THRESHOLD_PX = 32
 
 /** A fresh streaming draft. */
-function emptyDraft(active = false) {
+function emptyDraft(conversationId = null) {
 	return {
-		active,
+		active: conversationId !== null,
+		conversationId,
 		userMessage: null,
 		assistantText: '',
 		toolEvents: [],
@@ -222,6 +223,18 @@ export default {
 	},
 
 	computed: {
+		/** The draft belongs to the conversation it was sent in, not the one shown now. */
+		showDraft() {
+			return this.draft.active && this.draft.conversationId === this.conversation.id
+		},
+
+		/** Reopening the conversation mid-stream loads the stored message as well. */
+		showDraftUserMessage() {
+			const message = this.draft.userMessage
+			return this.showDraft && message !== null
+				&& !this.conversation.messages.some((m) => m.id === message.id)
+		},
+
 		/** Everything that can change the effective thinking state. */
 		thinkingInputs() {
 			const c = this.conversation
@@ -434,14 +447,16 @@ export default {
 			// Sending is a request to see the reply.
 			this.stickToBottom = true
 			const filePaths = files.map((f) => f.path)
+			// The user can open another conversation before the reply is done.
+			const conversationId = this.conversation.id
 			let userMessage = null
 			let assistantMessage = null
 			let conversationUpdate = null
 
-			this.draft = emptyDraft(true)
+			this.draft = emptyDraft(conversationId)
 
 			try {
-				await sendMessageStream(this.conversation.id, prompt, filePaths, (event) => {
+				await sendMessageStream(conversationId, prompt, filePaths, (event) => {
 					switch (event.type) {
 						case 'user_message':
 							this.draft.userMessage = event.userMessage
@@ -478,21 +493,29 @@ export default {
 				})
 
 				if (userMessage && assistantMessage) {
-					this.$emit('messageSent', { userMessage, assistantMessage, conversation: conversationUpdate })
+					this.$emit('messageSent', { conversationId, userMessage, assistantMessage, conversation: conversationUpdate })
 					if (conversationUpdate) {
 						this.$emit('conversationUpdated', conversationUpdate)
 					}
+				} else if (userMessage) {
+					logger.warn('stream ended before the reply was stored')
+					this.onReplyInterrupted(conversationId, userMessage)
 				} else {
-					// Stream returned without a persisted assistant message — fall back.
-					logger.warn('stream completed without persisted message; falling back')
-					await this.sendNonStreaming(prompt, filePaths)
+					// Nothing was stored — fall back.
+					logger.warn('stream completed without any message; falling back')
+					await this.sendNonStreaming(conversationId, prompt, filePaths)
 				}
 			} catch (err) {
+				if (userMessage) {
+					logger.error('stream broke off', { error: err })
+					this.onReplyInterrupted(conversationId, userMessage)
+					return
+				}
 				// Initial fetch / parse failure → fall back to non-streaming so the
 				// user still gets a reply rather than a silent dead end.
 				logger.error('streaming failed, falling back to non-streaming', { error: err })
 				try {
-					await this.sendNonStreaming(prompt, filePaths)
+					await this.sendNonStreaming(conversationId, prompt, filePaths)
 				} catch (err2) {
 					// Both paths are gone, so there is no reply coming. Say why —
 					// this used to reset the draft and leave the message looking
@@ -509,9 +532,19 @@ export default {
 			}
 		},
 
-		async sendNonStreaming(prompt, filePaths) {
-			const { data } = await sendMessage(this.conversation.id, prompt, filePaths)
-			this.$emit('messageSent', data)
+		/**
+		 * The stream stopped after the server had stored the user's message.
+		 * Sending it again would store it twice and pay for a second reply.
+		 */
+		onReplyInterrupted(conversationId, userMessage) {
+			this.$emit('messageSent', { conversationId, userMessage, assistantMessage: null, conversation: null })
+			this.noticeIsError = true
+			this.notice = t('aiquila', 'The connection was lost before the reply was complete. Your message was saved.')
+		},
+
+		async sendNonStreaming(conversationId, prompt, filePaths) {
+			const { data } = await sendMessage(conversationId, prompt, filePaths)
+			this.$emit('messageSent', { ...data, conversationId })
 			this.$emit('conversationUpdated', data.conversation)
 		},
 

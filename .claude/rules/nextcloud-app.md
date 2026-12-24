@@ -18,11 +18,12 @@ no baseline, so fix findings rather than adding one.
 ## Frontend
 
 The Vue frontend is linted with `@nextcloud/eslint-config` and **CI fails on any error**
-(no baseline, as with psalm). Component tests are Vitest in `src/__tests__/`:
+(no baseline, as with psalm). Unit and component tests are Vitest in `src/__tests__/`,
+with a [coverage ratchet](../../docs/dev/ci-cd.md#coverage):
 
 ```bash
 cd nextcloud-app && npm run lint   # npm run lint:fix applies what it can
-cd nextcloud-app && npm test
+cd nextcloud-app && npm test       # npm run test:coverage is what CI runs
 ```
 
 The Playwright E2E suite in `tests/e2e/` drives Firefox against the dev stack

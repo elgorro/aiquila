@@ -171,6 +171,15 @@ it is offered per file only. **Process with AIquila…** defines both, and opens
 dialog for the whole selection from either. Returning `null` for a node tells Files
 to show no toast of its own, because the dialog reports the outcome itself.
 
+### Sanitising rendered Markdown
+
+A reply can contain HTML from a document, a mail or a tool result the model read.
+`renderMarkdown()` in `src/utils/markdown.js` passes its output through DOMPurify, which
+removes scripts, event handlers, `javascript:` links, forms and styling. Never give
+`v-html` model output that has not gone through it. Nextcloud's Content Security Policy
+blocks inline scripts as well, but not fake page elements. DOMPurify does not work in
+happy-dom, so `markdown.test.js` runs in jsdom.
+
 ### Code highlighting in rendered Markdown
 
 Chat replies and Coworker summaries are rendered by `renderMarkdown()` in
@@ -196,8 +205,9 @@ computed property re-render highlighted, so components need no extra code.
 # PHP tests (requires composer)
 composer test
 
-# Vue component tests (Vitest)
+# Frontend unit and component tests (Vitest)
 npm test
+npm run test:coverage   # fails below the recorded baseline
 
 # Or with PHPUnit directly
 ./vendor/bin/phpunit
@@ -266,7 +276,7 @@ are described in the Claude Code docs on
   [Lint Workflow](ci-cd.md#lint-workflow-lintyml).
 - Log through `src/logger.js` (`@nextcloud/logger`), not `console`. It follows the
   server's log level and tags entries with the app id.
-- Component tests live in `src/__tests__/` and run with Vitest, `@vue/test-utils` and
+- Unit and component tests live in `src/__tests__/` and run with Vitest, `@vue/test-utils` and
   happy-dom (`vitest.config.js`). `src/__tests__/setup.js` mocks `@nextcloud/l10n` to
   return strings untranslated, with placeholders filled, and `@nextcloud/router`.
   Mock `../api.js` or `../settings-api.js` per test file, and stub the `@nextcloud/vue`

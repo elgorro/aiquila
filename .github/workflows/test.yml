@@ -189,9 +189,23 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.nextcloud == 'true' }}
         run: npm ci
 
-      - name: Frontend component tests
+      # Fails below the statements threshold in vitest.config.js (a ratchet;
+      # see docs/dev/ci-cd.md#coverage).
+      - name: Frontend tests with coverage
         if: ${{ !cancelled() && needs.changes.outputs.nextcloud == 'true' }}
-        run: npm test
+        run: npm run test:coverage
+
+      - name: Frontend coverage summary
+        if: ${{ !cancelled() && needs.changes.outputs.nextcloud == 'true' }}
+        run: |
+          [ -f coverage/coverage-summary.json ] || exit 0
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import config from "./vitest.config.js";
+            const { pct } = JSON.parse(readFileSync("coverage/coverage-summary.json")).total.statements;
+            const { statements } = config.test.coverage.thresholds;
+            console.log(`**Nextcloud frontend coverage:** ${pct}% of statements (baseline ${statements}%)`);
+          ' >> "$GITHUB_STEP_SUMMARY"
 
       # The frontend's dev dependencies only build the bundle; the shipped
       # bundle carries the production ones.
