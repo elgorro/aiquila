@@ -614,6 +614,20 @@ class MistralProviderTest extends TestCase {
         $this->assertSame(['response' => 'Hallo Welt', 'usage' => ['input_tokens' => 5, 'output_tokens' => 2]], $result);
     }
 
+    /** Losing the last event would lose `transcription.done`, and the transcript with it. */
+    public function testTranscribeAudioReadsAStreamWithCrLineEndings(): void {
+        $stream = self::event(['type' => 'transcription.text.delta', 'text' => 'Hallo Welt'])
+            . self::event(['type' => 'transcription.done', 'text' => 'Hallo Welt']);
+        $this->client->method('post')->willReturnCallback(
+            fn (string $u, array $o): IResponse => $this->writeToSink($o, [str_replace("\n", "\r", $stream)])
+        );
+
+        $result = $this->provider->transcribeAudio(self::recording(), 'audio/mpeg', 'memo.mp3', 'u');
+
+        $this->assertArrayNotHasKey('error', $result);
+        $this->assertSame('Hallo Welt', $result['response']);
+    }
+
     public function testTranscribeAudioReportsUploadAndThenTheArrivingTranscript(): void {
         $reported = [];
         $seenDuringTheAnswer = [];

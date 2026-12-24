@@ -20,6 +20,7 @@ namespace OCA\AIquila\Http;
  */
 final class SseDecoder {
     private string $buffer = '';
+    private bool $afterCr = false;
     private string $event = '';
     /** @var list<string> */
     private array $data = [];
@@ -28,17 +29,20 @@ final class SseDecoder {
      * @return list<array{event: string, data: string}> `event` is '' when the stream named none
      */
     public function feed(string $chunk): array {
-        $this->buffer .= $chunk;
+        if ($chunk === '') {
+            return [];
+        }
+        // A CR ends its line at once. An LF that follows in the next chunk
+        // belongs to it and is not another, empty line.
+        if ($this->afterCr && $chunk[0] === "\n") {
+            $chunk = substr($chunk, 1);
+        }
+        $this->afterCr = str_ends_with($chunk, "\r");
+
+        $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $this->buffer . $chunk));
+        $this->buffer = array_pop($lines);
         $events = [];
-        while (preg_match('/\r\n|\n|\r/', $this->buffer, $match, PREG_OFFSET_CAPTURE) === 1) {
-            $end = $match[0][1];
-            $separator = $match[0][0];
-            // A CR at the very end may be the first half of a CRLF still in flight.
-            if ($separator === "\r" && $end === strlen($this->buffer) - 1) {
-                break;
-            }
-            $line = substr($this->buffer, 0, $end);
-            $this->buffer = substr($this->buffer, $end + strlen($separator));
+        foreach ($lines as $line) {
             $event = $this->line($line);
             if ($event !== null) {
                 $events[] = $event;
