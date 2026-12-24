@@ -4,6 +4,7 @@ import { getRequestToken } from '@nextcloud/auth'
 import axios from '@nextcloud/axios'
 import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 import logger from './logger.js'
+import { SseDecoder } from './utils/sseDecoder.js'
 
 const base = '/apps/aiquila'
 
@@ -101,28 +102,14 @@ export async function sendMessageStream(conversationId, prompt, files = [], onEv
 
 	const reader = res.body.getReader()
 	const decoder = new TextDecoder('utf-8')
-	let buffer = ''
+	const sse = new SseDecoder()
 
 	while (true) {
 		const { done, value } = await reader.read()
 		if (done) {
 			break
 		}
-		buffer += decoder.decode(value, { stream: true })
-
-		let blockEnd
-		while ((blockEnd = buffer.indexOf('\n\n')) !== -1) {
-			const block = buffer.slice(0, blockEnd)
-			buffer = buffer.slice(blockEnd + 2)
-			let data = ''
-			for (const line of block.split('\n')) {
-				if (line.startsWith('data: ')) {
-					data += line.slice(6)
-				}
-			}
-			if (data === '') {
-				continue
-			}
+		for (const data of sse.feed(decoder.decode(value, { stream: true }))) {
 			let event
 			try {
 				event = JSON.parse(data)

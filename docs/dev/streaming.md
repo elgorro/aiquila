@@ -34,6 +34,11 @@ provider API  ──SSE──▶  LLMProvider::chatWithToolsStream()   (PHP gene
 | `error` | terminal: the turn failed, partially or entirely |
 | `persisted` | always last: the stored assistant message and conversation |
 
+The browser reads the stream with `src/utils/sseDecoder.js`, which follows the
+[WHATWG event stream rules](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation)
+like its PHP counterpart `OCA\AIquila\Http\SseDecoder`. The chat therefore keeps
+working if a proxy rewrites the line endings.
+
 The chat asks for readable thinking summaries (`display: summarized`) on the
 models that otherwise return empty thinking text. The accumulated summary is
 stored with the assistant message as `thinkingSummary`. Within a tool loop the
