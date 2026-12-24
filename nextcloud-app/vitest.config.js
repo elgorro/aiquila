@@ -16,7 +16,18 @@ export default defineConfig({
 		include: ['src/**/*.test.js'],
 		setupFiles: ['src/__tests__/setup.js'],
 		restoreMocks: true,
-		// @nextcloud/vue imports its own CSS, which only Vite's transform handles.
-		server: { deps: { inline: [/@nextcloud\/vue/] } },
+		// These import their own CSS, which only Vite's transform handles.
+		server: { deps: { inline: [/@nextcloud\/(vue|dialogs)/] } },
+		// A ratchet, not a target. Policy: docs/dev/ci-cd.md#coverage.
+		coverage: {
+			provider: 'v8',
+			include: ['src/**/*.{js,vue}'],
+			exclude: ['src/__tests__/**'],
+			reporter: ['text-summary', 'lcov', 'json-summary'],
+			reportsDirectory: 'coverage',
+			thresholds: {
+				statements: 33.3,
+			},
+		},
 	},
 })

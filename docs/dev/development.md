@@ -196,8 +196,9 @@ computed property re-render highlighted, so components need no extra code.
 # PHP tests (requires composer)
 composer test
 
-# Vue component tests (Vitest)
+# Frontend unit and component tests (Vitest)
 npm test
+npm run test:coverage   # fails below the recorded baseline
 
 # Or with PHPUnit directly
 ./vendor/bin/phpunit
@@ -266,7 +267,7 @@ are described in the Claude Code docs on
   [Lint Workflow](ci-cd.md#lint-workflow-lintyml).
 - Log through `src/logger.js` (`@nextcloud/logger`), not `console`. It follows the
   server's log level and tags entries with the app id.
-- Component tests live in `src/__tests__/` and run with Vitest, `@vue/test-utils` and
+- Unit and component tests live in `src/__tests__/` and run with Vitest, `@vue/test-utils` and
   happy-dom (`vitest.config.js`). `src/__tests__/setup.js` mocks `@nextcloud/l10n` to
   return strings untranslated, with placeholders filled, and `@nextcloud/router`.
   Mock `../api.js` or `../settings-api.js` per test file, and stub the `@nextcloud/vue`
