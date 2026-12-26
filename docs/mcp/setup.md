@@ -4,7 +4,7 @@ This guide will walk you through setting up the AIquila MCP Server to connect an
 
 ## Prerequisites
 
-- **Node.js** 26 or higher
+- **Node.js** 26.13.1 or higher
 - **Nextcloud** instance with WebDAV access
 - **Nextcloud credentials** (URL, username, password)
 - **MCP-compatible client** (Claude Desktop, Claude Code, Cursor, VS Code, etc.)
@@ -50,6 +50,8 @@ Optional:
 - `MCP_RATE_LIMIT` - HTTP only: `tools/call` and `resources/read` messages per minute per signed-in user, or per client address without OAuth (default `300`; `0` disables). Over the limit the server answers `429` with `Retry-After`
 - `MCP_RATE_LIMIT_ANONYMOUS` - HTTP only: unauthenticated requests per minute per client address, for the methods [lazy authentication](oauth.md#lazy-authentication) serves without a token (default `60`; `0` disables)
 - `MCP_METRICS_TOKEN` - HTTP only: bearer token that turns on `GET /metrics` (OpenMetrics). Unset, the endpoint answers `404`. See [MCP server metrics](../monitoring.md#mcp-server-metrics)
+- `MCP_REGISTRATION_ENABLED` - OAuth only: `true` turns on dynamic client registration at `POST /register` (default `false`). See [Which clients can connect](#which-clients-can-connect)
+- `MCP_REGISTRATION_TOKEN` - OAuth only: bearer token a client must send to `POST /register` (default unset: registration, once enabled, is open). Setting it also turns off Client ID Metadata Documents unless `MCP_CIMD_ENABLED=true`
 - `MCP_OCC_ALLOWLIST` - Comma-separated OCC allowlist entries for `run_occ`, replacing the read-only default. `cmd` allows no arguments, `cmd *` any. Commands that change state are opt-in here and in the Nextcloud app's `occ_allowlist` — see [run_occ](tools/system-tools.md#the-allowlist)
 - `MCP_FACE_TOOLS_ENABLED` - Set to `true` to register the [Recognize tools](tools/apps/recognize.md). They stay off otherwise, whatever `MCP_TOOLS` says, because face data is biometric data and every call shares person names, file paths and GPS positions with the AI provider behind the client
 
@@ -251,7 +253,7 @@ The Docker environment automatically configures the MCP server with:
 
 Quick start:
 ```bash
-cd docker
+cd docker/installation
 cp .env.example .env
 make up
 ```
@@ -280,6 +282,25 @@ See [Standalone Docker Setup](standalone-docker.md) for full documentation.
 ### Connecting Remote MCP Clients (HTTP + OAuth)
 
 HTTP-based MCP clients (Claude.ai, Claude Code, Cursor, VS Code extensions, etc.) require OAuth 2.0 to connect to remote MCP servers. AIquila ships with a built-in OAuth provider — no external service needed. See the **[OAuth 2.0 Setup Guide](oauth.md)** for setup instructions.
+
+#### Which clients can connect
+
+With `MCP_AUTH_ENABLED=true`, a client has to be known to the server before a user can sign
+in through it. There are three ways, and they can be combined:
+
+| Way | Turned on by | Default |
+|---|---|---|
+| Client ID Metadata Documents (CIMD): the client identifies itself with an HTTPS URL | `MCP_CIMD_ENABLED` | On, off when `MCP_REGISTRATION_TOKEN` is set |
+| Dynamic registration: the client registers itself at `POST /register` | `MCP_REGISTRATION_ENABLED=true` | Off |
+| Pre-registered client: you choose the client ID and redirect URIs | `MCP_CLIENT_ID` and `MCP_CLIENT_REDIRECT_URIS` | None |
+
+By default only clients that support CIMD can connect. For a client that relies on dynamic
+registration, set `MCP_REGISTRATION_ENABLED=true`; without it the server's metadata has no
+`registration_endpoint`. `MCP_REGISTRATION_TOKEN` alone does not enable registration, but it
+does turn CIMD off, so set the two together.
+
+[Configure client registration](oauth.md#3-configure-client-registration) covers each way in
+detail, including which redirect URIs a registered client may use.
 
 ## Development Mode
 
