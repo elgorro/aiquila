@@ -99,7 +99,7 @@ A disabled group's steps are recorded as `skip`. Steps 1–7 and 16 always run.
 | 8 | **[oauth]** `docker/standalone/scripts/test-oauth.sh` | exit 0 |
 | 9 | **[tools]** `docker/standalone/scripts/test-tools.sh` | exit 0 (no failed tool step) |
 | 10 | **[mcp_protocol]** `docker/standalone/scripts/test-mcp-protocol.sh` | `initialize` (`2025-03-26`) returns that `protocolVersion`, `serverInfo.name` `aiquila` and a `capabilities.tools`; `tools/list` is non-empty and has `system_status`, `list_files`, `create_folder`, `write_file`, `read_file`, `delete` |
-| 11 | **[nc_app]** `GET /apps/aiquila/api/settings` and `GET /ocs/v2.php/cloud/capabilities` as admin | HTTP 200 with a JSON body; the capabilities include `aiquila` |
+| 11 | **[nc_app]** `GET /apps/aiquila/api/settings` and `GET /ocs/v2.php/cloud/capabilities` as admin; `GET /apps/aiquila/api/admin/health` as admin and without a login | HTTP 200 with a JSON body; the capabilities include `aiquila`; the health endpoint answers `401` without a login, and as admin no check is at `warning` or `error` (`provider_configured` may be on a new server without an Inference Token) |
 | 12 | **[connector]** `mcp-server/scripts/test-mcp-connector.ts` | exit 0 |
 | 13 | **[infra]** `GET https://<MCP_DOMAIN>/mcp` with TLS verification on | the certificate verifies and the status is 4xx |
 | 14 | **[infra]** SSH to the MCP server, `docker ps` | `aiq-crowdsec` is running |

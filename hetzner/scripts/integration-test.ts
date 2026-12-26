@@ -441,6 +441,8 @@ async function main(): Promise<number> {
         body?.ocs?.data?.capabilities?.aiquila !== undefined,
         "capabilities do not include aiquila",
       );
+
+      return checkHealth();
     },
   );
 
@@ -567,6 +569,39 @@ async function main(): Promise<number> {
   return results.some((r) => r.outcome === "fail" || r.outcome === "blocked")
     ? 1
     : 0;
+}
+
+/** The app's own health checks: admin-only, and passing. */
+async function checkHealth(): Promise<string> {
+  const url = `${NC_URL}/apps/aiquila/api/admin/health`;
+  const headers = { "OCS-APIRequest": "true", Accept: "application/json" };
+
+  const anonymous = await fetch(url, { headers });
+  check(
+    anonymous.status === 401,
+    `GET /apps/aiquila/api/admin/health without a login returned HTTP ${anonymous.status}`,
+  );
+
+  const res = await fetch(url, { headers: { ...basicAuth, ...headers } });
+  check(
+    res.status === 200,
+    `GET /apps/aiquila/api/admin/health returned HTTP ${res.status}`,
+  );
+  const { checks } = (await res.json()) as {
+    checks?: { id: string; status: string; message: string }[];
+  };
+  check(checks && checks.length > 0, "the health endpoint lists no checks");
+
+  // A new server has no provider unless the inference group created a token.
+  const expected = EXISTING || groups.inference ? [] : ["provider_configured"];
+  const failing = checks.filter(
+    (c) => !["success", "info"].includes(c.status) && !expected.includes(c.id),
+  );
+  check(
+    failing.length === 0,
+    `health checks failing: ${failing.map((c) => `${c.id} (${c.message})`).join(", ")}`,
+  );
+  return `${checks.length} health checks`;
 }
 
 function sshArgs(host: string, command: string): string[] {
