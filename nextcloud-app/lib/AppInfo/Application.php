@@ -95,6 +95,11 @@ class Application extends App implements IBootstrap {
             \OCA\AIquila\Listener\TaskFailedListener::class
         );
 
+        // Task durations for the OpenMetrics export.
+        foreach (\OCA\AIquila\Listener\TaskDurationListener::EVENTS as $event) {
+            $context->registerEventListener($event, \OCA\AIquila\Listener\TaskDurationListener::class);
+        }
+
         // By name: the class is only there while the Circles app is enabled.
         $context->registerEventListener(
             'OCA\\Circles\\Events\\CircleDestroyedEvent',

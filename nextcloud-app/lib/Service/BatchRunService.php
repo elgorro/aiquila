@@ -88,6 +88,7 @@ class BatchRunService {
         private readonly LoggerInterface $logger,
         private readonly ?InstructionsService $instructions = null,
         private readonly ?BatchRunNotifications $notifications = null,
+        private readonly ?TaskDurationService $durations = null,
     ) {
     }
 
@@ -601,6 +602,7 @@ class BatchRunService {
 
         $run->setFinishedAt($this->timeFactory->getTime());
         $this->runMapper->update($run);
+        $this->durations?->record($run->getTaskType() ?? '', $run->getStatus(), $run->getStartedAt(), $run->getFinishedAt());
         $this->notifications?->runFinished($run);
         return $run;
     }

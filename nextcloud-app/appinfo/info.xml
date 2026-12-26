@@ -107,6 +107,9 @@ Built on the [Nextcloud](https://nextcloud.com) open-source community, the [Mode
         <exporter>OCA\AIquila\OpenMetrics\TokensUsedExporter</exporter>
         <exporter>OCA\AIquila\OpenMetrics\PromptCacheTokensExporter</exporter>
         <exporter>OCA\AIquila\OpenMetrics\TasksExporter</exporter>
+        <exporter>OCA\AIquila\OpenMetrics\TaskDurationBucketExporter</exporter>
+        <exporter>OCA\AIquila\OpenMetrics\TaskDurationSumExporter</exporter>
+        <exporter>OCA\AIquila\OpenMetrics\TaskDurationCountExporter</exporter>
         <exporter>OCA\AIquila\OpenMetrics\ConversationsExporter</exporter>
         <exporter>OCA\AIquila\OpenMetrics\McpServerStatusExporter</exporter>
     </openmetrics>
