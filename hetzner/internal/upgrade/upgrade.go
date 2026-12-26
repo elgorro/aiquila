@@ -149,6 +149,13 @@ var Steps = []Step{
 		Comment:  "Grafana admin password, used by the monitoring profile.",
 		Generate: func() (string, error) { return randomHex(16) },
 	},
+	{
+		Version:  "0.5.11",
+		Stacks:   []Stack{StackMCP, StackFull},
+		Key:      "MCP_METRICS_TOKEN",
+		Comment:  "Bearer token Prometheus sends to the MCP server's /metrics.",
+		Generate: func() (string, error) { return randomHex(32) },
+	},
 }
 
 // Migration is what upgrading a deployment's .env involves.

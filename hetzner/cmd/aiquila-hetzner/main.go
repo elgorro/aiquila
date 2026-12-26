@@ -814,6 +814,7 @@ func provisionNCStack(sshClient *xssh.Client, srv *hcloud.Server, serverIP, priv
 		if err := startMonitoring(sshClient); err != nil {
 			return err
 		}
+		checkMetrics(sshClient)
 	}
 
 	return printNCSummary(srv, serverIP, privKeyPath)
@@ -941,6 +942,7 @@ func provisionFullStack(sshClient *xssh.Client, srv *hcloud.Server, serverIP, pr
 		if err := startMonitoring(sshClient); err != nil {
 			return err
 		}
+		checkMetrics(sshClient)
 	}
 
 	return printFullSummary(srv, serverIP, privKeyPath)
@@ -1025,6 +1027,7 @@ func ncSetupScript() string {
 	for _, c := range ncSetupCommands {
 		b.WriteString("php occ " + c + "\n")
 	}
+	b.WriteString(allowMetricsScript)
 	return b.String()
 }
 

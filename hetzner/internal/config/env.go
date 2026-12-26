@@ -26,8 +26,9 @@ type Env struct {
 	// CrowdSec + TLS
 	CrowdSecBouncerKey string
 	AcmeEmail          string
-	// Monitoring (Grafana)
+	// Monitoring (Grafana, Prometheus)
 	GrafanaPassword string
+	MetricsToken    string
 }
 
 // NCEnv holds all variables needed for the Nextcloud-only stack .env file.
@@ -60,6 +61,7 @@ type FullEnv struct {
 	CrowdSecBouncerKey  string
 	AcmeEmail           string
 	GrafanaPassword     string
+	MetricsToken        string
 }
 
 // Generate builds the .env file content with random secrets.
@@ -85,6 +87,10 @@ func Generate(ncURL, ncUser, ncPassword, domain, acmeEmail string) (*Env, error)
 	if err != nil {
 		return nil, fmt.Errorf("generate grafana password: %w", err)
 	}
+	metricsToken, err := randomHex(32)
+	if err != nil {
+		return nil, fmt.Errorf("generate metrics token: %w", err)
+	}
 
 	if !strings.HasPrefix(ncURL, "http://") && !strings.HasPrefix(ncURL, "https://") {
 		ncURL = "https://" + ncURL
@@ -104,6 +110,7 @@ func Generate(ncURL, ncUser, ncPassword, domain, acmeEmail string) (*Env, error)
 		CrowdSecBouncerKey:  bouncerKey,
 		AcmeEmail:           acmeEmail,
 		GrafanaPassword:     grafanaPassword,
+		MetricsToken:        metricsToken,
 	}, nil
 }
 
@@ -150,6 +157,8 @@ func (e *Env) Render() string {
 
 	b.WriteString("# Monitoring (Grafana)\n")
 	b.WriteString(fmt.Sprintf("GRAFANA_PASSWORD=%s\n", e.GrafanaPassword))
+	b.WriteString("# Prometheus sends it to the MCP server's /metrics\n")
+	b.WriteString(fmt.Sprintf("MCP_METRICS_TOKEN=%s\n", e.MetricsToken))
 	b.WriteString("\n")
 
 	b.WriteString("# Logging\n")
@@ -245,6 +254,10 @@ func GenerateFull(ncDomain, mcpDomain, ncAdminUser, ncAdminPassword, ncMCPUser, 
 	if err != nil {
 		return nil, fmt.Errorf("generate grafana password: %w", err)
 	}
+	metricsToken, err := randomHex(32)
+	if err != nil {
+		return nil, fmt.Errorf("generate metrics token: %w", err)
+	}
 	return &FullEnv{
 		NCDomain:            ncDomain,
 		MCPDomain:           mcpDomain,
@@ -263,6 +276,7 @@ func GenerateFull(ncDomain, mcpDomain, ncAdminUser, ncAdminPassword, ncMCPUser, 
 		CrowdSecBouncerKey:  bouncerKey,
 		AcmeEmail:           acmeEmail,
 		GrafanaPassword:     grafanaPassword,
+		MetricsToken:        metricsToken,
 	}, nil
 }
 
@@ -321,6 +335,8 @@ func (e *FullEnv) Render() string {
 
 	b.WriteString("# Monitoring (Grafana)\n")
 	b.WriteString(fmt.Sprintf("GRAFANA_PASSWORD=%s\n", e.GrafanaPassword))
+	b.WriteString("# Prometheus sends it to the MCP server's /metrics\n")
+	b.WriteString(fmt.Sprintf("MCP_METRICS_TOKEN=%s\n", e.MetricsToken))
 	b.WriteString("\n")
 
 	b.WriteString("# Logging\n")

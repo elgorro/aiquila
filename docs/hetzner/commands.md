@@ -175,7 +175,7 @@ Over SSH it:
    is copied with SQLite's `VACUUM INTO` inside the running container, so the backup is a
    consistent snapshot even while the server writes. Only the newest `--keep-backups` are kept.
 4. **Migrates the configuration**: adds what the release needs to `.env`, generating values
-   where that is safe (`MCP_CREDENTIAL_KEY`, `GRAFANA_PASSWORD`), keeps every existing value, and replaces
+   where that is safe (`MCP_CREDENTIAL_KEY`, `GRAFANA_PASSWORD`, `MCP_METRICS_TOKEN`), keeps every existing value, and replaces
    `docker-compose.yml` with this CLI's template, MCP image pinned to the release. Every
    third-party image the run does not move keeps the pin the server already had (see
    [Third-party images](#third-party-images)). A variable the template requires that cannot

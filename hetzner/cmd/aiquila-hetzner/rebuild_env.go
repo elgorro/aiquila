@@ -64,7 +64,7 @@ func mergeRebuildEnv(fresh *config.Env, existing string, rotate bool) rebuildEnv
 	var r rebuildEnvResult
 	if len(present) == 0 {
 		// No .env on the server: write the generated one as create does.
-		r.generated = []string{"MCP_AUTH_SECRET", "MCP_CREDENTIAL_KEY", "MCP_REGISTRATION_TOKEN", "CROWDSEC_BOUNCER_KEY", "GRAFANA_PASSWORD"}
+		r.generated = []string{"MCP_AUTH_SECRET", "MCP_CREDENTIAL_KEY", "MCP_REGISTRATION_TOKEN", "CROWDSEC_BOUNCER_KEY", "GRAFANA_PASSWORD", "MCP_METRICS_TOKEN"}
 		r.content = fresh.Render()
 		r.acmeEmail = fresh.AcmeEmail
 		return r
@@ -84,6 +84,7 @@ func mergeRebuildEnv(fresh *config.Env, existing string, rotate bool) rebuildEnv
 		{key: "MCP_REGISTRATION_TOKEN", val: &fresh.RegistrationToken, rotatable: true, keepEmpty: true},
 		{key: "CROWDSEC_BOUNCER_KEY", val: &fresh.CrowdSecBouncerKey},
 		{key: "GRAFANA_PASSWORD", val: &fresh.GrafanaPassword},
+		{key: "MCP_METRICS_TOKEN", val: &fresh.MetricsToken},
 	}
 	for _, s := range secrets {
 		old := cur.Get(s.key)
@@ -235,7 +236,7 @@ func keepRebuildEnv(stack upgrade.Stack, existing, compose, acmeEmail string, ro
 // isSecretKey reports whether k is one of the generated secrets a rebuild keeps.
 func isSecretKey(k string) bool {
 	switch k {
-	case "MCP_AUTH_SECRET", "MCP_CREDENTIAL_KEY", "MCP_REGISTRATION_TOKEN", "CROWDSEC_BOUNCER_KEY", "GRAFANA_PASSWORD":
+	case "MCP_AUTH_SECRET", "MCP_CREDENTIAL_KEY", "MCP_REGISTRATION_TOKEN", "CROWDSEC_BOUNCER_KEY", "GRAFANA_PASSWORD", "MCP_METRICS_TOKEN":
 		return true
 	}
 	return false

@@ -149,6 +149,9 @@ func TestGenerateFullDerivesTheIssuer(t *testing.T) {
 	if !isHex(env["MCP_CREDENTIAL_KEY"], 128) {
 		t.Errorf("MCP_CREDENTIAL_KEY = %q", env["MCP_CREDENTIAL_KEY"])
 	}
+	if !isHex(env["MCP_METRICS_TOKEN"], 64) {
+		t.Errorf("MCP_METRICS_TOKEN = %q", env["MCP_METRICS_TOKEN"])
+	}
 	if !isHex(env["GRAFANA_PASSWORD"], 32) {
 		t.Errorf("GRAFANA_PASSWORD = %q", env["GRAFANA_PASSWORD"])
 	}
