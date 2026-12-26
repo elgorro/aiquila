@@ -5,16 +5,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	templates "github.com/elgorro/aiquila/hetzner/docker"
 	"github.com/elgorro/aiquila/hetzner/internal/config"
 	hcloudclient "github.com/elgorro/aiquila/hetzner/internal/hcloud"
 	profilepkg "github.com/elgorro/aiquila/hetzner/internal/profile"
 	"github.com/elgorro/aiquila/hetzner/internal/provision"
+	"github.com/elgorro/aiquila/hetzner/internal/upgrade"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -82,13 +83,21 @@ func buildRebuildCmd() *cobra.Command {
 		Short: "Re-provision an existing AIquila server without destroy/create",
 		Long: `rebuild re-uploads all configuration files and restarts the Docker stack
 on an already-running server. It does not touch Hetzner infrastructure
-(no server, firewall, volume, or network changes).
+(no server, firewall, volume, or network changes). The stack (mcp, nextcloud
+or full) is recognised from the server's docker-compose.yml.
 
-The .env on the server is kept: every value and comment in it stays, the
-values from --domain, --nc-url, --nc-user, --nc-password and --acme-email
-replace the ones there, and only missing keys are added. Secrets are kept,
-so signed-in users stay signed in. --rotate-secrets replaces MCP_AUTH_SECRET
-(every user signs in again) and MCP_REGISTRATION_TOKEN.
+The .env on the server is kept: every value and comment in it stays and only
+missing keys are added. Secrets are kept, so signed-in users stay signed in.
+--rotate-secrets replaces MCP_AUTH_SECRET (every user signs in again) and
+MCP_REGISTRATION_TOKEN.
+
+On the mcp stack the values from --domain, --nc-url, --nc-user, --nc-password
+and --acme-email replace the ones in the .env. The nextcloud and full stacks
+keep the domains they were created with and take only --acme-email. They also
+keep the Nextcloud and MCP image versions: use upgrade to move AIquila.
+
+Monitoring stays as it is on the server: --monitoring turns it on,
+--monitoring=false removes its containers and keeps their data.
 
 Credentials can be supplied via --config (YAML or JSON file), flags, or
 environment variables. Priority order: explicit flag > config file > env var > profile.`,
@@ -97,12 +106,12 @@ environment variables. Priority order: explicit flag > config file > env var > p
 
 	cmd.Flags().StringVar(&rebuildName, "name", "", "Server name (required unless provided by --config)")
 	cmd.Flags().StringVar(&rebuildConfig, "config", "", "Path to YAML or JSON deployment config file")
-	cmd.Flags().StringVar(&rebuildDomain, "domain", "", "FQDN — overrides config file")
-	cmd.Flags().StringVar(&rebuildNCURL, "nc-url", "", "Nextcloud URL — overrides config file")
+	cmd.Flags().StringVar(&rebuildDomain, "domain", "", "FQDN of the MCP server — overrides config file (required on the mcp stack)")
+	cmd.Flags().StringVar(&rebuildNCURL, "nc-url", "", "Nextcloud URL — overrides config file (mcp stack only)")
 	cmd.Flags().StringVar(&rebuildNCUser, "nc-user", "", "Nextcloud username — overrides config file")
 	cmd.Flags().StringVar(&rebuildNCPassword, "nc-password", "", "Nextcloud app password — overrides config file")
 	cmd.Flags().StringVar(&rebuildAcmeEmail, "acme-email", "", "ACME email — overrides config file")
-	cmd.Flags().BoolVar(&rebuildMonitoring, "monitoring", false, "Enable monitoring profile (Prometheus + Grafana)")
+	cmd.Flags().BoolVar(&rebuildMonitoring, "monitoring", false, "Turn monitoring (Prometheus + Grafana) on, or off with =false (default: keep what the server runs)")
 	cmd.Flags().StringVar(&rebuildSSHKey, "ssh-key", "", "Path to private SSH key for server access")
 	cmd.Flags().StringVar(&rebuildToken, "token", "", "Hetzner API token (default: $HCLOUD_TOKEN)")
 	cmd.Flags().BoolVar(&rebuildRotate, "rotate-secrets", false, "Replace MCP_AUTH_SECRET and MCP_REGISTRATION_TOKEN; every user signs in again")
@@ -130,10 +139,6 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 	acmeEmail := mergeString(rebuildAcmeEmail, fileCfg.AcmeEmail)
 	sshKey := mergeString(rebuildSSHKey, fileCfg.SSHKey)
 	token := mergeString(rebuildToken, fileCfg.Token)
-	monitoring := fileCfg.Monitoring
-	if cmd.Flags().Changed("monitoring") {
-		monitoring = rebuildMonitoring
-	}
 
 	// ── 3. Env var fallbacks ───────────────────────────────────────────────
 	if ncURL == "" {
@@ -168,21 +173,27 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 	}
 
 	// ── 5. Validate ────────────────────────────────────────────────────────
-	var missing []string
+	// Which stack the server runs is only known once connected, so the values
+	// only the mcp stack needs are checked again there.
+	var missing, missingMCP []string
 	if name == "" {
 		missing = append(missing, "--name / config.name")
-	}
-	if domain == "" {
-		missing = append(missing, "--domain / config.domain")
-	}
-	if ncURL == "" {
-		missing = append(missing, "--nc-url / $NEXTCLOUD_URL")
 	}
 	if sshKey == "" {
 		missing = append(missing, "--ssh-key / config.ssh_key")
 	}
+	if domain == "" {
+		missingMCP = append(missingMCP, "--domain / config.domain")
+	}
+	if ncURL == "" {
+		missingMCP = append(missingMCP, "--nc-url / $NEXTCLOUD_URL")
+	}
 	if len(missing) > 0 {
-		return fmt.Errorf("required values missing: %s", strings.Join(missing, ", "))
+		msg := "required values missing: " + strings.Join(missing, ", ")
+		if len(missingMCP) > 0 {
+			msg += "; on the mcp stack also: " + strings.Join(missingMCP, ", ")
+		}
+		return errors.New(msg)
 	}
 
 	sshKey = expandHome(sshKey)
@@ -215,19 +226,54 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 	defer sshClient.Close()
 	appLog.Info("ssh", "SSH connected", "ip", serverIP)
 
-	// ── 8. Generate .env ──────────────────────────────────────────────────
-	fmt.Println("\n── Generating configuration")
-	fresh, err := config.Generate(ncURL, ncUser, ncPassword, domain, acmeEmail)
-	if err != nil {
-		return err
-	}
+	// ── 8. Read the deployment, then generate the configuration ───────────
 	existing, err := provision.RunCommand(sshClient, "cat /opt/aiquila/.env 2>/dev/null || true")
 	if err != nil {
 		// Writing a fresh .env would sign every user out and leave the stored
 		// app passwords unreadable, so don't guess.
 		return fmt.Errorf("read the existing /opt/aiquila/.env: %w", err)
 	}
-	env := mergeRebuildEnv(fresh, existing, rebuildRotate)
+	oldCompose, err := provision.RunCommand(sshClient, "cat /opt/aiquila/docker-compose.yml 2>/dev/null || true")
+	if err != nil {
+		return fmt.Errorf("read the existing /opt/aiquila/docker-compose.yml: %w", err)
+	}
+	stack, err := rebuildStack(oldCompose, existing, fileCfg.Stack)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("  Stack: %s\n", stack)
+
+	wasMonitoring := monitoringRunning(sshClient)
+	monitoring := wasMonitoring || fileCfg.Monitoring
+	if cmd.Flags().Changed("monitoring") {
+		monitoring = rebuildMonitoring
+	}
+
+	fmt.Println("\n── Generating configuration")
+	var env rebuildEnvResult
+	compose := upgrade.Template(stack)
+	if stack == upgrade.StackMCP {
+		if len(missingMCP) > 0 {
+			return fmt.Errorf("required values missing: %s", strings.Join(missingMCP, ", "))
+		}
+		fresh, err := config.Generate(ncURL, ncUser, ncPassword, domain, acmeEmail)
+		if err != nil {
+			return err
+		}
+		env = mergeRebuildEnv(fresh, existing, rebuildRotate)
+	} else {
+		if err := checkRebuildDomains(stack, existing, domain, fileCfg.NCDomain); err != nil {
+			return err
+		}
+		compose, err = rebuildCompose(stack, oldCompose)
+		if err != nil {
+			return err
+		}
+		env, err = keepRebuildEnv(stack, existing, compose, acmeEmail, rebuildRotate)
+		if err != nil {
+			return err
+		}
+	}
 	printSecretChanges(env)
 
 	// ── 9. Upload files via SFTP ──────────────────────────────────────────
@@ -238,16 +284,15 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 	}
 	defer uploader.Close()
 
+	files := upgrade.Files(stack)
 	uploads := []struct{ path, content string }{
-		{"/opt/aiquila/docker-compose.yml", templates.MCPDockerCompose},
-		{"/opt/aiquila/traefik.yml", strings.ReplaceAll(templates.MCPTraefik, "${ACME_EMAIL}", env.acmeEmail)},
-		{"/opt/aiquila/crowdsec/acquis.yml", templates.MCPCrowdSecAcquis},
+		{"/opt/aiquila/docker-compose.yml", compose},
+		{"/opt/aiquila/traefik.yml", files.TraefikConfig(env.acmeEmail)},
+		{"/opt/aiquila/crowdsec/acquis.yml", files.CrowdSec},
 		{"/opt/aiquila/.env", env.content},
 	}
 	if monitoring {
-		uploads = append(uploads, struct{ path, content string }{
-			"/opt/aiquila/monitoring/prometheus.yml", templates.MCPPrometheus,
-		})
+		uploads = append(uploads, struct{ path, content string }{prometheusConfigPath, files.Prometheus})
 	}
 
 	for _, f := range uploads {
@@ -263,10 +308,15 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 	appLog.Info("upload", "files uploaded", "count", len(uploads))
 
 	// ── 10. Pull + restart stack ───────────────────────────────────────────
+	if wasMonitoring && !monitoring {
+		if err := stopMonitoring(sshClient); err != nil {
+			return err
+		}
+	}
 	fmt.Println("\n── Restarting Docker services")
 	composeCmd := "cd /opt/aiquila && docker compose pull && docker compose up -d --remove-orphans 2>&1"
 	if monitoring {
-		composeCmd = "cd /opt/aiquila && docker compose pull && docker compose --profile monitoring up -d --remove-orphans 2>&1"
+		composeCmd = "cd /opt/aiquila && docker compose --profile monitoring pull && docker compose --profile monitoring up -d --remove-orphans 2>&1"
 	}
 	out, err := provision.RunCommand(sshClient, composeCmd)
 	if err != nil {
@@ -276,25 +326,25 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 	fmt.Print(out)
 
 	// ── 11. Summary ────────────────────────────────────────────────────────
-	grafanaLine := ""
-	if monitoring {
-		grafanaLine = fmt.Sprintf("  Grafana:    https://%s/grafana\n", domain)
+	cur := upgrade.ParseEnv(env.content)
+	mcpDomain, ncDomain := cur.Get("MCP_DOMAIN"), cur.Get("NC_DOMAIN")
+	var b strings.Builder
+	fmt.Fprintf(&b, "  Server:     %s (%s)\n", name, serverIP)
+	if stack.HasNextcloud() {
+		fmt.Fprintf(&b, "  Nextcloud:  https://%s\n", ncDomain)
 	}
-
+	if stack.HasMCP() {
+		fmt.Fprintf(&b, "  AIquila:    https://%[1]s\n  MCP URL:    https://%[1]s/mcp\n", mcpDomain)
+		b.WriteString(grafanaSummaryLine(monitoring, mcpDomain))
+	} else {
+		b.WriteString(grafanaSummaryLine(monitoring, ncDomain))
+	}
 	fmt.Printf(`
 ╔══════════════════════════════════════╗
 ║    AIquila rebuild complete          ║
 ╠══════════════════════════════════════╣
-  Server:     %s (%s)
-  AIquila:    https://%s
-  MCP URL:    https://%s/mcp
 %s╚══════════════════════════════════════╝
-`,
-		name, serverIP,
-		domain,
-		domain,
-		grafanaLine,
-	)
+`, b.String())
 	printSupportNote()
 	return nil
 }

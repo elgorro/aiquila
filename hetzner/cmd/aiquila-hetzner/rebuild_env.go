@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/elgorro/aiquila/hetzner/internal/config"
@@ -121,6 +122,114 @@ func mergeRebuildEnv(fresh *config.Env, existing string, rotate bool) rebuildEnv
 	r.content = cur.String()
 	r.acmeEmail = cur.Get("ACME_EMAIL")
 	return r
+}
+
+// rebuildStack recognises the stack a server runs. A server without a compose
+// file is taken for the mcp stack, unless its .env belongs to a Nextcloud:
+// writing the wrong stack would remove the running one.
+func rebuildStack(compose, env, configured string) (upgrade.Stack, error) {
+	stack := upgrade.StackMCP
+	if strings.TrimSpace(compose) != "" {
+		var err error
+		if stack, err = upgrade.DetectStack(compose); err != nil {
+			return "", err
+		}
+	} else if upgrade.ParseEnv(env).Get("NC_DOMAIN") != "" {
+		return "", fmt.Errorf("/opt/aiquila/docker-compose.yml is missing but the .env belongs to a Nextcloud stack — restore the compose file first")
+	}
+	if configured != "" && configured != string(stack) {
+		return "", fmt.Errorf("the server runs the %s stack but the config file says %q — rebuild cannot change the stack", stack, configured)
+	}
+	return stack, nil
+}
+
+// checkRebuildDomains refuses a domain that differs from the server's. On a
+// stack with Nextcloud the domain is also part of its config.php.
+func checkRebuildDomains(stack upgrade.Stack, existing, domain, ncDomain string) error {
+	cur := upgrade.ParseEnv(existing)
+	check := func(want, key string) error {
+		if have := cur.Get(key); want != "" && have != "" && want != have {
+			return fmt.Errorf("the server's %s is %s, not %s — rebuild does not change the domains of the %s stack", key, have, want, stack)
+		}
+		return nil
+	}
+	if stack.HasMCP() {
+		if err := check(domain, "MCP_DOMAIN"); err != nil {
+			return err
+		}
+	} else if err := check(domain, "NC_DOMAIN"); err != nil {
+		return err
+	}
+	return check(ncDomain, "NC_DOMAIN")
+}
+
+// rebuildCompose is the compose file a rebuild writes on a stack with
+// Nextcloud: this CLI's template, with the deployed Nextcloud and MCP images.
+// Those move through their own upgrades. An older PostgreSQL major is an
+// error: the template mounts the data where that image does not look, so it
+// would start on an empty database.
+func rebuildCompose(stack upgrade.Stack, old string) (string, error) {
+	tmpl := upgrade.Template(stack)
+	if tag := upgrade.MCPImageTag(old); tag != "" {
+		tmpl = upgrade.RenderCompose(stack, tag)
+	}
+	drift, err := upgrade.ImageDrift(old, tmpl)
+	if err != nil {
+		return "", err
+	}
+	keep := map[string]string{}
+	for _, c := range drift {
+		if c.Held == "" {
+			continue
+		}
+		if c.Service == "nc-db" {
+			return "", fmt.Errorf("the server runs %s and this release needs %s: %s — see \"Upgrading PostgreSQL to 18\" in docs/hetzner/advanced.md", c.From, c.To, c.Held)
+		}
+		keep[c.Service] = c.From
+		fmt.Printf("  %s stays on %s (%s)\n", c.Service, c.From, c.Held)
+	}
+	return upgrade.PinImages(tmpl, keep)
+}
+
+// keepRebuildEnv is the .env a rebuild writes on a stack with Nextcloud: the
+// server's own, plus the keys the compose file needs and it lacks. The database
+// and Nextcloud hold passwords that a generated file would not match, so a
+// server without a .env is an error.
+func keepRebuildEnv(stack upgrade.Stack, existing, compose, acmeEmail string, rotate bool) (rebuildEnvResult, error) {
+	var r rebuildEnvResult
+	cur := upgrade.ParseEnv(existing)
+	if len(cur.Keys()) == 0 {
+		return r, fmt.Errorf("/opt/aiquila/.env is missing or empty: its passwords cannot be generated again for an existing Nextcloud — restore it from /opt/aiquila/backups")
+	}
+	if rotate && !stack.HasMCP() {
+		return r, fmt.Errorf("--rotate-secrets replaces secrets of the MCP server, which the %s stack does not run", stack)
+	}
+	if acmeEmail != "" {
+		cur.Set("ACME_EMAIL", acmeEmail, "")
+	}
+	if rotate {
+		fresh, err := config.GenerateFull("", "", "", "", "", "", "")
+		if err != nil {
+			return r, err
+		}
+		cur.Set("MCP_AUTH_SECRET", fresh.AuthSecret, "")
+		cur.Set("MCP_REGISTRATION_TOKEN", fresh.RegistrationToken, "")
+		r.rotated = []string{"MCP_AUTH_SECRET", "MCP_REGISTRATION_TOKEN"}
+	}
+	before := cur.String()
+	m, err := upgrade.MigrateEnv(stack, before, compose)
+	if err != nil {
+		return r, err
+	}
+	r.generated = m.Added
+	for _, k := range upgrade.ParseEnv(before).Keys() {
+		if (isSecretKey(k) || k == "POSTGRES_PASSWORD" || k == "NC_MCP_PASSWORD") && cur.Get(k) != "" && !slices.Contains(r.rotated, k) {
+			r.kept = append(r.kept, k)
+		}
+	}
+	r.content = m.Env
+	r.acmeEmail = cur.Get("ACME_EMAIL")
+	return r, nil
 }
 
 // isSecretKey reports whether k is one of the generated secrets a rebuild keeps.
