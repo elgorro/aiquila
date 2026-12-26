@@ -5,14 +5,13 @@ declare(strict_types=1);
 
 namespace OCA\AIquila\Listener;
 
-use OCP\TaskProcessing\Task;
-
 /**
- * Shared helpers for the TaskProcessing event listeners. Using classes must
+ * Shared helpers for the TaskProcessing notification listeners. Using classes must
  * inject OCP\TaskProcessing\IManager as $taskProcessingManager and
  * AppSettings as $config.
  */
 trait TaskListenerTrait {
+    use AiquilaTaskTrait;
 
     private static array $typeLabels = [
         'core:text2text' => 'Text generation',
@@ -43,27 +42,6 @@ trait TaskListenerTrait {
      */
     private function notificationsEnabled(string $userId, string $key, string $default): bool {
         return $this->config->getUserValue($userId, 'aiquila', $key, $default) === '1';
-    }
-
-    /**
-     * OCP\TaskProcessing\Task exposes no provider id, so the provider is resolved
-     * through the manager. Note getPreferredProvider() answers "who would run
-     * this task type now", not "who ran this task": the admin preference is
-     * cached for a few minutes, so a change between scheduling and completion
-     * can misattribute. Best approximation available; for aiquila's synchronous
-     * providers the event fires in-process right after the preferred provider
-     * ran, so it is accurate in practice.
-     */
-    private function isAiquilaTask(Task $task): bool {
-        try {
-            $provider = $this->taskProcessingManager->getPreferredProvider($task->getTaskTypeId());
-        } catch (\OCP\TaskProcessing\Exception\Exception) {
-            // No provider for this task type -> not ours. Unexpected throwables
-            // propagate to handle(), which logs rather than hides them.
-            return false;
-        }
-
-        return str_starts_with($provider->getId(), 'aiquila:');
     }
 
     public static function getTaskTypeLabel(string $taskTypeId): string {

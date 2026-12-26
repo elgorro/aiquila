@@ -15,6 +15,7 @@ use OCA\AIquila\Service\Exception\BatchRunLimitException;
 use OCA\AIquila\Service\Exception\NoActiveRunException;
 use OCA\AIquila\Service\Exception\ValidationException;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
+use OCA\AIquila\Service\TaskDurationService;
 use OCA\AIquila\Service\UsageStatService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
@@ -61,6 +62,9 @@ class BatchRunServiceTest extends TestCase {
             static fn (array $ids): array => in_array((string)self::OUTPUT_ID, $ids, true) ? [(string)self::OUTPUT_ID => ['77']] : []
         );
     }
+
+    /** @var list<array{string, string, ?int, ?int}> */
+    private array $durations = [];
 
     protected function setUp(): void {
         $this->provider = $this->createStub(ClaudeSDKService::class);
@@ -120,7 +124,12 @@ class BatchRunServiceTest extends TestCase {
             $this->notified[] = $run->getStatus();
         });
 
-        $this->service = new BatchRunService($this->mapper, $runner, $root, $factory, $this->jobs, $time, $logger, null, $notifications);
+        $durations = $this->createStub(TaskDurationService::class);
+        $durations->method('record')->willReturnCallback(function (string $type, string $status, ?int $from, ?int $to): void {
+            $this->durations[] = [$type, $status, $from, $to];
+        });
+
+        $this->service = new BatchRunService($this->mapper, $runner, $root, $factory, $this->jobs, $time, $logger, null, $notifications, $durations);
     }
 
     // ── Fixtures ──────────────────────────────────────────────────────────
@@ -309,6 +318,7 @@ class BatchRunServiceTest extends TestCase {
         $this->service->execute($run->getId());
 
         $this->assertSame(CoworkerRun::STATUS_SUCCESS, $run->getStatus());
+        $this->assertSame([['summarize', 'success', 1_800_000_000, 1_800_000_000]], $this->durations);
         $this->assertSame(2, $run->getItemsProcessed());
         $this->assertSame(['/Docs/a.txt.summary.md', '/Docs/b.txt.summary.md'], $run->getDecodedOutputs());
         $this->assertSame('S:alpha', $this->written['a.txt.summary.md']);

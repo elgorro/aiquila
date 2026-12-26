@@ -24,6 +24,7 @@ bounded and avoids exposing individual usage to anyone scraping the endpoint).
 | `nextcloud_aiquila_tokens_used_total` | counter | `model`, `request_type`, `direction` (`input`/`output`) | Total tokens consumed |
 | `nextcloud_aiquila_prompt_cache_tokens_total` | counter | `model`, `request_type`, `kind` (`creation`/`read`) | Prompt-cache tokens written and read. Only providers that report them (Anthropic) contribute |
 | `nextcloud_aiquila_tasks_total` | counter | `status` | Coworker task runs processed |
+| `nextcloud_aiquila_task_duration_seconds` (`_bucket`, `_sum`, `_count`) | histogram | `task_type`, `status` (`success`/`error`) | How long tasks took, in seconds. See [Task durations](#task-durations) |
 | `nextcloud_aiquila_conversations_total` | counter | — | Conversations created |
 | `nextcloud_aiquila_mcp_server_status` | gauge | `server_id`, `server` | Per MCP server: `1` = enabled and last connection healthy, `0` = disabled or failing |
 
@@ -32,6 +33,23 @@ bounded and avoids exposing individual usage to anyone scraping the endpoint).
 The two token series are sums over AIquila's usage rows, one per model call. What a row
 holds, who can read it, how long it is kept, and how to export the rows themselves
 as CSV or JSON are on [Usage analytics](analytics.md).
+
+### Task durations
+
+The histogram covers the Nextcloud tasks AIquila serves (`task_type="core:text2text"` and
+so on), coworker runs (`docs:summarize`, `agent:run`, …) and runs started from a selection
+in Files (`summarize`, `translate`, …). It counts from the first task that ends after the
+app is installed or updated.
+
+- **What is measured:** a Nextcloud task from when a worker picks it up, a coworker run
+  from its start, a run from Files from when it is queued. Waiting for a provider's batch
+  API is included. Durations are whole seconds.
+- **What is not counted:** cancelled tasks and runs, and tasks that fail before they start.
+- **Buckets:** 1, 2, 5, 10, 20 and 30 seconds; 1, 2, 5, 10 and 30 minutes; 1, 6 and
+  24 hours.
+
+Nextcloud's exporter cannot write a histogram family, so `/metrics` lists the three series
+without a `# TYPE` line. `histogram_quantile()` works on them as usual.
 
 ## Enabling the endpoint
 
@@ -144,6 +162,8 @@ Useful starting queries:
   changing in its prefix; see [Prompt caching](dev/prompt-caching.md#reading-the-result)
 - **Task success ratio** —
   `sum(nextcloud_aiquila_tasks_total{status="success"}) / sum(nextcloud_aiquila_tasks_total)`
+- **Task latency (p95)** —
+  `histogram_quantile(0.95, sum by (le, task_type) (rate(nextcloud_aiquila_task_duration_seconds_bucket[1h])))`
 - **MCP server health** — `nextcloud_aiquila_mcp_server_status` (stat panel, mapped 1→up / 0→down)
 - **Conversations created** — `nextcloud_aiquila_conversations_total`
 - **MCP tool error ratio** —

@@ -13,8 +13,12 @@ use OCA\AIquila\Db\UsageStatMapper;
 use OCA\AIquila\OpenMetrics\ConversationsExporter;
 use OCA\AIquila\OpenMetrics\McpServerStatusExporter;
 use OCA\AIquila\OpenMetrics\PromptCacheTokensExporter;
+use OCA\AIquila\OpenMetrics\TaskDurationBucketExporter;
+use OCA\AIquila\OpenMetrics\TaskDurationCountExporter;
+use OCA\AIquila\OpenMetrics\TaskDurationSumExporter;
 use OCA\AIquila\OpenMetrics\TasksExporter;
 use OCA\AIquila\OpenMetrics\TokensUsedExporter;
+use OCA\AIquila\Service\TaskDurationService;
 use OCP\OpenMetrics\Metric;
 use OCP\OpenMetrics\MetricType;
 use PHPUnit\Framework\TestCase;
@@ -82,6 +86,33 @@ class ExportersTest extends TestCase {
         $this->assertCount(2, $metrics);
         $this->assertSame(7, $metrics[0]->value);
         $this->assertSame('success', $metrics[0]->label('status'));
+    }
+
+    public function testTaskDurationExporters(): void {
+        $durations = $this->createStub(TaskDurationService::class);
+        $durations->method('series')->willReturn([
+            ['task_type' => 'core:text2text', 'status' => 'success', 'buckets' => [1 => 2, 5 => 6], 'count' => 7, 'sum' => 95],
+        ]);
+
+        $bucket = new TaskDurationBucketExporter($durations);
+        $this->assertSame('aiquila_task_duration_seconds_bucket', $bucket->name());
+        // `histogram` would make core announce a family whose samples it cannot name.
+        $this->assertSame(MetricType::unknown, $bucket->type());
+        $this->assertSame('', $bucket->unit());
+
+        $metrics = $this->collect($bucket->metrics());
+        $this->assertSame([2, 6, 7], array_map(static fn (Metric $m) => $m->value, $metrics));
+        $this->assertSame(['1.0', '5.0', '+Inf'], array_map(static fn (Metric $m) => $m->label('le'), $metrics));
+        $this->assertSame('core:text2text', $metrics[0]->label('task_type'));
+        $this->assertSame('success', $metrics[0]->label('status'));
+
+        foreach (['sum' => [new TaskDurationSumExporter($durations), 95], 'count' => [new TaskDurationCountExporter($durations), 7]] as $suffix => [$exporter, $value]) {
+            $this->assertSame('aiquila_task_duration_seconds_' . $suffix, $exporter->name());
+            $metrics = $this->collect($exporter->metrics());
+            $this->assertCount(1, $metrics);
+            $this->assertSame($value, $metrics[0]->value);
+            $this->assertSame(['task_type' => 'core:text2text', 'status' => 'success'], $metrics[0]->labels);
+        }
     }
 
     public function testConversationsExporter(): void {
