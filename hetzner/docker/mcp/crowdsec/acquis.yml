@@ -1,5 +1,8 @@
 # CrowdSec acquisition — reads Traefik JSON access log
 filenames:
   - /logs/access.log
+# On a new server CrowdSec starts before Traefik has written the log. Without
+# this it would not look for the file again until its next restart.
+force_inotify: true
 labels:
   type: traefik

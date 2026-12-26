@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/elgorro/aiquila/hetzner/internal/config"
+	"gopkg.in/yaml.v3"
 )
 
 func TestDetectStack(t *testing.T) {
@@ -139,5 +140,77 @@ func TestTargetTag(t *testing.T) {
 	}
 	if _, err := TargetTag("latest-ish", "0.5.0"); err == nil {
 		t.Error("a malformed --version was accepted")
+	}
+}
+
+// Compose requires GRAFANA_PASSWORD even with the monitoring profile off, so a
+// server created before the stack had it could not be upgraded without a step.
+func TestMigrateEnvAddsTheGrafanaPassword(t *testing.T) {
+	nc, _ := config.GenerateNC("nc.example.com", "admin", "pw", "")
+	full, _ := config.GenerateFull("nc.example.com", "mcp.example.com", "admin", "pw", "aiquila-mcp", "app", "")
+	for s, env := range map[Stack]string{StackNextcloud: nc.Render(), StackFull: full.Render()} {
+		old := strings.ReplaceAll(env, "GRAFANA_PASSWORD="+ParseEnv(env).Get("GRAFANA_PASSWORD")+"\n", "")
+		m, err := MigrateEnv(s, old, Template(s))
+		if err != nil {
+			t.Errorf("%s: %v", s, err)
+			continue
+		}
+		if len(m.Added) != 1 || len(ParseEnv(m.Env).Get("GRAFANA_PASSWORD")) != 32 {
+			t.Errorf("%s: Added = %v", s, m.Added)
+		}
+	}
+}
+
+func TestEveryStackShipsTheMonitoringProfile(t *testing.T) {
+	for _, s := range []Stack{StackMCP, StackNextcloud, StackFull} {
+		images, err := ServiceImages(Template(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, svc := range []string{"node-exporter", "cadvisor", "prometheus", "grafana"} {
+			if images[svc] == "" {
+				t.Errorf("%s: no %s service", s, svc)
+			}
+		}
+		if f := Files(s); !strings.Contains(f.Prometheus, "node-exporter:9100") || !strings.Contains(f.TraefikConfig("ops@example.com"), "ops@example.com") {
+			t.Errorf("%s: incomplete configuration files", s)
+		}
+	}
+}
+
+// Traefik ignores the labels of an unhealthy container, so every routed
+// container needs a CrowdSec middleware of its own. The plugin lets everything
+// through unless it is enabled, and by default blocks everyone when CrowdSec
+// is down: stream mode with updatemaxfailure=-1 lets requests pass then.
+func TestEveryRouterHasItsOwnFailOpenBouncer(t *testing.T) {
+	for _, s := range []Stack{StackMCP, StackNextcloud, StackFull} {
+		var doc struct {
+			Services map[string]struct {
+				Labels []string `yaml:"labels"`
+			} `yaml:"services"`
+		}
+		if err := yaml.Unmarshal([]byte(Template(s)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		for name, svc := range doc.Services {
+			if len(svc.Labels) == 0 {
+				continue
+			}
+			all := strings.Join(svc.Labels, "\n") + "\n"
+			if !strings.Contains(all, "traefik.http.routers."+name+".middlewares=crowdsec-"+name+"@docker") {
+				t.Errorf("%s/%s: the router does not use its own bouncer", s, name)
+			}
+			for _, o := range []string{"enabled=true", "crowdsecmode=stream", "updatemaxfailure=-1", "crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"} {
+				if !strings.Contains(all, "traefik.http.middlewares.crowdsec-"+name+".plugin.crowdsec-bouncer-traefik-plugin."+o+"\n") {
+					t.Errorf("%s/%s: the bouncer lacks %s", s, name, o)
+				}
+			}
+		}
+		if s.HasMCP() != strings.Contains(Template(s), "aiquila/mcp-whitelist") || s.HasNextcloud() != strings.Contains(Template(s), "PARSERS: crowdsecurity/nextcloud-whitelist") {
+			t.Errorf("%s: wrong CrowdSec whitelists", s)
+		}
+		if !strings.Contains(Files(s).CrowdSec, "force_inotify: true") {
+			t.Errorf("%s: CrowdSec would miss a log file created after its start", s)
+		}
 	}
 }

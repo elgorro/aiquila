@@ -62,8 +62,8 @@ Provision a new AIquila server end-to-end.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--name` | `aiquila-<random>` | Server name |
-| `--type` | `cpx21` | Server type (`cpx11` / `cpx21` / `cpx31` / `cx22` / `cx32` / `ccx13` / `ccx23`) |
-| `--image` | `fedora-41` | OS image (`ubuntu` / `debian` / `fedora` / `centos` / `rocky` / `almalinux` / `opensuse-leap` / `arch`) |
+| `--type` | `cpx22` (mcp), `cpx32` (nextcloud, full) | Server type (e.g. `cpx22` / `cpx32` / `cx23` / `cx33` / `ccx13`). `ash` and `hil` have other types: pass `cpx21` or `cpx31` there |
+| `--image` | `fedora-44` | OS image (`ubuntu` / `debian` / `fedora` / `centos` / `rocky` / `alma` / `opensuse` / `arch`) |
 | `--location` | `nbg1` | Datacenter (`nbg1` / `fsn1` / `hel1` / `ash` / `hil` / `sin`) |
 
 Run `aiquila-hetzner options` to list all server types, locations, and images available in your account.
@@ -102,7 +102,7 @@ A key that already exists in the Hetzner project under the derived name
 
 | Flag | Description |
 |------|-------------|
-| `--monitoring` | Add Prometheus + Grafana (accessible at `/grafana`; mcp stack only) |
+| `--monitoring` | Add Prometheus + Grafana at `/grafana`; see [Monitoring](advanced.md#monitoring) |
 | `--acme-email` | Email for Let's Encrypt expiry notices |
 | `--label` | Resource label `key=value` (repeatable; applied to server, firewall, key, volume) |
 | `--package` | Extra package to install via cloud-init (repeatable) |
@@ -133,17 +133,27 @@ Re-upload config files and restart the Docker stack on an existing server
 without tearing down infrastructure. The server's `.env` is kept, secrets included, so
 users stay signed in; see [What `rebuild` does to the .env](advanced.md#what-rebuild-does-to-the-env).
 
+It recognises the stack from the server's `docker-compose.yml` and writes that stack's
+files. On the `nextcloud` and `full` stacks it keeps the Nextcloud and MCP image versions
+(use [`upgrade`](#upgrade) to move AIquila) and brings the other images to this CLI's pins.
+It stops before changing anything when:
+
+- the server runs an older PostgreSQL major, which needs a
+  [dump and restore](advanced.md#upgrading-postgresql-to-18) first;
+- a given domain differs from the one the server was created with;
+- the server's `.env` or `docker-compose.yml` is missing.
+
 | Flag | Description |
 |------|-------------|
 | `--name` | Server name (required unless provided by `--config`) |
 | `--ssh-key` | Path to SSH private key for server access (required) |
 | `--config` | Path to YAML/JSON config file |
-| `--domain` | Override domain from config |
-| `--nc-url` | Override Nextcloud URL |
-| `--nc-user` | Override Nextcloud username |
-| `--nc-password` | Override Nextcloud password |
+| `--domain` | MCP domain, overrides the config (required on the mcp stack) |
+| `--nc-url` | Override Nextcloud URL (mcp stack only) |
+| `--nc-user` | Override Nextcloud username (mcp stack only) |
+| `--nc-password` | Override Nextcloud password (mcp stack only) |
 | `--acme-email` | Override ACME email |
-| `--monitoring` | Enable monitoring profile |
+| `--monitoring` | Turn monitoring on, or off with `--monitoring=false`. Default: keep what the server runs |
 | `--rotate-secrets` | Replace `MCP_AUTH_SECRET` and `MCP_REGISTRATION_TOKEN`; every user signs in again |
 | `--token` | Hetzner API token |
 
@@ -165,18 +175,22 @@ Over SSH it:
    is copied with SQLite's `VACUUM INTO` inside the running container, so the backup is a
    consistent snapshot even while the server writes. Only the newest `--keep-backups` are kept.
 4. **Migrates the configuration**: adds what the release needs to `.env`, generating values
-   where that is safe (`MCP_CREDENTIAL_KEY`), keeps every existing value, and replaces
+   where that is safe (`MCP_CREDENTIAL_KEY`, `GRAFANA_PASSWORD`), keeps every existing value, and replaces
    `docker-compose.yml` with this CLI's template, MCP image pinned to the release. Every
    third-party image the run does not move keeps the pin the server already had (see
    [Third-party images](#third-party-images)). A variable the template requires that cannot
    be generated stops the upgrade before anything changes.
 5. **Updates** only the components: the AIquila app from the release's `aiquila.tar.gz`
    (old copy moved outside the webroot, put back if `occ upgrade` fails), then
-   `docker compose up -d mcp`. Every compose call includes the monitoring profile when it
+   `docker compose up -d --no-deps mcp`. Every compose call includes the monitoring profile when it
    is running, and none uses `--remove-orphans`. With `--images`, the running services whose
    image moves are then recreated with `docker compose up -d --no-deps <service>…`.
    Nothing else is recreated; other compose changes apply when you next recreate those
    services yourself.
+   The first upgrade to a release that enforces CrowdSec's bans also reloads the `crowdsec`
+   container, so its [whitelists](crowdsec.md#whitelists) apply before the MCP server enforces
+   anything. Nextcloud and Grafana start enforcing bans when you recreate them, for example
+   with `deploy`.
 6. **Verifies**: the MCP healthcheck, both versions, no pending Nextcloud upgrade, an MCP
    smoke test (`server/discover`, `tools/list`) from inside the container, and that every
    recreated service is running and healthy within 10 minutes (see
@@ -267,7 +281,7 @@ Show all servers in the project.
 
 ```
 NAME           TYPE    LOCATION  STATUS   IPv4
-aiquila-abc    cpx21   nbg1      running  1.2.3.4
+aiquila-abc    cpx22   nbg1      running  1.2.3.4
 ```
 
 | Flag | Description |

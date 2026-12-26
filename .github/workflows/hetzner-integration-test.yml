@@ -15,11 +15,11 @@ on:
       nc_server_type:
         description: 'Hetzner server type for Nextcloud server'
         required: false
-        default: 'cpx21'
+        default: 'cpx22'
       mcp_server_type:
         description: 'Hetzner server type for MCP server'
         required: false
-        default: 'cpx11'
+        default: 'cpx12'
       run_oauth_test:
         description: 'Run OAuth PKCE flow test'
         type: boolean

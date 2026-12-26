@@ -47,6 +47,11 @@ var NCTraefik string
 //go:embed nextcloud/crowdsec/acquis.yml
 var NCCrowdSecAcquis string
 
+// NCPrometheus is the Prometheus scrape configuration for the NC stack.
+//
+//go:embed nextcloud/monitoring/prometheus.yml
+var NCPrometheus string
+
 // ── Full stack (hetzner/docker/full/) ────────────────────────────────────────
 
 // FullDockerCompose is the docker-compose.yml template for the full (NC+MCP) stack.
@@ -63,6 +68,11 @@ var FullTraefik string
 //
 //go:embed full/crowdsec/acquis.yml
 var FullCrowdSecAcquis string
+
+// FullPrometheus is the Prometheus scrape configuration for the full stack.
+//
+//go:embed full/monitoring/prometheus.yml
+var FullPrometheus string
 
 // ── UAT extras (hetzner/docker/uat/) ─────────────────────────────────────────
 

@@ -33,18 +33,18 @@ nc_admin_password: CHANGE_ME_STRONG_PASSWORD
 
 # ── Server configuration ──────────────────────────────────────────────────────
 # name:     custom server name in Hetzner (default: auto-generated)
-# image:    OS image (default: fedora-43)
+# image:    OS image (default: fedora-44)
 # location: Hetzner datacenter (default: nbg1 — Nuremberg)
 #           Other options: fsn1 (Falkenstein), hel1 (Helsinki), ash (Ashburn),
 #           sin (Singapore)
-# type:     server type (default: cpx31 — 4 vCPU, 8 GB RAM)
+# type:     server type (default: cpx32 — 4 vCPU, 8 GB RAM)
 #           Running both Nextcloud and MCP on one server requires at least
-#           cpx31; cpx41 is recommended for heavier workloads.
+#           cpx32; cpx42 is recommended for heavier workloads.
 #           See: hcloud server-type list
 # swap:     swap file size, e.g. "2G" (default: no swap)
 #
 # name:     aiquila-prod
-# image:    fedora-43
+# image:    fedora-44
 # location: fsn1
 # type:     cx33
 # swap:     2G
@@ -69,6 +69,11 @@ nc_admin_password: CHANGE_ME_STRONG_PASSWORD
 # Required by the ACME ToS but otherwise optional.
 #
 # acme_email: ops@example.com
+
+# ── Monitoring ────────────────────────────────────────────────────────────────
+# Set to true to deploy Prometheus + Grafana, served at https://<domain>/grafana.
+#
+# monitoring: false
 
 # ── Automatic DNS (Hetzner Cloud Zone API) ────────────────────────────────────
 # When set, A records are created / updated automatically for both `domain`

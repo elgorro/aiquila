@@ -215,9 +215,14 @@ func runUpgrade(_ *cobra.Command, _ []string) error {
 	}
 	if plan.mcpChanged() {
 		fmt.Println("\n── Updating the MCP server")
+		if plan.running["crowdsec"] && turnsOnBouncer(plan.oldCompose, plan.newCompose) {
+			if err := prepareBouncer(r.run); err != nil {
+				return withRollback(err, plan, backupDir)
+			}
+		}
 		// From here the new version may have written the state.
 		plan.mcpStarted = true
-		if out, err := r.compose("up -d mcp 2>&1"); err != nil {
+		if out, err := r.compose("up -d --no-deps mcp 2>&1"); err != nil {
 			fmt.Fprintln(os.Stderr, out)
 			return withRollback(fmt.Errorf("start the new MCP container: %w", err), plan, backupDir)
 		}
@@ -445,6 +450,10 @@ func printPlan(p *upgradePlan) {
 			fmt.Printf("  AIquila app: stays on %s\n", p.appFrom)
 		}
 		fmt.Println("  Nextcloud core, PostgreSQL, Redis: not touched")
+	}
+	if turnsOnBouncer(p.oldCompose, p.newCompose) {
+		fmt.Println("  CrowdSec: its bans now block requests; before, they were only recorded. Each service")
+		fmt.Println("  starts enforcing them when it is recreated (run deploy to do that for all).")
 	}
 	fmt.Print(imagePlan(p))
 	if p.newCompose != p.oldCompose {
@@ -842,7 +851,7 @@ func rollbackSteps(p *upgradePlan, dir string) string {
 			fmt.Fprintf(&b, "  docker compose stop mcp\n")
 			fmt.Fprintf(&b, "  docker run --rm -v %s:/s alpine find /s -mindepth 1 -delete\n", mcpStateVolume(p.oldCompose, p.stack))
 		}
-		fmt.Fprintf(&b, "  docker compose %sup -d mcp\n", profileArg(p))
+		fmt.Fprintf(&b, "  docker compose %sup -d --no-deps mcp\n", profileArg(p))
 		if p.mcpStarted {
 			b.WriteString("  # The MCP state starts empty: every user signs in again. Their old app passwords\n")
 			b.WriteString("  # stay valid in Nextcloud until removed: each user under Settings → Security →\n")

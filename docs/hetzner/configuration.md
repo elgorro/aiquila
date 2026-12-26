@@ -68,11 +68,11 @@ aiquila-hetzner rebuild --config hetzner/examples/deploy-mcp.yaml
 | `hetzner_inference_cost_cap` | string | `--hetzner-inference-cost-cap` | Its monthly cap in EUR excl. VAT, e.g. `5.00` |
 | `hetzner_inference_model` | string | `--hetzner-inference-model` | Model id for the Hetzner Inference provider |
 | `acme_email` | string | `--acme-email` | Let's Encrypt expiry notices |
-| `monitoring` | bool | `--monitoring` | Prometheus + Grafana (mcp stack only) |
+| `monitoring` | bool | `--monitoring` | Prometheus + Grafana. With `rebuild`, `true` turns it on; `false` or leaving it out keeps what the server runs |
 | `ssh_key` | string | `--ssh-key` | Path to existing SSH public key |
 | `token` | string | `--token` | Hetzner API token |
-| `type` | string | `--type` | Server type (default: `cpx21`) |
-| `image` | string | `--image` | OS image (default: `fedora-41`) |
+| `type` | string | `--type` | Server type (default: `cpx22` for the mcp stack, `cpx32` for `nextcloud` and `full`) |
+| `image` | string | `--image` | OS image (default: `fedora-44`) |
 | `location` | string | `--location` | Datacenter (default: `nbg1`) |
 | `swap` | string | `--swap` | Swap file size, e.g. `2G` |
 | `volume_size` | int | `--volume-size` | Cloud Volume size in GB |

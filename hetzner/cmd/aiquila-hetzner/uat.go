@@ -118,7 +118,7 @@ hand.`,
 	cmd.Flags().StringVar(&uatNCDomain, "nc-domain", "", "FQDN for Nextcloud (required to create)")
 	cmd.Flags().StringVar(&uatMCPDomain, "mcp-domain", "", "FQDN for the MCP server (required to create)")
 	cmd.Flags().StringVar(&uatDNSZone, "dns-zone", "", "Hetzner DNS zone; points both domains at the server and removes the records on down/sweep")
-	cmd.Flags().StringVar(&uatType, "type", "cpx31", "Server type (the full stack needs 8 GB)")
+	cmd.Flags().StringVar(&uatType, "type", defaultTypeNextcloud, "Server type (the full stack needs 8 GB)")
 	cmd.Flags().StringVar(&uatLocation, "location", "nbg1", "Datacenter location")
 	cmd.Flags().StringVar(&uatImage, "image", "", "OS image (default: create's)")
 	cmd.Flags().StringVar(&uatSSHAllowCIDR, "ssh-allow-cidr", "", "Allow SSH from this CIDR (default: your public IP; add more with 'uat ssh allow')")

@@ -6,6 +6,8 @@
 # Usage:
 #   cp .env.example .env  &&  edit with your credentials
 #   docker compose up -d
+#   # With monitoring (Grafana at https://NC_DOMAIN/grafana):
+#   docker compose --profile monitoring up -d
 #   # Poll /status.php until {"installed":true} (~3-5 min first boot)
 
 services:
@@ -31,8 +33,6 @@ services:
       OVERWRITEHOST: ${NC_DOMAIN}
       OVERWRITEPROTOCOL: https
       OVERWRITECLIURL: https://${NC_DOMAIN}
-      # built-in metrics app — token for /metrics?token= endpoint
-      NC_METRICS_TOKEN: ${NC_METRICS_TOKEN:-}
       # PHP limits, written into nextcloud.ini by the upstream entrypoint.
       # PHP_UPLOAD_LIMIT sets both upload_max_filesize and post_max_size.
       PHP_MEMORY_LIMIT: 512M
@@ -42,15 +42,21 @@ services:
       - "traefik.http.routers.nc.rule=Host(`${NC_DOMAIN}`)"
       - "traefik.http.routers.nc.entrypoints=websecure"
       - "traefik.http.routers.nc.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.nc.middlewares=crowdsec@docker,nc-headers@docker"
+      - "traefik.http.routers.nc.middlewares=crowdsec-nc@docker,nc-headers@docker"
       - "traefik.http.services.nc.loadbalancer.server.port=80"
       # Security / Nextcloud-recommended headers
       - "traefik.http.middlewares.nc-headers.headers.stsSeconds=15552000"
       - "traefik.http.middlewares.nc-headers.headers.stsIncludeSubdomains=true"
-      # CrowdSec bouncer middleware
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
+      # CrowdSec bouncer, one per route: Traefik drops the labels of an unhealthy
+      # container, so a shared one would take the other routes down with it.
+      # stream + updatemaxfailure=-1: when CrowdSec is down, requests pass.
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.enabled=true"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdsecmode=stream"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.updateintervalseconds=15"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.updatemaxfailure=-1"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
     volumes:
       - nc_data:/var/www/html
     # No request-size middleware in Traefik: its buffering middleware also
@@ -260,6 +266,9 @@ services:
     restart: unless-stopped
     environment:
       COLLECTIONS: crowdsecurity/traefik
+      # Keeps Nextcloud clients from being banned for the 404s and bulk requests
+      # that syncing and previews cause.
+      PARSERS: crowdsecurity/nextcloud-whitelist
       BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?Set CROWDSEC_BOUNCER_KEY in .env}
     volumes:
       - crowdsec_db:/var/lib/crowdsec/data
@@ -287,6 +296,164 @@ services:
           pids: 200
         reservations:
           memory: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ── monitoring profile ─────────────────────────────────────────────────────
+  # Start with: docker compose --profile monitoring up -d
+
+  node-exporter:
+    profiles: [monitoring]
+    image: prom/node-exporter:v1.13.1
+    container_name: aiq-node-exporter
+    restart: unless-stopped
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      # Without it the filesystem collector looks for the host's mounts inside
+      # the container and reports most of them as errors.
+      - '--path.rootfs=/rootfs'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:9100/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - aiq-net
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: '0.5'
+          pids: 100
+        reservations:
+          memory: 64m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  cadvisor:
+    profiles: [monitoring]
+    image: ghcr.io/google/cadvisor:v0.61.1
+    container_name: aiq-cadvisor
+    restart: unless-stopped
+    command:
+      - '--housekeeping_interval=30s'
+      - '--docker_only=true'
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    privileged: true
+    devices:
+      - /dev/kmsg
+    # Healthcheck: the image's own (/usr/bin/healthcheck.sh, GET /healthz).
+    networks:
+      - aiq-net
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          cpus: '0.5'
+          pids: 150
+        reservations:
+          memory: 128m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.17.0
+    container_name: aiq-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
+    networks:
+      - aiq-net
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: '1.0'
+          pids: 150
+        reservations:
+          memory: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.4.0
+    container_name: aiq-grafana
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: "https://${NC_DOMAIN}/grafana"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana.rule=Host(`${NC_DOMAIN}`) && PathPrefix(`/grafana`)"
+      - "traefik.http.routers.grafana.entrypoints=websecure"
+      - "traefik.http.routers.grafana.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.grafana.middlewares=crowdsec-grafana@docker"
+      - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+      # CrowdSec bouncer, one per route: Traefik drops the labels of an unhealthy
+      # container, so a shared one would take the other routes down with it.
+      # stream + updatemaxfailure=-1: when CrowdSec is down, requests pass.
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.enabled=true"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdsecmode=stream"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.updateintervalseconds=15"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.updatemaxfailure=-1"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      # Under /grafana: GF_SERVER_SERVE_FROM_SUB_PATH serves every route below the sub-path
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:3000/grafana/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 1m
+      start_interval: 5s
+    networks:
+      - aiq-net
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          cpus: '1.0'
+          pids: 150
+        reservations:
+          memory: 128m
     logging:
       driver: "json-file"
       options:
@@ -327,6 +494,10 @@ volumes:
       device: /opt/crowdsec
   logs:
     name: aiq-nc_logs
+  prometheus_data:
+    name: aiq-nc_prometheus_data
+  grafana_data:
+    name: aiq-nc_grafana_data
 
 networks:
   aiq-net:

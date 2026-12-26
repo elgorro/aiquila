@@ -22,9 +22,11 @@ incoming request.
    patterns, and more.
 4. When a scenario matches, CrowdSec stores a **ban decision** (IP address + expiry)
    in its local database.
-5. On every request, the **Traefik bouncer plugin** queries
-   `http://crowdsec:8080/api/v1/decisions` with the source IP.
+5. The **Traefik bouncer plugin** fetches the list of bans every 15 seconds.
 6. If the IP is banned, Traefik returns **403** before the request reaches the backend.
+
+When CrowdSec is down, requests pass. See [traefik.md](traefik.md#crowdsec-plugin) for the
+plugin's settings.
 
 ---
 
@@ -51,9 +53,13 @@ container.
 # CrowdSec acquisition — reads Traefik JSON access log
 filenames:
   - /logs/access.log
+force_inotify: true
 labels:
   type: traefik
 ```
+
+`force_inotify` makes CrowdSec pick up a log file that appears after its start, as on a new
+server.
 
 The `type: traefik` label tells CrowdSec which parser to use. The `/logs` path is a
 shared Docker volume also written by Traefik.
@@ -73,6 +79,36 @@ environment:
 `crowdsecurity/traefik` is a curated collection that includes parsers and scenarios
 for Traefik access logs: HTTP scanner detection, common web attack patterns
 (SQLi, XSS, path traversal), and Traefik-specific fingerprints.
+
+---
+
+## Whitelists
+
+Some normal traffic looks like an attack in an access log. These whitelists keep it from
+causing a ban:
+
+| Whitelist | Stacks | Covers |
+|---|---|---|
+| [`crowdsecurity/nextcloud-whitelist`](https://app.crowdsec.net/hub/author/crowdsecurity/configurations/nextcloud-whitelist) | `nextcloud`, `full` | `404`s and bulk requests of sync clients, previews and apps |
+| `aiquila/mcp-whitelist` (in `docker-compose.yml`) | `mcp`, `full` | The `401` on `/mcp` that starts an OAuth sign-in. Clients such as Claude.ai share their addresses |
+| `crowdsecurity/whitelists` (part of the image) | all | Private address ranges |
+
+---
+
+## If you locked yourself out
+
+A ban covers the websites on the server, not SSH. Sign in over SSH, look up your address with
+`cscli decisions list` and remove the ban with `cscli decisions delete --ip <address>`, as shown
+under [Useful cscli commands](#useful-cscli-commands). It takes effect within 15 seconds. Bans
+from the scenarios above end by themselves after four hours.
+
+To keep an address from being banned at all, add it to an
+[allowlist](https://docs.crowdsec.net/docs/local_api/centralized_allowlists/):
+
+```bash
+docker compose exec crowdsec cscli allowlists create admins --description "Our own addresses"
+docker compose exec crowdsec cscli allowlists add admins 203.0.113.7
+```
 
 ---
 

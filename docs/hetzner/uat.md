@@ -47,7 +47,7 @@ eval "$(aiquila-hetzner uat credentials)"
 | `--nc-domain`, `--mcp-domain` | | Required to create. Ignored on an existing server |
 | `--dns-zone` | | Points both domains at the server, if they lie in the zone, and removes the records on `down` and `sweep`. Without it, point them yourself before running `up` |
 | `--ttl` | `168h` | Time until `sweep` destroys the server. At most `720h` |
-| `--type` | `cpx31` | The full stack needs 8 GB |
+| `--type` | `cpx32` | The full stack needs 8 GB |
 | `--location`, `--image` | `nbg1`, `create`'s | |
 | `--ssh-allow-cidr` | your public IP | Where SSH is allowed from at first |
 | `--hetzner-inference` | off | See [Models](#models) |
@@ -192,14 +192,14 @@ else is needed to clean up: the labels also hold both domains and the DNS zone.
   most.
 
 **Running cost:** a running server is billed by the hour, used or not. `uat status` shows the
-server type's price and roughly what it costs until the expiry. A `cpx31` for the default
+server type's price and roughly what it costs until the expiry. A `cpx32` for the default
 7 days costs 168 times its hourly price. Hetzner's current price is in
 `aiquila-hetzner options` and on the
 [Hetzner Cloud price list](https://www.hetzner.com/cloud/). On top of that:
 
 | Resource | Cost |
 |---|---|
-| Server (`--type`, default `cpx31`) | hourly price × hours until `down` or the sweep |
+| Server (`--type`, default `cpx32`) | hourly price × hours until `down` or the sweep |
 | DNS records | none |
 | Hetzner Inference (`--hetzner-inference` only) | per request, capped per month by the token |
 | Workflow runs | GitHub Actions minutes |

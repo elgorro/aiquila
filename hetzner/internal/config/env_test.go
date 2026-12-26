@@ -113,12 +113,12 @@ func TestGenerateNCRendersFreshSecrets(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, env[k], want)
 		}
 	}
-	for k, n := range map[string]int{"POSTGRES_PASSWORD": 64, "CROWDSEC_BOUNCER_KEY": 64, "NC_METRICS_TOKEN": 32} {
+	for k, n := range map[string]int{"POSTGRES_PASSWORD": 64, "CROWDSEC_BOUNCER_KEY": 64, "GRAFANA_PASSWORD": 32} {
 		if !isHex(env[k], n) {
 			t.Errorf("%s = %q, want %d hex chars", k, env[k], n)
 		}
 	}
-	if a.PostgresPassword == b.PostgresPassword || a.NCMetricsToken == b.NCMetricsToken {
+	if a.PostgresPassword == b.PostgresPassword || a.CrowdSecBouncerKey == b.CrowdSecBouncerKey {
 		t.Error("two runs generated the same secret")
 	}
 }
@@ -137,7 +137,7 @@ func TestGenerateMCPRendersAGrafanaPassword(t *testing.T) {
 	}
 }
 
-func TestGenerateFullSharesTheMetricsTokenAndIssuer(t *testing.T) {
+func TestGenerateFullDerivesTheIssuer(t *testing.T) {
 	e, err := GenerateFull("cloud.example.com", "mcp.example.com", "admin", "pw", "mcp", "app-pw", "ops@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -146,10 +146,10 @@ func TestGenerateFullSharesTheMetricsTokenAndIssuer(t *testing.T) {
 	if env["MCP_AUTH_ISSUER"] != "https://mcp.example.com" {
 		t.Errorf("MCP_AUTH_ISSUER = %q", env["MCP_AUTH_ISSUER"])
 	}
-	if !isHex(env["NC_METRICS_TOKEN"], 32) || env["NC_METRICS_TOKEN"] != e.NCMetricsToken {
-		t.Errorf("NC_METRICS_TOKEN = %q", env["NC_METRICS_TOKEN"])
-	}
 	if !isHex(env["MCP_CREDENTIAL_KEY"], 128) {
 		t.Errorf("MCP_CREDENTIAL_KEY = %q", env["MCP_CREDENTIAL_KEY"])
+	}
+	if !isHex(env["GRAFANA_PASSWORD"], 32) {
+		t.Errorf("GRAFANA_PASSWORD = %q", env["GRAFANA_PASSWORD"])
 	}
 }

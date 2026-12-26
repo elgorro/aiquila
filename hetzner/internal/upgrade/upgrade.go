@@ -57,6 +57,30 @@ func Template(s Stack) string {
 	}
 }
 
+// StaticFiles are the stack's configuration files next to its compose file.
+type StaticFiles struct {
+	Traefik    string // holds ${ACME_EMAIL}, see TraefikConfig
+	CrowdSec   string
+	Prometheus string
+}
+
+// Files are the configuration files this CLI version ships for the stack.
+func Files(s Stack) StaticFiles {
+	switch s {
+	case StackMCP:
+		return StaticFiles{templates.MCPTraefik, templates.MCPCrowdSecAcquis, templates.MCPPrometheus}
+	case StackNextcloud:
+		return StaticFiles{templates.NCTraefik, templates.NCCrowdSecAcquis, templates.NCPrometheus}
+	default:
+		return StaticFiles{templates.FullTraefik, templates.FullCrowdSecAcquis, templates.FullPrometheus}
+	}
+}
+
+// TraefikConfig is the static Traefik configuration with the ACME email filled in.
+func (f StaticFiles) TraefikConfig(acmeEmail string) string {
+	return strings.ReplaceAll(f.Traefik, "${ACME_EMAIL}", acmeEmail)
+}
+
 const mcpImage = "ghcr.io/elgorro/aiquila-mcp"
 
 var mcpImageRe = regexp.MustCompile(`(?m)^(\s*image:\s*)` + regexp.QuoteMeta(mcpImage) + `:\S+`)
@@ -117,6 +141,14 @@ var Steps = []Step{
 		// 512 bits of key material (HKDF-SHA-512 → AES-256-GCM).
 		Generate: func() (string, error) { return randomHex(64) },
 	},
+	{
+		// Compose requires it even while the monitoring profile is off.
+		Version:  "0.5.11",
+		Stacks:   []Stack{StackNextcloud, StackFull},
+		Key:      "GRAFANA_PASSWORD",
+		Comment:  "Grafana admin password, used by the monitoring profile.",
+		Generate: func() (string, error) { return randomHex(16) },
+	},
 }
 
 // Migration is what upgrading a deployment's .env involves.
@@ -152,7 +184,7 @@ func MigrateEnv(s Stack, env, targetCompose string) (Migration, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return Migration{}, fmt.Errorf("the .env lacks %s, which the new compose file requires and upgrade cannot generate — add it to /opt/aiquila/.env and run upgrade again", strings.Join(missing, ", "))
+		return Migration{}, fmt.Errorf("the .env lacks %s, which the new compose file requires and aiquila-hetzner cannot generate — add it to /opt/aiquila/.env and try again", strings.Join(missing, ", "))
 	}
 	return Migration{Env: f.String(), Added: added}, nil
 }
