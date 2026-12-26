@@ -38,7 +38,6 @@ type NCEnv struct {
 	PostgresPassword   string
 	CrowdSecBouncerKey string
 	AcmeEmail          string
-	NCMetricsToken     string
 }
 
 // FullEnv holds all variables needed for the full (Nextcloud + MCP) stack .env file.
@@ -59,7 +58,6 @@ type FullEnv struct {
 	MCPInternalToken    string
 	CrowdSecBouncerKey  string
 	AcmeEmail           string
-	NCMetricsToken      string
 }
 
 // Generate builds the .env file content with random secrets.
@@ -168,10 +166,6 @@ func GenerateNC(ncDomain, ncAdminUser, ncAdminPassword, acmeEmail string) (*NCEn
 	if err != nil {
 		return nil, fmt.Errorf("generate crowdsec bouncer key: %w", err)
 	}
-	metricsToken, err := randomHex(16)
-	if err != nil {
-		return nil, fmt.Errorf("generate metrics token: %w", err)
-	}
 	return &NCEnv{
 		NCDomain:           ncDomain,
 		NCAdminUser:        ncAdminUser,
@@ -179,7 +173,6 @@ func GenerateNC(ncDomain, ncAdminUser, ncAdminPassword, acmeEmail string) (*NCEn
 		PostgresPassword:   postgresPassword,
 		CrowdSecBouncerKey: bouncerKey,
 		AcmeEmail:          acmeEmail,
-		NCMetricsToken:     metricsToken,
 	}, nil
 }
 
@@ -204,10 +197,6 @@ func (e *NCEnv) Render() string {
 
 	b.WriteString("# CrowdSec\n")
 	b.WriteString(fmt.Sprintf("CROWDSEC_BOUNCER_KEY=%s\n", e.CrowdSecBouncerKey))
-	b.WriteString("\n")
-
-	b.WriteString("# built-in metrics app — endpoint: https://<NC_DOMAIN>/metrics?token=<value>\n")
-	b.WriteString(fmt.Sprintf("NC_METRICS_TOKEN=%s\n", e.NCMetricsToken))
 
 	return b.String()
 }
@@ -237,10 +226,6 @@ func GenerateFull(ncDomain, mcpDomain, ncAdminUser, ncAdminPassword, ncMCPUser, 
 	if err != nil {
 		return nil, fmt.Errorf("generate crowdsec bouncer key: %w", err)
 	}
-	metricsToken, err := randomHex(16)
-	if err != nil {
-		return nil, fmt.Errorf("generate metrics token: %w", err)
-	}
 	internalToken, err := randomHex(32)
 	if err != nil {
 		return nil, fmt.Errorf("generate internal token: %w", err)
@@ -262,7 +247,6 @@ func GenerateFull(ncDomain, mcpDomain, ncAdminUser, ncAdminPassword, ncMCPUser, 
 		MCPInternalToken:    internalToken,
 		CrowdSecBouncerKey:  bouncerKey,
 		AcmeEmail:           acmeEmail,
-		NCMetricsToken:      metricsToken,
 	}, nil
 }
 
@@ -317,10 +301,6 @@ func (e *FullEnv) Render() string {
 
 	b.WriteString("# CrowdSec\n")
 	b.WriteString(fmt.Sprintf("CROWDSEC_BOUNCER_KEY=%s\n", e.CrowdSecBouncerKey))
-	b.WriteString("\n")
-
-	b.WriteString("# built-in metrics app — endpoint: https://<NC_DOMAIN>/metrics?token=<value>\n")
-	b.WriteString(fmt.Sprintf("NC_METRICS_TOKEN=%s\n", e.NCMetricsToken))
 	b.WriteString("\n")
 
 	b.WriteString("# Logging\n")

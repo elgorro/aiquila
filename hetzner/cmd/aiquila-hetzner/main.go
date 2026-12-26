@@ -959,25 +959,46 @@ func parseAppPassword(out string) (string, bool) {
 
 var appPasswordRe = regexp.MustCompile(`^[A-Za-z0-9]{32,}$`)
 
-// installAiquilaAppFromStore installs the AIquila Nextcloud app from the app store via occ app:install.
+// companionApps are the Nextcloud apps the AIquila tools work with. They are a
+// convenience: one the app store does not offer for this Nextcloud version is
+// skipped with a warning.
+var companionApps = []string{"spreed", "notes", "tasks"}
+
+// ncSetupCommands are the settings every provisioned Nextcloud needs. A failure
+// stops the provisioning.
+var ncSetupCommands = []string{
+	`config:system:set trusted_proxies 0 --value="172.16.0.0/12"`,
+	`config:system:set forwarded_for_headers 0 --value="HTTP_X_FORWARDED_FOR"`,
+	"config:system:set maintenance_window_start --type=integer --value=1",
+	"background:cron",
+	"db:add-missing-indices",
+	"maintenance:repair --include-expensive",
+}
+
+// ncSetupScript is what runs in the Nextcloud container after its first start:
+// the AIquila app, the companion apps, then the settings.
+func ncSetupScript() string {
+	var b strings.Builder
+	b.WriteString("set -e\nphp occ app:install aiquila\n")
+	for _, app := range companionApps {
+		// app:install fails for an app that is already there; enabling it is enough then.
+		fmt.Fprintf(&b, "php occ app:install %[1]s || php occ app:enable %[1]s || echo \"WARNING: could not install the %[1]s app, skipping it\"\n", app)
+	}
+	for _, c := range ncSetupCommands {
+		b.WriteString("php occ " + c + "\n")
+	}
+	return b.String()
+}
+
+// installAiquilaAppFromStore installs the AIquila Nextcloud app from the app
+// store, the companion apps, and applies the Nextcloud settings.
 func installAiquilaAppFromStore(sshClient *xssh.Client) error {
 	fmt.Println("\n── Installing AIquila app from Nextcloud app store")
-	installCmd := `docker compose -f /opt/aiquila/docker-compose.yml exec -T nc php occ app:install aiquila && \
-docker compose -f /opt/aiquila/docker-compose.yml exec -T nc bash -c '\
-(php occ app:install spreed 2>/dev/null || php occ app:enable spreed) && \
-php occ app:install notes && \
-php occ app:install tasks && \
-php occ app:enable metrics && \
-php occ config:system:set trusted_proxies 0 --value="172.16.0.0/12" && \
-php occ config:system:set forwarded_for_headers 0 --value="HTTP_X_FORWARDED_FOR" && \
-php occ config:system:set maintenance_window_start --type=integer --value=1 && \
-php occ background:cron && \
-php occ db:add-missing-indices && \
-php occ maintenance:repair --include-expensive'`
+	installCmd := "docker compose -f /opt/aiquila/docker-compose.yml exec -T nc bash -c " + shellQuote(ncSetupScript()) + " 2>&1"
 	out, err := provision.RunCommand(sshClient, installCmd)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, out)
-		return fmt.Errorf("install AIquila app from store: %w", err)
+		return fmt.Errorf("set up Nextcloud and the AIquila app: %w", err)
 	}
 	fmt.Print(out)
 	fmt.Println("AIquila app installed from store.")

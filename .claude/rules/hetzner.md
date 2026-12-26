@@ -23,8 +23,6 @@ Checks are in `CONTRIBUTING.md#hetzner-cli`; user docs in `docs/hetzner/`.
   `aiq-traefik`, `aiq-crowdsec`, …). Keep the prefix for new services.
 - The domain flag is `--mcp-domain`; Nextcloud's is `--nc-domain`. The MCP server and
   Nextcloud always get separate subdomains.
-- The `nextcloud` and `full` stacks enable Nextcloud's built-in metrics app through OCC; its
-  token (`NC_METRICS_TOKEN`) is generated with the stack and rendered into `.env`.
 
 ## Nextcloud version
 

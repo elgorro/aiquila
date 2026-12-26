@@ -116,7 +116,7 @@ runaway billing from forgotten servers and tokens.
 
 - The Dockerfile still compiles cleanly against the latest Nextcloud patch image
 - The AIquila app installs and enables without errors (`occ app:enable aiquila`)
-- The built-in `metrics` app enables and its `/metrics?token=` endpoint responds
+- Nextcloud's built-in [`/metrics` endpoint](../monitoring.md#enabling-the-endpoint) responds
 - No regressions in the NC → MCP integration path
 
 **Proposed workflow: `.github/workflows/hetzner-nc-nightly.yml`**
@@ -130,7 +130,7 @@ on:
 Steps:
 1. Provision NC server (`--stack nextcloud`, `cpx11` to minimise cost)
 2. Verify: `/status.php` returns `{"installed":true}`, AIquila OCS API responds,
-   `/metrics?token=<token>` endpoint responds with Prometheus output
+   `/metrics` answers an allowlisted address in the OpenMetrics format
 3. Snapshot the server (`aiquila-hetzner snapshot --name nc-nightly-<date>`)
 4. Destroy server
 5. Prune snapshots older than 7 days

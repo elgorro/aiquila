@@ -32,8 +32,6 @@ services:
       OVERWRITEHOST: ${NC_DOMAIN}
       OVERWRITEPROTOCOL: https
       OVERWRITECLIURL: https://${NC_DOMAIN}
-      # built-in metrics app — token for /metrics?token= endpoint
-      NC_METRICS_TOKEN: ${NC_METRICS_TOKEN:-}
       # PHP limits, written into nextcloud.ini by the upstream entrypoint.
       # PHP_UPLOAD_LIMIT sets both upload_max_filesize and post_max_size.
       PHP_MEMORY_LIMIT: 512M
