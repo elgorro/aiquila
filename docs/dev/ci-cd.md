@@ -388,8 +388,8 @@ the release. Merging it starts the workflow.
 
 **What it does:**
 1. Provisions two Hetzner cloud servers:
-   - Nextcloud server (`cpx21`) — Nextcloud with the AIquila app installed
-   - MCP server (`cpx11`) — MCP server pointing at the Nextcloud instance
+   - Nextcloud server (`cpx22`) — Nextcloud with the AIquila app installed
+   - MCP server (`cpx12`) — MCP server pointing at the Nextcloud instance
 2. Runs 7 test groups: `oauth`, `tools`, `mcp_protocol`, `nc_app`, `connector` (off by default), `infra`,
    `inference` (off by default; creates an Inference Token capped at €1 and sends one prompt, a few cents a run)
 3. Always destroys servers on completion (orphan cleanup ensures no leaked resources); the
@@ -422,7 +422,7 @@ passed. One run at a time (`concurrency: uat`). Every command's output goes thro
 |---|---|---|
 | `action` | `status` | `up`, `reseed`, `extend`, `status`, `down` |
 | `ttl` | `168h` | for `up` and `extend` |
-| `server_type` | `cpx31` | for `up` when it creates the server |
+| `server_type` | `cpx32` | for `up` when it creates the server |
 | `hetzner_inference` | `false` | for `up` when it creates the server |
 | `run_e2e`, `run_integration` | `false` | run the suites afterwards |
 

@@ -26,18 +26,18 @@ nc_password: YOUR_NEXTCLOUD_APP_PASSWORD
 
 # ── Server configuration ──────────────────────────────────────────────────────
 # name:     custom server name in Hetzner (default: auto-generated)
-# image:    OS image (default: fedora-43)
+# image:    OS image (default: fedora-44)
 # location: Hetzner datacenter (default: nbg1 — Nuremberg)
 #           Other options: fsn1 (Falkenstein), hel1 (Helsinki), ash (Ashburn),
 #           sin (Singapore)
-# type:     server type (default: cpx11 — 2 vCPU, 2 GB RAM)
+# type:     server type (default: cpx22 — 2 vCPU, 4 GB RAM)
 #           See: hcloud server-type list
 # swap:     swap file size, e.g. "2G" (default: no swap)
 #
 # name:     mcp-prod
-# image:    fedora-43
+# image:    fedora-44
 # location: nbg1
-# type:     cx31
+# type:     cx23
 # swap:     2G
 
 # ── SSH key ───────────────────────────────────────────────────────────────────

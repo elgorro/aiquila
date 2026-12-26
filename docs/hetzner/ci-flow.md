@@ -63,8 +63,8 @@ a named reviewer before secrets are exposed.
 | `nc_domain` | _(required)_ | FQDN for the NC test server |
 | `mcp_domain` | _(required)_ | FQDN for the MCP test server |
 | `dns_zone` | _(required)_ | Hetzner DNS zone (e.g. `example.com`) |
-| `nc_server_type` | `cpx21` | NC server — 4 vCPU, 8 GB RAM |
-| `mcp_server_type` | `cpx11` | MCP server — 2 vCPU, 2 GB RAM |
+| `nc_server_type` | `cpx22` | NC server — 2 vCPU, 4 GB RAM |
+| `mcp_server_type` | `cpx12` | MCP server — 1 vCPU, 2 GB RAM |
 
 #### Test group toggles (boolean)
 
@@ -84,12 +84,12 @@ a named reviewer before secrets are exposed.
 
 | Resource | Rate | Per run (~30 min) |
 |----------|------|-------------------|
-| Hetzner cpx21 (NC) | ~€0.004/h | < €0.003 |
-| Hetzner cpx11 (MCP) | ~€0.002/h | < €0.002 |
+| Hetzner cpx22 (NC) | [Hetzner's hourly price](https://www.hetzner.com/cloud) | half an hour |
+| Hetzner cpx12 (MCP) | [Hetzner's hourly price](https://www.hetzner.com/cloud) | half an hour |
 | Anthropic API — Claude agent | ~$0.10–$0.50 | varies; dominates |
 | Anthropic API — connector test | ~$0.05–$0.20 | only when `run_connector_test=true` |
 | Hetzner Inference — inference test | a few cents | only when `run_inference_test=true`; token capped at €1/month |
-| **Total** | | **< €0.01 infra; API costs dominate** |
+| **Total** | | **a few cents for the servers; API costs dominate** |
 
 Infrastructure costs are essentially negligible. The optional API steps dominate: the
 exploratory agent (~$0.10–$0.50) and the connector test (~$0.05–$0.20) call the Anthropic
@@ -128,7 +128,7 @@ on:
 ```
 
 Steps:
-1. Provision NC server (`--stack nextcloud`, `cpx11` to minimise cost)
+1. Provision NC server (`--stack nextcloud`, `cpx12` to minimise cost)
 2. Verify: `/status.php` returns `{"installed":true}`, AIquila OCS API responds,
    `/metrics` answers an allowlisted address in the OpenMetrics format
 3. Snapshot the server (`aiquila-hetzner snapshot --name nc-nightly-<date>`)
@@ -139,7 +139,7 @@ Steps:
 ~5-minute NC first-boot step and reducing total integration test time to ~15 min.
 
 **Estimated cost:**
-- Server: < €0.01/night for the cpx11 run (~20 min)
+- Server: about 20 minutes of a cpx12 per night
 - Snapshot storage: ~€0.012/GB/month (a Nextcloud snapshot is typically 2–4 GB)
 
 **Status: planned — not yet implemented.**

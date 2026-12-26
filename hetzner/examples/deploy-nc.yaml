@@ -28,17 +28,17 @@ nc_admin_password: CHANGE_ME_STRONG_PASSWORD
 
 # ── Server configuration ──────────────────────────────────────────────────────
 # name:     custom server name in Hetzner (default: auto-generated)
-# image:    OS image (default: fedora-43)
+# image:    OS image (default: fedora-44)
 # location: Hetzner datacenter (default: nbg1 — Nuremberg)
 #           Other options: fsn1 (Falkenstein), hel1 (Helsinki), ash (Ashburn),
 #           sin (Singapore)
-# type:     server type (default: cpx31 — 4 vCPU, 8 GB RAM)
-#           Nextcloud is memory-intensive; cpx31 is the recommended minimum.
+# type:     server type (default: cpx32 — 4 vCPU, 8 GB RAM)
+#           Nextcloud is memory-intensive; cpx32 is the recommended minimum.
 #           See: hcloud server-type list
 # swap:     swap file size, e.g. "2G" (default: no swap)
 #
 # name:     nc-prod
-# image:    fedora-43
+# image:    fedora-44
 # location: nbg1
 # type:     cx33
 # swap:     2G

@@ -145,8 +145,8 @@ Actions → Hetzner Integration Test → Run workflow
 | `nc_domain` | yes | — | FQDN for the Nextcloud test server |
 | `mcp_domain` | yes | — | FQDN for the MCP test server |
 | `dns_zone` | yes | — | Hetzner DNS zone (e.g. `example.com`) |
-| `nc_server_type` | no | `cpx21` | Hetzner server type for NC (4 vCPU / 8 GB) |
-| `mcp_server_type` | no | `cpx11` | Hetzner server type for MCP (2 vCPU / 2 GB) |
+| `nc_server_type` | no | `cpx22` | Hetzner server type for NC (2 vCPU / 4 GB) |
+| `mcp_server_type` | no | `cpx12` | Hetzner server type for MCP (1 vCPU / 2 GB) |
 
 ### Test group toggles
 
@@ -180,8 +180,8 @@ export ANTHROPIC_API_KEY=...   # only for RUN_CONNECTOR_TEST / RUN_AGENT_EXPLORE
 export NC_DOMAIN=nc-inttest.example.com
 export MCP_DOMAIN=mcp-inttest.example.com
 export DNS_ZONE=example.com
-export NC_SERVER_TYPE=cpx21   # optional, default cpx21
-export MCP_SERVER_TYPE=cpx11  # optional, default cpx11
+export NC_SERVER_TYPE=cpx22   # optional, default cpx22
+export MCP_SERVER_TYPE=cpx12  # optional, default cpx12
 
 # Override group defaults if needed
 export RUN_CONNECTOR_TEST=true   # off by default
@@ -221,8 +221,8 @@ The `inference` group only passes if the server was created with `--hetzner-infe
 
 | Resource | Notes |
 |----------|-------|
-| Hetzner cpx21 (NC, ~25 min) | < €0.003 |
-| Hetzner cpx11 (MCP, ~25 min) | < €0.002 |
+| Hetzner cpx22 (NC, ~25 min) | [Hetzner's hourly price](https://www.hetzner.com/cloud) |
+| Hetzner cpx12 (MCP, ~25 min) | [Hetzner's hourly price](https://www.hetzner.com/cloud) |
 | Anthropic API — connector test | ~$0.05–$0.20 if `run_connector_test=true` |
 | Anthropic API — exploratory agent | ~$0.10–$0.50 if `run_agent_explore=true` |
 | Hetzner Inference — inference test | a few cents for one short prompt if `run_inference_test=true`; the token is capped at €1 per month |

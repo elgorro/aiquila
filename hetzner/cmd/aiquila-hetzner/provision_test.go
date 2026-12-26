@@ -127,3 +127,30 @@ func TestCreateLeavesMonitoringOutByDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateDefaultsTheServerTypePerStack(t *testing.T) {
+	for _, c := range []struct{ stack, flag, want string }{
+		{"mcp", "", "cpx22"}, {"nextcloud", "", "cpx32"}, {"full", "", "cpx32"}, {"full", "cx33", "cx33"},
+	} {
+		fakeHetzner(t)
+		cmd := buildCreateCmd()
+		t.Cleanup(func() { buildCreateCmd() }) // resets the flag variables
+		args := map[string]string{"stack": c.stack, "dry-run": "true", "mcp-domain": "mcp.example.com",
+			"nc-domain": "cloud.example.com", "nc-url": "https://cloud.example.com", "nc-admin-password": "pw"}
+		if c.flag != "" {
+			args["type"] = c.flag
+		}
+		for k, v := range args {
+			if err := cmd.Flags().Set(k, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := stdout(t, func() error { return cmd.RunE(cmd, nil) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "("+c.want+", fedora-44, ") {
+			t.Errorf("%s --type %q: plan lacks %s:\n%s", c.stack, c.flag, c.want, out[:min(len(out), 400)])
+		}
+	}
+}

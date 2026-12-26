@@ -42,8 +42,8 @@ Prometheus is not published; add it to Grafana as a data source with the URL
 `http://prometheus:9090`. It scrapes the host, the containers and CrowdSec. The metrics
 AIquila itself exports are on [Monitoring](../monitoring.md).
 
-The four services may use up to 1.2 GB of memory together. With monitoring, choose a server
-type with 8 GB for the `nextcloud` and `full` stacks.
+The four services may use up to 1.2 GB of memory together. The default server
+type has room for them on every stack.
 
 On an existing server, `rebuild` turns monitoring on or off and otherwise leaves it as it is:
 
@@ -115,7 +115,7 @@ distro-native package manager (`dnf`, `apt`, `pacman`, etc.).
 
 ## Swap
 
-Useful for small instance types (`cpx11`, `cx22`) that have limited RAM:
+Useful for small instance types (`cpx12`, `cx23`) that have limited RAM:
 
 ```bash
 aiquila-hetzner create --mcp-domain mcp.example.com \

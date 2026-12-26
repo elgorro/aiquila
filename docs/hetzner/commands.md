@@ -62,8 +62,8 @@ Provision a new AIquila server end-to-end.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--name` | `aiquila-<random>` | Server name |
-| `--type` | `cpx21` | Server type (`cpx11` / `cpx21` / `cpx31` / `cx22` / `cx32` / `ccx13` / `ccx23`) |
-| `--image` | `fedora-41` | OS image (`ubuntu` / `debian` / `fedora` / `centos` / `rocky` / `almalinux` / `opensuse-leap` / `arch`) |
+| `--type` | `cpx22` (mcp), `cpx32` (nextcloud, full) | Server type (e.g. `cpx22` / `cpx32` / `cx23` / `cx33` / `ccx13`). `ash` and `hil` have other types: pass `cpx21` or `cpx31` there |
+| `--image` | `fedora-44` | OS image (`ubuntu` / `debian` / `fedora` / `centos` / `rocky` / `alma` / `opensuse` / `arch`) |
 | `--location` | `nbg1` | Datacenter (`nbg1` / `fsn1` / `hel1` / `ash` / `hil` / `sin`) |
 
 Run `aiquila-hetzner options` to list all server types, locations, and images available in your account.
@@ -277,7 +277,7 @@ Show all servers in the project.
 
 ```
 NAME           TYPE    LOCATION  STATUS   IPv4
-aiquila-abc    cpx21   nbg1      running  1.2.3.4
+aiquila-abc    cpx22   nbg1      running  1.2.3.4
 ```
 
 | Flag | Description |

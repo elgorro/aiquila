@@ -48,8 +48,8 @@ const RESULT_FILE = resolve(
 const NC_DOMAIN = required("NC_DOMAIN");
 const MCP_DOMAIN = required("MCP_DOMAIN");
 const DNS_ZONE = EXISTING ? "" : required("DNS_ZONE");
-const NC_SERVER_TYPE = env.NC_SERVER_TYPE || "cpx21";
-const MCP_SERVER_TYPE = env.MCP_SERVER_TYPE || "cpx11";
+const NC_SERVER_TYPE = env.NC_SERVER_TYPE || "cpx22";
+const MCP_SERVER_TYPE = env.MCP_SERVER_TYPE || "cpx12";
 const BIN = "/tmp/aiquila-hetzner";
 const SSH_KEY = env.SSH_KEY_PATH || join(homedir(), ".ssh", "aiquila_ed25519");
 // Monthly consumption cap of the Inference Token the inference group creates.

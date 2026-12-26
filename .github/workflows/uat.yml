@@ -17,7 +17,7 @@ on:
         default: '168h'
       server_type:
         description: 'For up when it creates the server'
-        default: 'cpx31'
+        default: 'cpx32'
       hetzner_inference:
         description: 'For up when it creates the server: add a Hetzner Inference token capped at 1 EUR (costs a little per use)'
         type: boolean

@@ -145,6 +145,23 @@ uploads a production docker-compose stack (Traefik + CrowdSec), and starts the s
 
 // ── create ────────────────────────────────────────────────────────────────────
 
+// Defaults for create. Hetzner retires server types and images: check its
+// changelog (https://docs.hetzner.cloud/changelog) when updating them.
+const (
+	defaultTypeMCP       = "cpx22" // 4 GB
+	defaultTypeNextcloud = "cpx32" // 8 GB
+	defaultImage         = "fedora-44"
+)
+
+// defaultServerType is the server type for a stack when none is given. The
+// stacks with Nextcloud need 8 GB.
+func defaultServerType(stack string) string {
+	if stack == "mcp" {
+		return defaultTypeMCP
+	}
+	return defaultTypeNextcloud
+}
+
 func buildCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -154,8 +171,8 @@ func buildCreateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&createName, "name", "", "Server name (default: aiquila-<random>)")
 	cmd.Flags().StringVar(&createStack, "stack", "mcp", "Stack to deploy: mcp (MCP-only, external NC), nextcloud (NC-only), full (NC+MCP on one server)")
-	cmd.Flags().StringVar(&createType, "type", "cpx21", "Server type (cpx11/cpx21/cpx31/cx22/cx32/ccx13/ccx23)")
-	cmd.Flags().StringVar(&createImage, "image", "fedora-41", "OS image — any Hetzner official image\n\t\t\t\t(ubuntu-24.04, ubuntu-22.04, ubuntu-20.04,\n\t\t\t\t debian-12, debian-11,\n\t\t\t\t fedora-41, fedora-40,\n\t\t\t\t centos-stream-9, rocky-9, almalinux-9,\n\t\t\t\t opensuse-leap-15.6, arch)")
+	cmd.Flags().StringVar(&createType, "type", "", "Server type, e.g. cpx22/cpx32/cx23/cx33/ccx13; in ash and hil cpx21/cpx31\n\t\t\t\t(default: "+defaultTypeMCP+" for --stack mcp, "+defaultTypeNextcloud+" for nextcloud and full)")
+	cmd.Flags().StringVar(&createImage, "image", defaultImage, "OS image: a Hetzner image of ubuntu, debian, fedora, centos-stream, rocky,\n\t\t\t\talma, opensuse or arch; run 'aiquila-hetzner options' for the current names")
 	cmd.Flags().StringVar(&createLocation, "location", "nbg1", "Datacenter location (nbg1/fsn1/hel1/ash/hil/sin)")
 	cmd.Flags().StringVar(&createSSHKey, "ssh-key", "", "Path to existing SSH public key (omit to generate Ed25519 pair)")
 	cmd.Flags().StringVar(&createMCPDomain, "mcp-domain", "", "FQDN for the MCP server (required for --stack mcp/full)")
@@ -194,7 +211,7 @@ func buildCreateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&createSSHAllowAny, "ssh-allow-any", false,
 		"Allow SSH (port 22) from any IP (0.0.0.0/0) — disables public-IP auto-detection")
 	cmd.Flags().StringVar(&createNetworkName, "network", "", "Attach server to this private network (must exist; create with 'network create')")
-	cmd.Flags().StringVar(&createSwap, "swap", "", "Create a swap file of this size (e.g. 1G, 2G) — useful for cpx11/cx22 instances")
+	cmd.Flags().StringVar(&createSwap, "swap", "", "Create a swap file of this size (e.g. 1G, 2G) — useful for types with 2-4 GB of memory")
 	cmd.Flags().StringVar(&createConfig, "config", "", "Path to YAML or JSON deployment config file")
 	cmd.Flags().StringArrayVar(&createPackages, "package", nil, "Extra package to install via cloud-init (repeatable; distro-native pkg manager)")
 	cmd.Flags().BoolVar(&createNoConfirm, "noconfirm", false,
@@ -281,8 +298,11 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 	if !cmd.Flags().Changed("location") && fileCfg.Location != "" {
 		createLocation = fileCfg.Location
 	}
-	if !cmd.Flags().Changed("type") && fileCfg.Type != "" {
+	if createType == "" {
 		createType = fileCfg.Type
+	}
+	if createType == "" {
+		createType = defaultServerType(createStack)
 	}
 	if createSwap == "" && fileCfg.Swap != "" {
 		createSwap = fileCfg.Swap
