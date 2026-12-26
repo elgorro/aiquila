@@ -179,7 +179,7 @@ func buildCreateCmd() *cobra.Command {
 		"Monthly consumption cap in EUR excl. VAT for --hetzner-inference-create-token, e.g. 5.00\n\t\t\t\t(default: Hetzner's, €10)")
 	cmd.Flags().StringVar(&createToken, "token", "", "Hetzner API token (default: $HCLOUD_TOKEN)")
 	cmd.Flags().StringVar(&createAcmeEmail, "acme-email", "", "Email for Let's Encrypt cert expiry notices (optional)")
-	cmd.Flags().BoolVar(&createMonitoring, "monitoring", false, "Start monitoring profile (Prometheus + Grafana; --stack mcp only)")
+	cmd.Flags().BoolVar(&createMonitoring, "monitoring", false, "Start monitoring profile (Prometheus + Grafana at /grafana)")
 	cmd.Flags().IntVar(&createVolumeSize, "volume-size", 0, "Create Hetzner Cloud Volume (GB) and mount at /opt/aiquila")
 	cmd.Flags().BoolVar(&createLUKS, "luks", false, "[EXPERIMENTAL] LUKS-encrypt the Cloud Volume (requires --volume-size)")
 	cmd.Flags().IntVar(&createStorageBox, "storage-box", 0,
@@ -686,7 +686,7 @@ func provisionMCPStack(sshClient *xssh.Client, srv *hcloud.Server, serverIP, pri
 	}
 	if createMonitoring {
 		uploads = append(uploads, struct{ path, content string }{
-			"/opt/aiquila/monitoring/prometheus.yml", templates.MCPPrometheus,
+			prometheusConfigPath, templates.MCPPrometheus,
 		})
 	}
 
@@ -755,6 +755,9 @@ func provisionNCStack(sshClient *xssh.Client, srv *hcloud.Server, serverIP, priv
 		{"/opt/aiquila/crowdsec/acquis.yml", templates.NCCrowdSecAcquis},
 		{"/opt/aiquila/.env", ncEnv.Render()},
 	}
+	if createMonitoring {
+		uploads = append(uploads, struct{ path, content string }{prometheusConfigPath, templates.NCPrometheus})
+	}
 	for _, f := range uploads {
 		if err := uploader.WriteFile(f.path, f.content); err != nil {
 			return fmt.Errorf("upload %s: %w", f.path, err)
@@ -785,6 +788,12 @@ func provisionNCStack(sshClient *xssh.Client, srv *hcloud.Server, serverIP, priv
 
 	if err := installAiquilaAppFromStore(sshClient); err != nil {
 		return err
+	}
+
+	if createMonitoring {
+		if err := startMonitoring(sshClient); err != nil {
+			return err
+		}
 	}
 
 	return printNCSummary(srv, serverIP, privKeyPath)
@@ -836,6 +845,9 @@ func provisionFullStack(sshClient *xssh.Client, srv *hcloud.Server, serverIP, pr
 		{"/opt/aiquila/traefik.yml", strings.ReplaceAll(templates.FullTraefik, "${ACME_EMAIL}", fullEnv.AcmeEmail)},
 		{"/opt/aiquila/crowdsec/acquis.yml", templates.FullCrowdSecAcquis},
 		{"/opt/aiquila/.env", fullEnv.Render()},
+	}
+	if createMonitoring {
+		uploads = append(uploads, struct{ path, content string }{prometheusConfigPath, templates.FullPrometheus})
 	}
 	for _, f := range uploads {
 		if err := uploader.WriteFile(f.path, f.content); err != nil {
@@ -904,6 +916,12 @@ func provisionFullStack(sshClient *xssh.Client, srv *hcloud.Server, serverIP, pr
 		return fmt.Errorf("docker compose up (MCP): %w", err)
 	}
 	fmt.Print(out)
+
+	if createMonitoring {
+		if err := startMonitoring(sshClient); err != nil {
+			return err
+		}
+	}
 
 	return printFullSummary(srv, serverIP, privKeyPath)
 }
@@ -1100,10 +1118,7 @@ func printSupportNote() {
 }
 
 func printMCPSummary(srv *hcloud.Server, serverIP, privKeyPath string) error {
-	grafanaLine := ""
-	if createMonitoring {
-		grafanaLine = fmt.Sprintf("  Grafana:    https://%s/grafana\n", createMCPDomain)
-	}
+	grafanaLine := grafanaSummaryLine(createMonitoring, createMCPDomain)
 
 	storageBoxLine := ""
 	if createStorageBox > 0 {
@@ -1188,7 +1203,7 @@ func printNCSummary(srv *hcloud.Server, serverIP, privKeyPath string) error {
 %s  SSH:        ssh -i %s root@%s
   Nextcloud:  https://%s
   AIquila:    installed via OCC
-%s%s%s╚══════════════════════════════════════╝
+%s%s%s%s╚══════════════════════════════════════╝
 
 %s
 `,
@@ -1196,6 +1211,7 @@ func printNCSummary(srv *hcloud.Server, serverIP, privKeyPath string) error {
 		privateLine,
 		privKeyPath, serverIP,
 		createNCDomain,
+		grafanaSummaryLine(createMonitoring, createNCDomain),
 		inferenceSummaryLine(),
 		storageBoxLine,
 		priceLine,
@@ -1254,7 +1270,7 @@ func printFullSummary(srv *hcloud.Server, serverIP, privKeyPath string) error {
   Nextcloud:  https://%s
   MCP URL:    https://%s/mcp
   AIquila:    installed via OCC
-%s%s%s╚══════════════════════════════════════╝
+%s%s%s%s╚══════════════════════════════════════╝
 
 %s
 `,
@@ -1263,6 +1279,7 @@ func printFullSummary(srv *hcloud.Server, serverIP, privKeyPath string) error {
 		privKeyPath, serverIP,
 		createNCDomain,
 		createMCPDomain,
+		grafanaSummaryLine(createMonitoring, createMCPDomain),
 		inferenceSummaryLine(),
 		storageBoxLine,
 		priceLine,

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	hcloudclient "github.com/elgorro/aiquila/hetzner/internal/hcloud"
 	"github.com/elgorro/aiquila/hetzner/internal/provision"
@@ -83,9 +82,7 @@ func runDeploy(_ *cobra.Command, _ []string) error {
 
 	// Auto-detect whether monitoring profile is active.
 	profileFlag := ""
-	monCheck, _ := provision.RunCommand(sshClient,
-		"docker ps -q --filter name=aiq-grafana 2>/dev/null")
-	if strings.TrimSpace(monCheck) != "" {
+	if monitoringRunning(sshClient) {
 		profileFlag = "--profile monitoring"
 		fmt.Println("  Monitoring profile detected — including in deploy.")
 	}

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/elgorro/aiquila/hetzner/internal/sshtest"
+	"github.com/elgorro/aiquila/hetzner/internal/upgrade"
+	"github.com/hetznercloud/hcloud-go/v2/hcloud"
 )
 
 // runSetupScript runs ncSetupScript in bash with a stub php that fails for the
@@ -59,5 +61,69 @@ func TestInstallReportsAFailedSetup(t *testing.T) {
 	ssh.Handle = func(string) sshtest.Result { return sshtest.Result{Exit: 1} }
 	if _, err := stdout(t, func() error { return installAiquilaAppFromStore(ssh.Client()) }); err == nil {
 		t.Error("a failed setup was reported as success")
+	}
+}
+
+// provisionWithFakes runs a stack's provisioning against an in-memory server
+// and returns the commands it ran.
+func provisionWithFakes(t *testing.T, stack string, monitoring bool) (*sshtest.Server, string) {
+	t.Helper()
+	ssh := sshtest.New(t)
+	ssh.Handle = func(cmd string) sshtest.Result {
+		if strings.Contains(cmd, "user:auth-tokens:add") {
+			return sshtest.Result{Output: "app password:\n" + strings.Repeat("a", 72) + "\n"}
+		}
+		return sshtest.Result{}
+	}
+	old := []string{createStack, createMCPDomain, createNCDomain, createNCAdminPassword, createNCMCPUser}
+	oldMon, oldLog := createMonitoring, appLog
+	appLog, _ = openLog("", "test")
+	createStack, createMCPDomain, createNCDomain, createNCAdminPassword, createNCMCPUser = stack, "mcp.example.com", "cloud.example.com", "pw", "aiquila-mcp"
+	createMonitoring = monitoring
+	t.Cleanup(func() {
+		createStack, createMCPDomain, createNCDomain, createNCAdminPassword, createNCMCPUser = old[0], old[1], old[2], old[3], old[4]
+		createMonitoring, appLog = oldMon, oldLog
+	})
+	srv := &hcloud.Server{Name: "aiq"}
+	run := provisionNCStack
+	if stack == "full" {
+		run = provisionFullStack
+	}
+	out, err := stdout(t, func() error { return run(ssh.Client(), srv, "203.0.113.10", "key") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ssh, out
+}
+
+func TestCreateStartsMonitoringOnTheNextcloudStacks(t *testing.T) {
+	for stack, grafana := range map[string]string{"nextcloud": "https://cloud.example.com/grafana", "full": "https://mcp.example.com/grafana"} {
+		ssh, out := provisionWithFakes(t, stack, true)
+		cmds := ssh.Commands()
+		if last := cmds[len(cmds)-1]; !strings.Contains(last, "--profile monitoring up -d node-exporter cadvisor prometheus grafana") {
+			t.Errorf("%s: last command = %q", stack, last)
+		}
+		if _, err := ssh.ReadFile(prometheusConfigPath); err != nil {
+			t.Errorf("%s: no Prometheus config uploaded", stack)
+		}
+		env, _ := ssh.ReadFile("/opt/aiquila/.env")
+		if pw := upgrade.ParseEnv(env).Get("GRAFANA_PASSWORD"); pw == "" || strings.Contains(out, pw) {
+			t.Errorf("%s: GRAFANA_PASSWORD missing from the .env, or printed", stack)
+		}
+		if !strings.Contains(out, grafana) {
+			t.Errorf("%s: summary lacks %s", stack, grafana)
+		}
+	}
+}
+
+func TestCreateLeavesMonitoringOutByDefault(t *testing.T) {
+	for _, stack := range []string{"nextcloud", "full"} {
+		ssh, out := provisionWithFakes(t, stack, false)
+		if strings.Contains(strings.Join(ssh.Commands(), "\n"), "monitoring") || strings.Contains(out, "Grafana") {
+			t.Errorf("%s: monitoring started without --monitoring", stack)
+		}
+		if _, err := ssh.ReadFile(prometheusConfigPath); err == nil {
+			t.Errorf("%s: uploaded the Prometheus config", stack)
+		}
 	}
 }
