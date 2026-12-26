@@ -26,6 +26,7 @@ MCP_DOMAIN=old-mcp.example.com
 ACME_EMAIL=old@example.com
 CROWDSEC_BOUNCER_KEY=oldbouncer
 GRAFANA_PASSWORD=oldgrafana
+MCP_METRICS_TOKEN=oldmetrics
 LOG_LEVEL=debug
 MCP_TOOLS=files,calendar
 `
@@ -49,6 +50,7 @@ func TestRebuildEnvKeepsEverySecretAndOperatorEdit(t *testing.T) {
 		"MCP_REGISTRATION_TOKEN": "oldreg",
 		"CROWDSEC_BOUNCER_KEY":   "oldbouncer",
 		"GRAFANA_PASSWORD":       "oldgrafana",
+		"MCP_METRICS_TOKEN":      "oldmetrics",
 		"LOG_LEVEL":              "debug",
 		"MCP_TOOLS":              "files,calendar",
 		// From the rebuild's inputs.
@@ -69,7 +71,7 @@ func TestRebuildEnvKeepsEverySecretAndOperatorEdit(t *testing.T) {
 	if r.acmeEmail != "ops@example.com" {
 		t.Errorf("acmeEmail = %q", r.acmeEmail)
 	}
-	if want := []string{"MCP_CREDENTIAL_KEY", "MCP_AUTH_SECRET", "MCP_REGISTRATION_TOKEN", "CROWDSEC_BOUNCER_KEY", "GRAFANA_PASSWORD"}; !slices.Equal(r.kept, want) {
+	if want := []string{"MCP_CREDENTIAL_KEY", "MCP_AUTH_SECRET", "MCP_REGISTRATION_TOKEN", "CROWDSEC_BOUNCER_KEY", "GRAFANA_PASSWORD", "MCP_METRICS_TOKEN"}; !slices.Equal(r.kept, want) {
 		t.Errorf("kept = %v, want %v", r.kept, want)
 	}
 	if len(r.rotated) != 0 || len(r.generated) != 0 {
@@ -138,7 +140,7 @@ func TestRebuildEnvGeneratesMissingOrUnusableSecrets(t *testing.T) {
 	if want := []string{"MCP_CREDENTIAL_KEY", "MCP_AUTH_SECRET"}; !slices.Equal(r.rotated, want) {
 		t.Errorf("rotated = %v, want %v", r.rotated, want)
 	}
-	if want := []string{"MCP_REGISTRATION_TOKEN", "CROWDSEC_BOUNCER_KEY", "GRAFANA_PASSWORD"}; !slices.Equal(r.generated, want) {
+	if want := []string{"MCP_REGISTRATION_TOKEN", "CROWDSEC_BOUNCER_KEY", "GRAFANA_PASSWORD", "MCP_METRICS_TOKEN"}; !slices.Equal(r.generated, want) {
 		t.Errorf("generated = %v, want %v", r.generated, want)
 	}
 }
@@ -150,7 +152,7 @@ func TestRebuildEnvWithoutAnEnvFileWritesTheGeneratedOne(t *testing.T) {
 	if r.content != want {
 		t.Errorf("content differs from a fresh render")
 	}
-	if len(r.kept) != 0 || len(r.generated) != 5 {
+	if len(r.kept) != 0 || len(r.generated) != 6 {
 		t.Errorf("kept = %v, generated = %v", r.kept, r.generated)
 	}
 }

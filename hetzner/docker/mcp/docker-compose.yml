@@ -40,7 +40,10 @@ services:
       MCP_REFRESH_TOKEN_TTL: ${MCP_REFRESH_TOKEN_TTL:-}
       MCP_CLIENT_REDIRECT_URIS: ${MCP_CLIENT_REDIRECT_URIS:-}
       MCP_CORS_ORIGINS: ${MCP_CORS_ORIGINS:-}
-      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
+      # `mcp` is the name Prometheus uses on the Docker network.
+      MCP_ALLOWED_HOSTS: mcp,${MCP_ALLOWED_HOSTS:-}
+      # Bearer token for GET /metrics; without one the endpoint answers 404.
+      MCP_METRICS_TOKEN: ${MCP_METRICS_TOKEN:-}
       MCP_LAZY_AUTH: ${MCP_LAZY_AUTH:-}
       MCP_TOOLS: ${MCP_TOOLS:-}
       MCP_FACE_TOOLS_ENABLED: ${MCP_FACE_TOOLS_ENABLED:-false}
@@ -289,6 +292,8 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
+    secrets:
+      - mcp-metrics-token
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:9090/-/healthy"]
       interval: 30s
@@ -378,6 +383,11 @@ configs:
         reason: "MCP sign-in"
         expression:
           - evt.Meta.http_status == '401' && evt.Meta.http_path == '/mcp'
+
+secrets:
+  # Read by the aiquila-mcp job in monitoring/prometheus.yml.
+  mcp-metrics-token:
+    environment: MCP_METRICS_TOKEN
 
 volumes:
   mcp_state:

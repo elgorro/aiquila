@@ -75,7 +75,10 @@ services:
       start_period: 10m
       start_interval: 10s
     networks:
-      - aiq-net
+      aiq-net:
+      aiq-metrics:
+        aliases:
+          - nc-metrics
     deploy:
       resources:
         limits:
@@ -222,7 +225,10 @@ services:
       MCP_CLIENT_IDLE_TTL: ${MCP_CLIENT_IDLE_TTL:-}
       MCP_REFRESH_TOKEN_TTL: ${MCP_REFRESH_TOKEN_TTL:-}
       MCP_CLIENT_REDIRECT_URIS: ${MCP_CLIENT_REDIRECT_URIS:-}
-      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-mcp}
+      # `mcp` is the name Prometheus and Nextcloud use on the Docker network.
+      MCP_ALLOWED_HOSTS: mcp,${MCP_ALLOWED_HOSTS:-}
+      # Bearer token for GET /metrics; without one the endpoint answers 404.
+      MCP_METRICS_TOKEN: ${MCP_METRICS_TOKEN:-}
       MCP_CORS_ORIGINS: ${MCP_CORS_ORIGINS:-}
       MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:-}
       MCP_INTERNAL_TOKEN_NETWORKS: ${MCP_INTERNAL_TOKEN_NETWORKS:-}
@@ -477,6 +483,8 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
+    secrets:
+      - mcp-metrics-token
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:9090/-/healthy"]
       interval: 30s
@@ -486,6 +494,7 @@ services:
       start_interval: 5s
     networks:
       - aiq-net
+      - aiq-metrics
     deploy:
       resources:
         limits:
@@ -577,6 +586,11 @@ configs:
         expression:
           - evt.Meta.http_status == '401' && evt.Meta.http_path == '/mcp'
 
+secrets:
+  # Read by the aiquila-mcp job in monitoring/prometheus.yml.
+  mcp-metrics-token:
+    environment: MCP_METRICS_TOKEN
+
 volumes:
   mcp_state:
     name: aiq-full_mcp_state
@@ -609,3 +623,15 @@ networks:
   aiq-net:
     name: aiq-net
     driver: bridge
+  # Only Prometheus and Nextcloud. Nextcloud's /metrics is gated by client
+  # address, and aiq-net must not be on that list: Docker hands IPv6 visitors to
+  # Traefik with that network's gateway as their address, so everyone would be
+  # let in. The subnet is fixed because the CLI writes it into
+  # openmetrics_allowed_clients. internal: Nextcloud's way out stays aiq-net.
+  aiq-metrics:
+    name: aiq-metrics
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.250.0/28

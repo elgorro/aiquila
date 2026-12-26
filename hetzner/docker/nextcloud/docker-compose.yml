@@ -74,7 +74,10 @@ services:
       start_period: 10m
       start_interval: 10s
     networks:
-      - aiq-net
+      aiq-net:
+      aiq-metrics:
+        aliases:
+          - nc-metrics
     deploy:
       resources:
         limits:
@@ -394,6 +397,7 @@ services:
       start_interval: 5s
     networks:
       - aiq-net
+      - aiq-metrics
     deploy:
       resources:
         limits:
@@ -503,3 +507,15 @@ networks:
   aiq-net:
     name: aiq-net
     driver: bridge
+  # Only Prometheus and Nextcloud. Nextcloud's /metrics is gated by client
+  # address, and aiq-net must not be on that list: Docker hands IPv6 visitors to
+  # Traefik with that network's gateway as their address, so everyone would be
+  # let in. The subnet is fixed because the CLI writes it into
+  # openmetrics_allowed_clients. internal: Nextcloud's way out stays aiq-net.
+  aiq-metrics:
+    name: aiq-metrics
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.250.0/28

@@ -55,6 +55,8 @@ func rebuildOn(t *testing.T, d deployed, flags map[string]string) (*sshtest.Serv
 			return sshtest.Result{Output: d.compose}
 		case strings.HasPrefix(cmd, "docker ps -q --filter name=aiq-grafana") && d.grafana:
 			return sshtest.Result{Output: "abc123\n"}
+		case strings.Contains(cmd, ".State.Health.Status"):
+			return sshtest.Result{Output: "healthy\n"}
 		}
 		return sshtest.Result{}
 	}
@@ -101,10 +103,16 @@ func TestRebuildKeepsTheStackAndItsMonitoring(t *testing.T) {
 			if got, _ := ssh.ReadFile("/opt/aiquila/.env"); got != env {
 				t.Errorf("%s: rebuild changed a complete .env", stack)
 			}
-			cmds := ssh.Commands()
-			last := cmds[len(cmds)-1]
-			if strings.Contains(last, "--profile monitoring up -d") != monitoring {
-				t.Errorf("%s: monitoring was %v, last command = %q", stack, monitoring, last)
+			cmds := strings.Join(ssh.Commands(), "\n")
+			if strings.Contains(cmds, "--profile monitoring up -d") != monitoring {
+				t.Errorf("%s: monitoring was %v; commands:\n%s", stack, monitoring, cmds)
+			}
+			_, afterUp, _ := strings.Cut(cmds, "up -d")
+			if strings.Contains(afterUp, "openmetrics_allowed_clients aiquila-prometheus") != (monitoring && stack.HasNextcloud()) {
+				t.Errorf("%s: monitoring was %v; wrong /metrics allowlist step after the start:\n%s", stack, monitoring, afterUp)
+			}
+			if strings.Contains(afterUp, "restart prometheus") != monitoring {
+				t.Errorf("%s: monitoring was %v; a running Prometheus must reload its new config:\n%s", stack, monitoring, afterUp)
 			}
 			if _, err := ssh.ReadFile(prometheusConfigPath); (err == nil) != monitoring {
 				t.Errorf("%s: monitoring was %v, Prometheus config upload: %v", stack, monitoring, err)

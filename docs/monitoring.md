@@ -6,6 +6,9 @@ token spend and system health with Prometheus and Grafana.
 The MCP server exports its own request metrics in the same format; see
 [MCP server metrics](#mcp-server-metrics).
 
+Servers created with [`aiquila-hetzner`](hetzner/advanced.md#monitoring) and `--monitoring`
+scrape both without further setup. The steps below are for your own Prometheus.
+
 The metrics are served through Nextcloud's built-in `/metrics` endpoint
 (**Nextcloud 33+**). AIquila registers its exporters via `appinfo/info.xml`; no extra
 configuration is required once the app is installed.
@@ -47,6 +50,10 @@ or via OCC:
 php occ config:system:set openmetrics_allowed_clients 0 --value='127.0.0.0/16'
 php occ config:system:set openmetrics_allowed_clients 1 --value='10.0.0.0/24'
 ```
+
+Setting the list replaces the default, so keep the loopback ranges. Behind a reverse proxy in
+Docker, don't allow the network the proxy shares with Nextcloud: Docker can pass visitors on
+with an address from that network, which would make the metrics public.
 
 The endpoint is then reachable at:
 

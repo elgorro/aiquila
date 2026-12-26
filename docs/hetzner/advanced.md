@@ -39,8 +39,34 @@ to any of the three stacks. Grafana's address depends on the stack:
 
 Sign in as `admin` with the generated `GRAFANA_PASSWORD` from `/opt/aiquila/.env`.
 Prometheus is not published; add it to Grafana as a data source with the URL
-`http://prometheus:9090`. It scrapes the host, the containers and CrowdSec. The metrics
-AIquila itself exports are on [Monitoring](../monitoring.md).
+`http://prometheus:9090`. It scrapes:
+
+| Job | Target | Stacks | Interval |
+|---|---|---|---|
+| `node`, `cadvisor`, `crowdsec` | the host, the containers, CrowdSec | all | 60 s |
+| `aiquila-mcp` | the MCP server's `/metrics` | `mcp`, `full` | 60 s |
+| `nextcloud-aiquila` | Nextcloud's `/metrics` | `nextcloud`, `full` | 120 s |
+
+The two AIquila jobs add a `stack` label with the stack's name. Their series and example
+queries are on [Monitoring](../monitoring.md).
+
+The CLI sets up the access both need:
+
+- **MCP server:** a generated `MCP_METRICS_TOKEN` in `.env`, which Prometheus sends as a
+  bearer token.
+- **Nextcloud:** the entry `aiquila-prometheus` in `openmetrics_allowed_clients`. It allows
+  only `172.31.250.0/28`, the `aiq-metrics` network that holds just Prometheus and
+  Nextcloud. Don't add the range of `aiq-net`: visitors can reach Nextcloud with an address
+  from it, so the metrics would become public.
+
+If `create` or `rebuild` warns that Prometheus cannot read Nextcloud's `/metrics`, check that
+list (a `403` means the address is not allowed):
+
+```bash
+cd /opt/aiquila
+docker compose exec -u www-data nc php occ config:system:get openmetrics_allowed_clients
+docker compose exec prometheus wget -qO /dev/null http://nc-metrics/metrics
+```
 
 The four services may use up to 1.2 GB of memory together. The default server
 type has room for them on every stack.
@@ -53,7 +79,8 @@ aiquila-hetzner rebuild --name <server> --ssh-key <key> --monitoring=false   # k
 ```
 
 The `mcp` stack also needs `--domain` and `--nc-url`. `deploy` and `upgrade` include
-monitoring when it is running.
+monitoring when it is running, but only `rebuild` replaces `monitoring/prometheus.yml`. Run it
+once on a server whose monitoring is older than the AIquila jobs.
 
 ### Container health
 
@@ -373,6 +400,7 @@ and what to expect from `rebuild`.
 | `ACME_EMAIL` | `--acme-email` | Let's Encrypt notifications |
 | `CROWDSEC_BOUNCER_KEY` | auto 64-char hex | CrowdSec bouncer API key |
 | `GRAFANA_PASSWORD` | auto 32-char hex | Grafana admin password |
+| `MCP_METRICS_TOKEN` | auto 64-char hex | Bearer token for the MCP server's `/metrics`, sent by Prometheus |
 | `LOG_LEVEL` | static `info` | Pino log level (`trace`/`debug`/`info`/`warn`/`error`) |
 
 The compose file also passes these server options through when you add them to
@@ -380,7 +408,8 @@ The compose file also passes these server options through when you add them to
 `MCP_LAZY_AUTH`, `MCP_TOOLS`, `MCP_FACE_TOOLS_ENABLED`, `MCP_OCC_ALLOWLIST`, `MCP_MAX_FILE_SIZE`,
 `MCP_LOCALE`, `MCP_ALLOWED_HOSTS`, `MCP_CORS_ORIGINS` and the OpenBao variables. The full stack also
 passes through `MCP_INTERNAL_TOKEN` and `MCP_INTERNAL_TOKEN_NETWORKS`. An empty value
-means the server default. See the [environment variable reference](../dev/mcp-server-architecture.md#environment-variables)
+means the server default. The compose files always add `mcp` to `MCP_ALLOWED_HOSTS`, the
+name containers reach the server by. See the [environment variable reference](../dev/mcp-server-architecture.md#environment-variables)
 for what each one does.
 Two server options are pinned in the compose file rather than read from `.env`:
 `MCP_AUTH_STATE_DIR`, because the OAuth state has to stay on the volume mounted at
@@ -438,8 +467,8 @@ This workflow is appropriate for: `LOG_LEVEL`, Nextcloud credentials (`NEXTCLOUD
 - On the Nextcloud and full stacks only `ACME_EMAIL` does.
 - A key the file lacks is added, with a generated value for a secret.
 - The generated secrets are kept: `MCP_AUTH_SECRET`, `MCP_CREDENTIAL_KEY`,
-  `MCP_REGISTRATION_TOKEN`, `CROWDSEC_BOUNCER_KEY` and `GRAFANA_PASSWORD`. Signed-in users
-  stay signed in. An empty `MCP_REGISTRATION_TOKEN` stays empty, so open registration stays
+  `MCP_REGISTRATION_TOKEN`, `CROWDSEC_BOUNCER_KEY`, `GRAFANA_PASSWORD` and
+  `MCP_METRICS_TOKEN`. Signed-in users stay signed in. An empty `MCP_REGISTRATION_TOKEN` stays empty, so open registration stays
   open.
 
 The output names the secrets it kept, rotated and generated, and the keys it added. It
@@ -456,6 +485,8 @@ register with the old token need the new one. It never rotates the others:
 - `CROWDSEC_BOUNCER_KEY` and `GRAFANA_PASSWORD` are stored in the `crowdsec_db` and
   `grafana_data` volumes when the stack first starts. A new value in `.env` alone would no
   longer match. To change them, follow the steps below.
+- `MCP_METRICS_TOKEN` only opens the metrics. To change it, edit `.env` and run
+  `docker compose --profile monitoring up -d --force-recreate mcp prometheus`.
 
 ### Variables requiring extra care
 

@@ -1,6 +1,7 @@
 package upgrade
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,7 +53,8 @@ func TestEnvFileKeepsLinesAndAppends(t *testing.T) {
 	}
 }
 
-// A 0.4.x .env: what GenerateFull rendered before MCP_CREDENTIAL_KEY existed.
+// A 0.4.x .env: what GenerateFull rendered before MCP_CREDENTIAL_KEY and
+// MCP_METRICS_TOKEN existed.
 func old04FullEnv(t *testing.T) string {
 	e, err := config.GenerateFull("nc.example.com", "mcp.example.com", "admin", "pw", "aiquila-mcp", "app", "")
 	if err != nil {
@@ -60,7 +62,7 @@ func old04FullEnv(t *testing.T) string {
 	}
 	var keep []string
 	for _, l := range strings.Split(e.Render(), "\n") {
-		if !strings.HasPrefix(l, "MCP_CREDENTIAL_KEY=") {
+		if !strings.HasPrefix(l, "MCP_CREDENTIAL_KEY=") && !strings.HasPrefix(l, "MCP_METRICS_TOKEN=") {
 			keep = append(keep, l)
 		}
 	}
@@ -74,7 +76,7 @@ func TestMigrateEnvAddsTheCredentialKeyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Added) != 1 || m.Added[0] != "MCP_CREDENTIAL_KEY" {
+	if !slices.Equal(m.Added, []string{"MCP_CREDENTIAL_KEY", "MCP_METRICS_TOKEN"}) {
 		t.Fatalf("Added = %v", m.Added)
 	}
 	if k := ParseEnv(m.Env).Get("MCP_CREDENTIAL_KEY"); len(k) != 128 {
@@ -99,7 +101,7 @@ func TestMigrateEnvKeepsAnExistingKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Added) != 0 || ParseEnv(m.Env).Get("MCP_CREDENTIAL_KEY") != strings.Repeat("ab", 64) {
+	if slices.Contains(m.Added, "MCP_CREDENTIAL_KEY") || ParseEnv(m.Env).Get("MCP_CREDENTIAL_KEY") != strings.Repeat("ab", 64) {
 		t.Errorf("an existing credential key was replaced (added %v)", m.Added)
 	}
 }
@@ -211,6 +213,85 @@ func TestEveryRouterHasItsOwnFailOpenBouncer(t *testing.T) {
 		}
 		if !strings.Contains(Files(s).CrowdSec, "force_inotify: true") {
 			t.Errorf("%s: CrowdSec would miss a log file created after its start", s)
+		}
+	}
+}
+
+// A scrape job works only if several files agree: the token is mounted where
+// the job reads it, the target is a name the service accepts, and Nextcloud is
+// reached over the one network its allowlist names.
+func TestPrometheusScrapesWhatTheStackRuns(t *testing.T) {
+	for _, s := range []Stack{StackMCP, StackNextcloud, StackFull} {
+		var prom struct {
+			Jobs []struct {
+				Name          string `yaml:"job_name"`
+				Authorization struct {
+					File string `yaml:"credentials_file"`
+				} `yaml:"authorization"`
+				Static []struct {
+					Targets []string          `yaml:"targets"`
+					Labels  map[string]string `yaml:"labels"`
+				} `yaml:"static_configs"`
+			} `yaml:"scrape_configs"`
+		}
+		if err := yaml.Unmarshal([]byte(Files(s).Prometheus), &prom); err != nil {
+			t.Fatal(err)
+		}
+		targets := map[string]string{}
+		for _, j := range prom.Jobs {
+			targets[j.Name] = j.Static[0].Targets[0]
+			if app := j.Name == "aiquila-mcp" || j.Name == "nextcloud-aiquila"; app && j.Static[0].Labels["stack"] != string(s) {
+				t.Errorf("%s/%s: stack label = %q", s, j.Name, j.Static[0].Labels["stack"])
+			}
+			if j.Name == "aiquila-mcp" && j.Authorization.File != "/run/secrets/mcp-metrics-token" {
+				t.Errorf("%s: token file = %q", s, j.Authorization.File)
+			}
+		}
+		if (targets["aiquila-mcp"] == "mcp:3339") != s.HasMCP() || (targets["nextcloud-aiquila"] == "nc-metrics:80") != s.HasNextcloud() {
+			t.Errorf("%s: targets = %v", s, targets)
+		}
+
+		var compose struct {
+			Services map[string]struct {
+				Environment yaml.Node `yaml:"environment"`
+				Networks    yaml.Node `yaml:"networks"`
+				Secrets     []string  `yaml:"secrets"`
+			} `yaml:"services"`
+			Secrets map[string]struct {
+				Environment string `yaml:"environment"`
+			} `yaml:"secrets"`
+			Networks map[string]struct {
+				Internal bool `yaml:"internal"`
+			} `yaml:"networks"`
+		}
+		if err := yaml.Unmarshal([]byte(Template(s)), &compose); err != nil {
+			t.Fatal(err)
+		}
+		if s.HasMCP() {
+			var env map[string]string
+			mcp := compose.Services["mcp"]
+			if err := mcp.Environment.Decode(&env); err != nil {
+				t.Fatal(err)
+			}
+			if env["MCP_METRICS_TOKEN"] != "${MCP_METRICS_TOKEN:-}" || !strings.HasPrefix(env["MCP_ALLOWED_HOSTS"], "mcp,") {
+				t.Errorf("%s: the MCP server would refuse the scrape: %v", s, env)
+			}
+			if !slices.Equal(compose.Services["prometheus"].Secrets, []string{"mcp-metrics-token"}) || compose.Secrets["mcp-metrics-token"].Environment != "MCP_METRICS_TOKEN" {
+				t.Errorf("%s: Prometheus does not get the token", s)
+			}
+		}
+		// Traefik on this network would let every visitor read the metrics.
+		for name, svc := range compose.Services {
+			on := false
+			for _, n := range svc.Networks.Content {
+				on = on || n.Value == "aiq-metrics"
+			}
+			if want := s.HasNextcloud() && (name == "nc" || name == "prometheus"); on != want {
+				t.Errorf("%s/%s: on aiq-metrics = %v, want %v", s, name, on, want)
+			}
+		}
+		if s.HasNextcloud() && !compose.Networks["aiq-metrics"].Internal {
+			t.Errorf("%s: aiq-metrics is not internal", s)
 		}
 	}
 }

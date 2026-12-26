@@ -43,13 +43,38 @@ func TestSetupScriptAppliesTheSettingsWhenACompanionAppIsMissing(t *testing.T) {
 			t.Errorf("setup did not run %q; calls:\n%s", want, all)
 		}
 	}
-	if strings.Contains(all, "metrics") {
+	if strings.Contains(all, "app:enable metrics") || strings.Contains(all, "app:install metrics") {
 		t.Error("setup enables a metrics app, which Nextcloud does not have")
 	}
 }
 
+// Setting the list replaces Nextcloud's loopback default, and a second run must
+// leave an admin's own entries alone.
+func TestSetupScriptAllowsPrometheusToReadTheMetrics(t *testing.T) {
+	own := `openmetrics_allowed_clients aiquila-prometheus --value=` + metricsSubnet
+	for name, c := range map[string]struct {
+		fail     []string
+		loopback bool
+	}{
+		"no list yet":   {[]string{"config:system:get openmetrics_allowed_clients"}, true},
+		"existing list": {nil, false},
+	} {
+		calls, err := runSetupScript(t, c.fail...)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		all := strings.Join(calls, "\n")
+		if !strings.Contains(all, own) {
+			t.Errorf("%s: Prometheus is not allowed; calls:\n%s", name, all)
+		}
+		if strings.Contains(all, "openmetrics_allowed_clients 0 --value=127.0.0.0/16") != c.loopback || strings.Contains(all, "openmetrics_allowed_clients 1 --value=::1/128") != c.loopback {
+			t.Errorf("%s: loopback written = %v, want %v; calls:\n%s", name, !c.loopback, c.loopback, all)
+		}
+	}
+}
+
 func TestSetupScriptStopsWhenARequiredStepFails(t *testing.T) {
-	for _, f := range []string{"app:install aiquila", "trusted_proxies", "background:cron"} {
+	for _, f := range []string{"app:install aiquila", "trusted_proxies", "background:cron", "aiquila-prometheus"} {
 		if _, err := runSetupScript(t, f); err == nil {
 			t.Errorf("setup went on after %q failed", f)
 		}
@@ -99,9 +124,10 @@ func provisionWithFakes(t *testing.T, stack string, monitoring bool) (*sshtest.S
 func TestCreateStartsMonitoringOnTheNextcloudStacks(t *testing.T) {
 	for stack, grafana := range map[string]string{"nextcloud": "https://cloud.example.com/grafana", "full": "https://mcp.example.com/grafana"} {
 		ssh, out := provisionWithFakes(t, stack, true)
-		cmds := ssh.Commands()
-		if last := cmds[len(cmds)-1]; !strings.Contains(last, "--profile monitoring up -d node-exporter cadvisor prometheus grafana") {
-			t.Errorf("%s: last command = %q", stack, last)
+		cmds := strings.Join(ssh.Commands(), "\n")
+		_, afterUp, up := strings.Cut(cmds, "--profile monitoring up -d node-exporter cadvisor prometheus grafana")
+		if !up || !strings.Contains(afterUp, "http://nc-metrics/metrics") {
+			t.Errorf("%s: monitoring not started and checked; commands:\n%s", stack, cmds)
 		}
 		if _, err := ssh.ReadFile(prometheusConfigPath); err != nil {
 			t.Errorf("%s: no Prometheus config uploaded", stack)
@@ -151,6 +177,14 @@ func TestCreateDefaultsTheServerTypePerStack(t *testing.T) {
 		}
 		if !strings.Contains(out, "("+c.want+", fedora-44, ") {
 			t.Errorf("%s --type %q: plan lacks %s:\n%s", c.stack, c.flag, c.want, out[:min(len(out), 400)])
+		}
+	}
+}
+
+func TestTheAllowedSubnetIsTheComposeFilesNetwork(t *testing.T) {
+	for _, s := range []upgrade.Stack{upgrade.StackNextcloud, upgrade.StackFull} {
+		if !strings.Contains(upgrade.Template(s), "- subnet: "+metricsSubnet+"\n") {
+			t.Errorf("%s: aiq-metrics does not use %s", s, metricsSubnet)
 		}
 	}
 }

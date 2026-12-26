@@ -332,6 +332,19 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("docker compose restart: %w", err)
 	}
 	fmt.Print(out)
+	if wasMonitoring && monitoring {
+		// Compose does not notice a changed prometheus.yml.
+		if out, err := provision.RunCommand(sshClient, "cd /opt/aiquila && docker compose --profile monitoring restart prometheus 2>&1"); err != nil {
+			fmt.Fprintln(os.Stderr, out)
+			return fmt.Errorf("restart prometheus: %w", err)
+		}
+	}
+	if monitoring && stack.HasNextcloud() {
+		if err := allowMetrics(sshClient); err != nil {
+			return err
+		}
+		checkMetrics(sshClient)
+	}
 
 	// ── 11. Summary ────────────────────────────────────────────────────────
 	cur := upgrade.ParseEnv(env.content)

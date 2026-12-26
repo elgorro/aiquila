@@ -23,6 +23,9 @@ Checks are in `CONTRIBUTING.md#hetzner-cli`; user docs in `docs/hetzner/`.
   `aiq-traefik`, `aiq-crowdsec`, …). Keep the prefix for new services.
 - The domain flag is `--mcp-domain`; Nextcloud's is `--nc-domain`. The MCP server and
   Nextcloud always get separate subdomains.
+- Prometheus reads Nextcloud's `/metrics` over the network `aiq-metrics`. Its subnet is in both
+  compose files and in `metricsSubnet` (`monitoring.go`). Keep Traefik off it: see
+  `docs/hetzner/advanced.md#monitoring`.
 
 ## Nextcloud version
 

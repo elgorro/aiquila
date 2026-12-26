@@ -13,3 +13,15 @@ scrape_configs:
   - job_name: crowdsec
     static_configs:
       - targets: ["crowdsec:6060"]
+
+  # Nextcloud's /metrics, with AIquila's nextcloud_aiquila_* series. nc-metrics
+  # is Nextcloud on the aiq-metrics network, the one it allows (403 otherwise).
+  # Every scrape queries the database, so it runs less often. Prometheus treats
+  # a series as gone after 5 minutes, so keep the interval well below that.
+  - job_name: nextcloud-aiquila
+    scrape_interval: 120s
+    scrape_timeout: 30s
+    static_configs:
+      - targets: ["nc-metrics:80"]
+        labels:
+          stack: nextcloud
