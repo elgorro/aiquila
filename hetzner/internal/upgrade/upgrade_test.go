@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/elgorro/aiquila/hetzner/internal/config"
+	"gopkg.in/yaml.v3"
 )
 
 func TestDetectStack(t *testing.T) {
@@ -173,6 +174,43 @@ func TestEveryStackShipsTheMonitoringProfile(t *testing.T) {
 		}
 		if f := Files(s); !strings.Contains(f.Prometheus, "node-exporter:9100") || !strings.Contains(f.TraefikConfig("ops@example.com"), "ops@example.com") {
 			t.Errorf("%s: incomplete configuration files", s)
+		}
+	}
+}
+
+// Traefik ignores the labels of an unhealthy container, so every routed
+// container needs a CrowdSec middleware of its own. The plugin lets everything
+// through unless it is enabled, and by default blocks everyone when CrowdSec
+// is down: stream mode with updatemaxfailure=-1 lets requests pass then.
+func TestEveryRouterHasItsOwnFailOpenBouncer(t *testing.T) {
+	for _, s := range []Stack{StackMCP, StackNextcloud, StackFull} {
+		var doc struct {
+			Services map[string]struct {
+				Labels []string `yaml:"labels"`
+			} `yaml:"services"`
+		}
+		if err := yaml.Unmarshal([]byte(Template(s)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		for name, svc := range doc.Services {
+			if len(svc.Labels) == 0 {
+				continue
+			}
+			all := strings.Join(svc.Labels, "\n") + "\n"
+			if !strings.Contains(all, "traefik.http.routers."+name+".middlewares=crowdsec-"+name+"@docker") {
+				t.Errorf("%s/%s: the router does not use its own bouncer", s, name)
+			}
+			for _, o := range []string{"enabled=true", "crowdsecmode=stream", "updatemaxfailure=-1", "crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"} {
+				if !strings.Contains(all, "traefik.http.middlewares.crowdsec-"+name+".plugin.crowdsec-bouncer-traefik-plugin."+o+"\n") {
+					t.Errorf("%s/%s: the bouncer lacks %s", s, name, o)
+				}
+			}
+		}
+		if s.HasMCP() != strings.Contains(Template(s), "aiquila/mcp-whitelist") || s.HasNextcloud() != strings.Contains(Template(s), "PARSERS: crowdsecurity/nextcloud-whitelist") {
+			t.Errorf("%s: wrong CrowdSec whitelists", s)
+		}
+		if !strings.Contains(Files(s).CrowdSec, "force_inotify: true") {
+			t.Errorf("%s: CrowdSec would miss a log file created after its start", s)
 		}
 	}
 }

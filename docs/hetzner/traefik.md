@@ -71,23 +71,23 @@ providers:
 
 | Router | Rule | Backend | Middlewares |
 |--------|------|---------|-------------|
-| `mcp` | `Host(MCP_DOMAIN)` | `aiq-mcp:3339` | `crowdsec` |
-| `grafana` *(monitoring profile)* | `Host(MCP_DOMAIN) && PathPrefix(/grafana)` | `aiq-grafana:3000` | — |
+| `mcp` | `Host(MCP_DOMAIN)` | `aiq-mcp:3339` | `crowdsec-mcp` |
+| `grafana` *(monitoring profile)* | `Host(MCP_DOMAIN) && PathPrefix(/grafana)` | `aiq-grafana:3000` | `crowdsec-grafana` |
 
 ### Nextcloud stack
 
 | Router | Rule | Backend | Middlewares |
 |--------|------|---------|-------------|
-| `nc` | `Host(NC_DOMAIN)` | `aiq-nc:80` | `crowdsec`, `nc-headers` |
-| `grafana` *(monitoring profile)* | `Host(NC_DOMAIN) && PathPrefix(/grafana)` | `aiq-grafana:3000` | — |
+| `nc` | `Host(NC_DOMAIN)` | `aiq-nc:80` | `crowdsec-nc`, `nc-headers` |
+| `grafana` *(monitoring profile)* | `Host(NC_DOMAIN) && PathPrefix(/grafana)` | `aiq-grafana:3000` | `crowdsec-grafana` |
 
 ### Full stack
 
 | Router | Rule | Backend | Middlewares |
 |--------|------|---------|-------------|
-| `nc` | `Host(NC_DOMAIN)` | `aiq-nc:80` | `crowdsec`, `nc-headers` |
-| `mcp` | `Host(MCP_DOMAIN)` | `aiq-mcp:3339` | `crowdsec` |
-| `grafana` *(monitoring profile)* | `Host(MCP_DOMAIN) && PathPrefix(/grafana)` | `aiq-grafana:3000` | — |
+| `nc` | `Host(NC_DOMAIN)` | `aiq-nc:80` | `crowdsec-nc`, `nc-headers` |
+| `mcp` | `Host(MCP_DOMAIN)` | `aiq-mcp:3339` | `crowdsec-mcp` |
+| `grafana` *(monitoring profile)* | `Host(MCP_DOMAIN) && PathPrefix(/grafana)` | `aiq-grafana:3000` | `crowdsec-grafana` |
 
 **`nc-headers` middleware** adds Nextcloud-recommended security headers:
 
@@ -115,17 +115,21 @@ experimental:
       version: v1.3.5
 ```
 
-The plugin is wired up as the `crowdsec` middleware via Docker labels on the backend
-container:
+Every routed container defines its own middleware in its Docker labels, for example
+`crowdsec-mcp`. Traefik ignores the labels of an unhealthy container, so a shared middleware
+would take the other routes down with it:
 
 ```yaml
-- "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
-- "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
-- "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
+- "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.enabled=true"
+- "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.crowdsecmode=stream"
+- "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.updateintervalseconds=15"
+- "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.updatemaxfailure=-1"
+- "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
 ```
 
-On every incoming request the plugin queries `http://crowdsec:8080/api/v1/decisions`.
-If the source IP is banned, the request receives a **403** before reaching the backend.
+The plugin fetches the ban list from CrowdSec every 15 seconds. A banned source IP receives a
+**403** before the request reaches the backend. When CrowdSec does not answer, requests pass
+(`updatemaxfailure=-1`), so an outage there does not take the server offline.
 
 See [crowdsec.md](crowdsec.md) for details on how decisions are made and how to manage
 bans.

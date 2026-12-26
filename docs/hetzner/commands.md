@@ -182,11 +182,15 @@ Over SSH it:
    be generated stops the upgrade before anything changes.
 5. **Updates** only the components: the AIquila app from the release's `aiquila.tar.gz`
    (old copy moved outside the webroot, put back if `occ upgrade` fails), then
-   `docker compose up -d mcp`. Every compose call includes the monitoring profile when it
+   `docker compose up -d --no-deps mcp`. Every compose call includes the monitoring profile when it
    is running, and none uses `--remove-orphans`. With `--images`, the running services whose
    image moves are then recreated with `docker compose up -d --no-deps <service>…`.
    Nothing else is recreated; other compose changes apply when you next recreate those
    services yourself.
+   The first upgrade to a release that enforces CrowdSec's bans also reloads the `crowdsec`
+   container, so its [whitelists](crowdsec.md#whitelists) apply before the MCP server enforces
+   anything. Nextcloud and Grafana start enforcing bans when you recreate them, for example
+   with `deploy`.
 6. **Verifies**: the MCP healthcheck, both versions, no pending Nextcloud upgrade, an MCP
    smoke test (`server/discover`, `tools/list`) from inside the container, and that every
    recreated service is running and healthy within 10 minutes (see

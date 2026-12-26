@@ -472,7 +472,10 @@ Some variables cannot be changed by simply editing `.env` and restarting:
   After changing the value in `.env`, re-register the bouncer:
   ```bash
   docker compose exec crowdsec cscli bouncers add traefik-bouncer --key <new-key>
+  docker compose up -d && docker compose restart traefik
   ```
+  Traefik keeps using the old key until it restarts. With a wrong key it gets no bans and
+  lets every request pass.
 
 - **`GRAFANA_PASSWORD`** — Grafana applies it only when it creates the admin account on
   first start; after that the password lives in the `grafana_data` volume. Change both:

@@ -42,15 +42,21 @@ services:
       - "traefik.http.routers.nc.rule=Host(`${NC_DOMAIN}`)"
       - "traefik.http.routers.nc.entrypoints=websecure"
       - "traefik.http.routers.nc.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.nc.middlewares=crowdsec@docker,nc-headers@docker"
+      - "traefik.http.routers.nc.middlewares=crowdsec-nc@docker,nc-headers@docker"
       - "traefik.http.services.nc.loadbalancer.server.port=80"
       # Security / Nextcloud-recommended headers
       - "traefik.http.middlewares.nc-headers.headers.stsSeconds=15552000"
       - "traefik.http.middlewares.nc-headers.headers.stsIncludeSubdomains=true"
-      # CrowdSec bouncer middleware
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
+      # CrowdSec bouncer, one per route: Traefik drops the labels of an unhealthy
+      # container, so a shared one would take the other routes down with it.
+      # stream + updatemaxfailure=-1: when CrowdSec is down, requests pass.
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.enabled=true"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdsecmode=stream"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.updateintervalseconds=15"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.updatemaxfailure=-1"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
     volumes:
       - nc_data:/var/www/html
     # No request-size middleware in Traefik: its buffering middleware also
@@ -260,6 +266,9 @@ services:
     restart: unless-stopped
     environment:
       COLLECTIONS: crowdsecurity/traefik
+      # Keeps Nextcloud clients from being banned for the 404s and bulk requests
+      # that syncing and previews cause.
+      PARSERS: crowdsecurity/nextcloud-whitelist
       BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?Set CROWDSEC_BOUNCER_KEY in .env}
     volumes:
       - crowdsec_db:/var/lib/crowdsec/data
@@ -413,7 +422,18 @@ services:
       - "traefik.http.routers.grafana.rule=Host(`${NC_DOMAIN}`) && PathPrefix(`/grafana`)"
       - "traefik.http.routers.grafana.entrypoints=websecure"
       - "traefik.http.routers.grafana.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.grafana.middlewares=crowdsec-grafana@docker"
       - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+      # CrowdSec bouncer, one per route: Traefik drops the labels of an unhealthy
+      # container, so a shared one would take the other routes down with it.
+      # stream + updatemaxfailure=-1: when CrowdSec is down, requests pass.
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.enabled=true"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdsecmode=stream"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.updateintervalseconds=15"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.updatemaxfailure=-1"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
     volumes:
       - grafana_data:/var/lib/grafana
     healthcheck:

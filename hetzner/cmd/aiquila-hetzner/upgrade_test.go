@@ -85,7 +85,7 @@ func TestRollbackKeepsTheStateTheNewVersionNeverTouched(t *testing.T) {
 	if strings.Contains(out, "-delete") || strings.Contains(out, "mcp-state.tar.gz") {
 		t.Errorf("rollback touches untouched state:\n%s", out)
 	}
-	if !strings.Contains(out, "up -d mcp") {
+	if !strings.Contains(out, "up -d --no-deps mcp") {
 		t.Errorf("rollback does not restart mcp on the restored .env:\n%s", out)
 	}
 }

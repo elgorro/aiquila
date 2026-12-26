@@ -43,15 +43,21 @@ services:
       - "traefik.http.routers.nc.rule=Host(`${NC_DOMAIN}`)"
       - "traefik.http.routers.nc.entrypoints=websecure"
       - "traefik.http.routers.nc.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.nc.middlewares=crowdsec@docker,nc-headers@docker"
+      - "traefik.http.routers.nc.middlewares=crowdsec-nc@docker,nc-headers@docker"
       - "traefik.http.services.nc.loadbalancer.server.port=80"
       # Security / Nextcloud-recommended headers
       - "traefik.http.middlewares.nc-headers.headers.stsSeconds=15552000"
       - "traefik.http.middlewares.nc-headers.headers.stsIncludeSubdomains=true"
-      # CrowdSec bouncer middleware — defined once, referenced by all routers
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
-      - "traefik.http.middlewares.crowdsec.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
+      # CrowdSec bouncer, one per route: Traefik drops the labels of an unhealthy
+      # container, so a shared one would take the other routes down with it.
+      # stream + updatemaxfailure=-1: when CrowdSec is down, requests pass.
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.enabled=true"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdsecmode=stream"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.updateintervalseconds=15"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.updatemaxfailure=-1"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
+      - "traefik.http.middlewares.crowdsec-nc.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
     volumes:
       - nc_data:/var/www/html
     # No request-size middleware in Traefik: its buffering middleware also
@@ -235,8 +241,18 @@ services:
       - "traefik.http.routers.mcp.rule=Host(`${MCP_DOMAIN}`)"
       - "traefik.http.routers.mcp.entrypoints=websecure"
       - "traefik.http.routers.mcp.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.mcp.middlewares=crowdsec@docker"
+      - "traefik.http.routers.mcp.middlewares=crowdsec-mcp@docker"
       - "traefik.http.services.mcp.loadbalancer.server.port=${MCP_PORT:-3339}"
+      # CrowdSec bouncer, one per route: Traefik drops the labels of an unhealthy
+      # container, so a shared one would take the other routes down with it.
+      # stream + updatemaxfailure=-1: when CrowdSec is down, requests pass.
+      - "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.enabled=true"
+      - "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.crowdsecmode=stream"
+      - "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.updateintervalseconds=15"
+      - "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.updatemaxfailure=-1"
+      - "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
+      - "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
+      - "traefik.http.middlewares.crowdsec-mcp.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
     networks:
       - aiq-net
     deploy:
@@ -339,6 +355,9 @@ services:
     restart: unless-stopped
     environment:
       COLLECTIONS: crowdsecurity/traefik
+      # Keeps Nextcloud clients from being banned for the 404s and bulk requests
+      # that syncing and previews cause.
+      PARSERS: crowdsecurity/nextcloud-whitelist
       BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?Set CROWDSEC_BOUNCER_KEY in .env}
     volumes:
       - crowdsec_db:/var/lib/crowdsec/data
@@ -347,6 +366,9 @@ services:
       # read-only acquis.d (#1199).
       - ./crowdsec/acquis.yml:/etc/crowdsec/acquis.d/acquis.yml:ro
       - logs:/logs:ro
+    configs:
+      - source: crowdsec-mcp-whitelist
+        target: /etc/crowdsec/parsers/s02-enrich/aiquila-mcp-whitelist.yaml
     healthcheck:
       # Healthy once the local API answers. The first boot installs the hub
       # collections before the API starts, hence the long start period.
@@ -492,7 +514,18 @@ services:
       - "traefik.http.routers.grafana.rule=Host(`${MCP_DOMAIN}`) && PathPrefix(`/grafana`)"
       - "traefik.http.routers.grafana.entrypoints=websecure"
       - "traefik.http.routers.grafana.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.grafana.middlewares=crowdsec-grafana@docker"
       - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+      # CrowdSec bouncer, one per route: Traefik drops the labels of an unhealthy
+      # container, so a shared one would take the other routes down with it.
+      # stream + updatemaxfailure=-1: when CrowdSec is down, requests pass.
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.enabled=true"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdsecmode=stream"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.updateintervalseconds=15"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.updatemaxfailure=-1"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapikey=${CROWDSEC_BOUNCER_KEY}"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapischeme=http"
+      - "traefik.http.middlewares.crowdsec-grafana.plugin.crowdsec-bouncer-traefik-plugin.crowdseclapihost=crowdsec:8080"
     volumes:
       - grafana_data:/var/lib/grafana
     healthcheck:
@@ -531,6 +564,18 @@ configs:
       display_errors = Off
       display_startup_errors = Off
       log_errors = On
+  # A request to /mcp without a valid token gets a 401 that starts the sign-in.
+  # Clients such as Claude.ai share their addresses, so a few users connecting at
+  # once would look like a brute-force attack and get the address banned.
+  crowdsec-mcp-whitelist:
+    content: |
+      name: aiquila/mcp-whitelist
+      description: "401 answers of the MCP endpoint are part of the OAuth sign-in"
+      filter: "evt.Meta.service == 'http' && evt.Meta.log_type == 'http_access-log'"
+      whitelist:
+        reason: "MCP sign-in"
+        expression:
+          - evt.Meta.http_status == '401' && evt.Meta.http_path == '/mcp'
 
 volumes:
   mcp_state:

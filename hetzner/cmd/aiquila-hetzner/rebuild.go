@@ -313,6 +313,14 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 			return err
 		}
 	}
+	if turnsOnBouncer(oldCompose, compose) && strings.TrimSpace(oldCompose) != "" {
+		fmt.Println("\n── CrowdSec: its bans now block requests; before, they were only recorded")
+		if err := prepareBouncer(func(c string) (string, error) {
+			return provision.RunCommand(sshClient, "cd /opt/aiquila && "+c)
+		}); err != nil {
+			return err
+		}
+	}
 	fmt.Println("\n── Restarting Docker services")
 	composeCmd := "cd /opt/aiquila && docker compose pull && docker compose up -d --remove-orphans 2>&1"
 	if monitoring {
