@@ -711,17 +711,25 @@ With `all (fallback)`, fix the detection error, or set
 [categories](upstream-apis.md)), so you are not debugging two problems at once.
 
 **If the server registered tools, the empty list comes from Claude.ai.** Claude.ai fetches
-the tool list and caches it, and that cache can stay empty or out of date even though the
-server returns the current list. Try these in order:
+the tool list and caches it [for up to about six
+hours](https://claude.com/docs/connectors/building/files#test-in-claude-code), and that cache
+can stay empty or out of date even though the server returns the current list. Try these in
+order:
 
-1. In Claude.ai, open **Customize** → **Connectors**, select the connector and refresh its
-   tools, or disconnect it and connect again.
-2. If the list stays empty, remove the connector and add it again with the same URL. Don't
+1. If the connector is connected but Claude says in a chat that it has no tools, turn the
+   connector off and on in that chat's tools menu and ask again. This is a [known Claude.ai
+   issue](https://github.com/anthropics/claude-ai-mcp/issues/1264), and the server receives
+   no request while it happens.
+2. In Claude.ai, open **Customize** → **Connectors**, select the connector and choose
+   **Refresh tools list** from its three-dot menu, then start a new chat. A chat that is
+   already open can keep the old list. If that doesn't help, disconnect the connector and
+   connect it again.
+3. If the list stays empty, remove the connector and add it again with the same URL. Don't
    add a query parameter to the URL to force a fresh connector. AIquila's protected resource
    metadata names the endpoint without a query, and RFC 9728 §3.3 requires the client to
    reject metadata whose `resource` differs from the URL it used. The token endpoint also
    refuses a `resource` carrying that query (RFC 8707 §2), so sign-in fails.
-3. If you set `MCP_LAZY_AUTH=true`, remove it and restart. Every request then needs a
+4. If you set `MCP_LAZY_AUTH=true`, remove it and restart. Every request then needs a
    token, so Claude.ai has to finish sign-in before it lists tools. This rules out lazy
    authentication as the cause.
 
@@ -729,7 +737,8 @@ server returns the current list. Try these in order:
 connect. If `initialize` or `server/discover` arrives but no `tools/list` follows, the
 request never left Claude.ai. Report it on
 [`anthropics/claude-ai-mcp`](https://github.com/anthropics/claude-ai-mcp/issues) with your
-server URL, UTC timestamps from your access log and, if Claude.ai showed an error page, the
+server URL, UTC timestamps and the status codes your reverse proxy logged after `initialize`
+and, if Claude.ai showed an error page, the
 `ofid_…` reference ID from its URL (`…/settings/connectors?step=start_error&flow_id=ofid_…`).
 That ID is what lets Anthropic trace the attempt.
 
