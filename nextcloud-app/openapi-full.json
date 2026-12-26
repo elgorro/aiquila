@@ -668,6 +668,31 @@
                     }
                 }
             },
+            "HealthCheck": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "status",
+                    "message"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "success",
+                            "info",
+                            "warning",
+                            "error"
+                        ]
+                    },
+                    "message": {
+                        "type": "string"
+                    }
+                }
+            },
             "ModelPrice": {
                 "type": "object",
                 "required": [
@@ -15752,6 +15777,99 @@
                 }
             }
         },
+        "/index.php/apps/aiquila/api/admin/health": {
+            "get": {
+                "operationId": "health-index",
+                "summary": "Run the app's health checks",
+                "description": "Runs the checks when called, which can take several seconds. The status code is 200 whatever they find; read `healthy`, which is false when any check is at `warning` or `error`.\nThis endpoint requires admin access",
+                "tags": [
+                    "health"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The result of every check",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "healthy",
+                                        "checks"
+                                    ],
+                                    "properties": {
+                                        "healthy": {
+                                            "type": "boolean"
+                                        },
+                                        "checks": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/HealthCheck"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Logged in account must be an admin",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/index.php/apps/aiquila/api/admin/usage/export": {
             "get": {
                 "operationId": "usage_export-admin-export",
@@ -18153,6 +18271,10 @@
         {
             "name": "provider_settings",
             "description": "Schema-driven read/write of provider configuration for the settings pages. Both the admin and the personal page render whatever LLMProviderInterface::getSettingsSchema() describes, so this controller never names a provider or a config key — adding a provider requires no change here. The admin/user split is enforced twice over: the admin routes carry no #[NoAdminRequired] (so Nextcloud requires an admin), and ProviderSettingsService::writeUser() additionally drops any field whose scope is not user-writable. That second check is what keeps endpoint URLs — which decide where the server sends outbound requests — out of reach of the personal page even if a route were ever mis-annotated. Provider *access* is enforced on top of that: index() only describes providers the current user is permitted to use, and update() refuses one they are not, so the personal page can neither see nor select a provider an admin blocked."
+        },
+        {
+            "name": "health",
+            "description": "The app's health checks as JSON. Admin-only: the framework refuses a method without `#[NoAdminRequired]` to anyone else. The messages hold no configuration value even so."
         },
         {
             "name": "usage_export",

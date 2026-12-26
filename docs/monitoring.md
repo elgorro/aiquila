@@ -27,6 +27,7 @@ bounded and avoids exposing individual usage to anyone scraping the endpoint).
 | `nextcloud_aiquila_task_duration_seconds` (`_bucket`, `_sum`, `_count`) | histogram | `task_type`, `status` (`success`/`error`) | How long tasks took, in seconds. See [Task durations](#task-durations) |
 | `nextcloud_aiquila_conversations_total` | counter | — | Conversations created |
 | `nextcloud_aiquila_mcp_server_status` | gauge | `server_id`, `server` | Per MCP server: `1` = enabled and last connection healthy, `0` = disabled or failing |
+| `nextcloud_aiquila_check_status` | gauge | `check` | Per health check: `1` = passing, `0` = warning or error. See [Health checks](#health-checks) |
 
 ### Where the numbers come from
 
@@ -50,6 +51,70 @@ app is installed or updated.
 
 Nextcloud's exporter cannot write a histogram family, so `/metrics` lists the three series
 without a `# TYPE` line. `histogram_quantile()` works on them as usual.
+
+### Health checks
+
+The checks are AIquila's [setup checks](installation/aiquila-setup.md#setup-checks) and the
+required steps of `occ aiquila:doctor`:
+
+| `check` | Fails when |
+|---|---|
+| `provider_configured` | The default provider isn't configured |
+| `provider_reachable` | The default provider can't be reached, rejects the key, is rate limiting, or doesn't offer the configured model |
+| `hetzner_model_served` | A Hetzner Inference token is set, and it's rejected or the model is no longer served |
+| `php_extensions` | A required PHP extension is missing |
+| `streaming_not_buffered` | A proxy buffers or compresses streamed replies |
+| `text_assistant` | Never: it only reports whether Assistant or AIquila serves the Text editor's menu |
+| `task_providers` | No AIquila provider is registered with Nextcloud task processing |
+| `task_types` | Nextcloud offers none of AIquila's task types, for example because an admin disabled them |
+
+Some checks wait on the network, so a scrape doesn't run them. A background job does, every
+five minutes, and `/metrics` shows its last result:
+
+- **It needs Nextcloud's background jobs**, best run by system cron.
+- **The job runs only while something scrapes `/metrics`.** An hour after the last scrape it
+  stops contacting the provider. The first scrape therefore has no `check_status` samples;
+  they appear after the next run.
+- **A result older than 30 minutes is left out**, so a stopped cron shows as a missing
+  series, not as a green one. Alert on both:
+
+```yaml
+- alert: AiquilaCheckFailing
+  expr: nextcloud_aiquila_check_status == 0
+  for: 15m
+- alert: AiquilaChecksMissing
+  expr: absent(nextcloud_aiquila_check_status)
+  for: 30m
+```
+
+The job runs under PHP's command-line configuration, so `php_extensions` describes that one.
+The JSON endpoint below runs in the web server.
+
+#### As JSON
+
+`GET /apps/aiquila/api/admin/health` runs the checks when called and returns them. It is
+admin-only: use an admin's app password, and send `OCS-APIRequest: true`.
+
+```bash
+curl -s -u admin:<app-password> -H 'OCS-APIRequest: true' \
+  https://<your-nextcloud>/apps/aiquila/api/admin/health
+```
+
+```json
+{
+  "healthy": false,
+  "checks": [
+    { "id": "provider_configured", "status": "success", "message": "OK" },
+    { "id": "provider_reachable", "status": "error", "message": "The default provider cannot be reached or rejects the credentials." }
+  ]
+}
+```
+
+- **`status`** is `success`, `info`, `warning` or `error`. `healthy` is `false` when any
+  check is at `warning` or `error`. The HTTP status is `200` either way.
+- **`message`** is a fixed text without provider names, URLs or keys. The details are under
+  **Settings → Administration → Overview**.
+- A call can take several seconds. The limit is 10 calls per minute and user.
 
 ## Enabling the endpoint
 
@@ -165,6 +230,7 @@ Useful starting queries:
 - **Task latency (p95)** —
   `histogram_quantile(0.95, sum by (le, task_type) (rate(nextcloud_aiquila_task_duration_seconds_bucket[1h])))`
 - **MCP server health** — `nextcloud_aiquila_mcp_server_status` (stat panel, mapped 1→up / 0→down)
+- **Failing health checks** — `nextcloud_aiquila_check_status == 0`
 - **Conversations created** — `nextcloud_aiquila_conversations_total`
 - **MCP tool error ratio** —
   `sum by (tool) (rate(aiquila_mcp_tool_calls_total{outcome="error"}[5m])) / sum by (tool) (rate(aiquila_mcp_tool_calls_total[5m]))`

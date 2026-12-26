@@ -97,6 +97,8 @@ return [
         // Backs the user/group pickers on the per-provider access lists.
         ['name' => 'provider_settings#principals',  'url' => '/api/admin/principals',                 'verb' => 'GET'],
         ['name' => 'occ#execute', 'url' => '/api/occ', 'verb' => 'POST'],
+        // The setup checks and the doctor's required steps, for monitoring.
+        ['name' => 'health#index', 'url' => '/api/admin/health', 'verb' => 'GET'],
 
         // Token usage as a CSV / JSON download: the caller's own, or (admin) anyone's.
         ['name' => 'usage_export#export',      'url' => '/api/usage/export',       'verb' => 'GET'],

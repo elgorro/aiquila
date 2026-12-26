@@ -8,22 +8,21 @@ namespace OCA\AIquila\Command;
 use OC\Core\Command\Base;
 use OCA\AIquila\Service\Provider\Cloud\CloudSdk;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
+use OCA\AIquila\Service\TaskTypeRegistration;
 use OCA\AIquila\SetupCheck\ProviderConfigured;
 use OCA\AIquila\SetupCheck\ProviderReachable;
 use OCA\AIquila\SetupCheck\TextAssistantAvailable;
 use OCP\App\IAppManager;
 use OCP\SetupCheck\SetupResult;
-use OCP\TaskProcessing\IManager;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 class DoctorCommand extends Base {
 
     private const APP_ID = 'aiquila';
-    private const PROVIDER_PREFIX = 'aiquila:';
 
     public function __construct(
-        private IManager $taskManager,
+        private TaskTypeRegistration $taskTypes,
         private IAppManager $appManager,
         private TextAssistantAvailable $textCheck,
         private ProviderConfigured $providerConfigured,
@@ -60,13 +59,7 @@ class DoctorCommand extends Base {
         $output->writeln('');
 
         $output->writeln('<comment>2. TaskProcessing providers registered</comment>');
-        $providers = $this->taskManager->getProviders();
-        $ourProviders = [];
-        foreach ($providers as $p) {
-            if (str_starts_with($p->getId(), self::PROVIDER_PREFIX)) {
-                $ourProviders[] = $p;
-            }
-        }
+        $ourProviders = $this->taskTypes->providers();
         if (count($ourProviders) === 0) {
             $output->writeln('  <error>✗</error> no aiquila:* providers registered');
             $output->writeln('    (check nextcloud.log at app boot — likely a DI failure,');
@@ -81,14 +74,8 @@ class DoctorCommand extends Base {
         $output->writeln('');
 
         $output->writeln('<comment>3. Task types visible to Assistant</comment>');
-        $types = $this->taskManager->getAvailableTaskTypes();
-        $ourTypes = [];
+        $ourTypes = $this->taskTypes->exposedTypes($ourProviders);
         $ourTaskTypeIds = array_map(fn($p) => $p->getTaskTypeId(), $ourProviders);
-        foreach ($types as $id => $_def) {
-            if (in_array($id, $ourTaskTypeIds, true)) {
-                $ourTypes[] = $id;
-            }
-        }
         if (count($ourTypes) === 0 && count($ourProviders) > 0) {
             $output->writeln('  <error>✗</error> providers registered but no matching task types in IManager::getAvailableTaskTypes()');
             $output->writeln('    (an admin has likely disabled these task types in');

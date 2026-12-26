@@ -43,6 +43,8 @@ It covers:
   Test connection, a bad API key failing the test without being saved, a link to
   another tab switching to it on the open page, and the setup checks on the
   overview page.
+- **Health checks** (`health.spec.js`): the admin endpoint reports the checks and
+  refuses everyone else, and `/metrics` shows them after the background job ran.
 - **MCP sign-in** (`mcp-oauth.spec.js`): signing in to an OAuth-protected MCP
   server and coming back to the settings page, when it works and when it is
   refused. The mock is the MCP server and its authorization server; Playwright

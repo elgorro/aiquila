@@ -9,6 +9,7 @@ use OCA\AIquila\Command\DoctorCommand;
 use OCA\AIquila\Service\Provider\Cloud\CloudSdk;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
+use OCA\AIquila\Service\TaskTypeRegistration;
 use OCA\AIquila\SetupCheck\ProviderConfigured;
 use OCA\AIquila\SetupCheck\ProviderReachable;
 use OCA\AIquila\SetupCheck\TextAssistantAvailable;
@@ -58,7 +59,7 @@ class DoctorCommandTest extends TestCase {
         $reachableCheck->method('run')->willReturn($reachable);
 
         $tester = new CommandTester(new DoctorCommand(
-            $taskManager,
+            new TaskTypeRegistration($taskManager),
             $appManager,
             $textCheck,
             new ProviderConfigured($factory, $l10n),

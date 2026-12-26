@@ -23,6 +23,12 @@ namespace OCA\AIquila;
  *     id: int,
  * }
  *
+ * @psalm-type AIquilaHealthCheck = array{
+ *     id: string,
+ *     status: 'success'|'info'|'warning'|'error',
+ *     message: string,
+ * }
+ *
  * @psalm-type AIquilaSequenceInput = array{
  *     name: string,
  *     type: 'string'|'integer'|'number'|'boolean'|'array',
