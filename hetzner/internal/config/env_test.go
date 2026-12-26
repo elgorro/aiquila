@@ -113,7 +113,7 @@ func TestGenerateNCRendersFreshSecrets(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, env[k], want)
 		}
 	}
-	for k, n := range map[string]int{"POSTGRES_PASSWORD": 64, "CROWDSEC_BOUNCER_KEY": 64} {
+	for k, n := range map[string]int{"POSTGRES_PASSWORD": 64, "CROWDSEC_BOUNCER_KEY": 64, "GRAFANA_PASSWORD": 32} {
 		if !isHex(env[k], n) {
 			t.Errorf("%s = %q, want %d hex chars", k, env[k], n)
 		}
@@ -148,5 +148,8 @@ func TestGenerateFullDerivesTheIssuer(t *testing.T) {
 	}
 	if !isHex(env["MCP_CREDENTIAL_KEY"], 128) {
 		t.Errorf("MCP_CREDENTIAL_KEY = %q", env["MCP_CREDENTIAL_KEY"])
+	}
+	if !isHex(env["GRAFANA_PASSWORD"], 32) {
+		t.Errorf("GRAFANA_PASSWORD = %q", env["GRAFANA_PASSWORD"])
 	}
 }

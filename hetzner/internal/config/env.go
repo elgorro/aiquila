@@ -38,6 +38,7 @@ type NCEnv struct {
 	PostgresPassword   string
 	CrowdSecBouncerKey string
 	AcmeEmail          string
+	GrafanaPassword    string
 }
 
 // FullEnv holds all variables needed for the full (Nextcloud + MCP) stack .env file.
@@ -58,6 +59,7 @@ type FullEnv struct {
 	MCPInternalToken    string
 	CrowdSecBouncerKey  string
 	AcmeEmail           string
+	GrafanaPassword     string
 }
 
 // Generate builds the .env file content with random secrets.
@@ -166,6 +168,10 @@ func GenerateNC(ncDomain, ncAdminUser, ncAdminPassword, acmeEmail string) (*NCEn
 	if err != nil {
 		return nil, fmt.Errorf("generate crowdsec bouncer key: %w", err)
 	}
+	grafanaPassword, err := randomHex(16)
+	if err != nil {
+		return nil, fmt.Errorf("generate grafana password: %w", err)
+	}
 	return &NCEnv{
 		NCDomain:           ncDomain,
 		NCAdminUser:        ncAdminUser,
@@ -173,6 +179,7 @@ func GenerateNC(ncDomain, ncAdminUser, ncAdminPassword, acmeEmail string) (*NCEn
 		PostgresPassword:   postgresPassword,
 		CrowdSecBouncerKey: bouncerKey,
 		AcmeEmail:          acmeEmail,
+		GrafanaPassword:    grafanaPassword,
 	}, nil
 }
 
@@ -197,6 +204,10 @@ func (e *NCEnv) Render() string {
 
 	b.WriteString("# CrowdSec\n")
 	b.WriteString(fmt.Sprintf("CROWDSEC_BOUNCER_KEY=%s\n", e.CrowdSecBouncerKey))
+	b.WriteString("\n")
+
+	b.WriteString("# Monitoring (Grafana)\n")
+	b.WriteString(fmt.Sprintf("GRAFANA_PASSWORD=%s\n", e.GrafanaPassword))
 
 	return b.String()
 }
@@ -230,6 +241,10 @@ func GenerateFull(ncDomain, mcpDomain, ncAdminUser, ncAdminPassword, ncMCPUser, 
 	if err != nil {
 		return nil, fmt.Errorf("generate internal token: %w", err)
 	}
+	grafanaPassword, err := randomHex(16)
+	if err != nil {
+		return nil, fmt.Errorf("generate grafana password: %w", err)
+	}
 	return &FullEnv{
 		NCDomain:            ncDomain,
 		MCPDomain:           mcpDomain,
@@ -247,6 +262,7 @@ func GenerateFull(ncDomain, mcpDomain, ncAdminUser, ncAdminPassword, ncMCPUser, 
 		MCPInternalToken:    internalToken,
 		CrowdSecBouncerKey:  bouncerKey,
 		AcmeEmail:           acmeEmail,
+		GrafanaPassword:     grafanaPassword,
 	}, nil
 }
 
@@ -301,6 +317,10 @@ func (e *FullEnv) Render() string {
 
 	b.WriteString("# CrowdSec\n")
 	b.WriteString(fmt.Sprintf("CROWDSEC_BOUNCER_KEY=%s\n", e.CrowdSecBouncerKey))
+	b.WriteString("\n")
+
+	b.WriteString("# Monitoring (Grafana)\n")
+	b.WriteString(fmt.Sprintf("GRAFANA_PASSWORD=%s\n", e.GrafanaPassword))
 	b.WriteString("\n")
 
 	b.WriteString("# Logging\n")

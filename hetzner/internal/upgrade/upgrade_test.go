@@ -141,3 +141,38 @@ func TestTargetTag(t *testing.T) {
 		t.Error("a malformed --version was accepted")
 	}
 }
+
+// Compose requires GRAFANA_PASSWORD even with the monitoring profile off, so a
+// server created before the stack had it could not be upgraded without a step.
+func TestMigrateEnvAddsTheGrafanaPassword(t *testing.T) {
+	nc, _ := config.GenerateNC("nc.example.com", "admin", "pw", "")
+	full, _ := config.GenerateFull("nc.example.com", "mcp.example.com", "admin", "pw", "aiquila-mcp", "app", "")
+	for s, env := range map[Stack]string{StackNextcloud: nc.Render(), StackFull: full.Render()} {
+		old := strings.ReplaceAll(env, "GRAFANA_PASSWORD="+ParseEnv(env).Get("GRAFANA_PASSWORD")+"\n", "")
+		m, err := MigrateEnv(s, old, Template(s))
+		if err != nil {
+			t.Errorf("%s: %v", s, err)
+			continue
+		}
+		if len(m.Added) != 1 || len(ParseEnv(m.Env).Get("GRAFANA_PASSWORD")) != 32 {
+			t.Errorf("%s: Added = %v", s, m.Added)
+		}
+	}
+}
+
+func TestEveryStackShipsTheMonitoringProfile(t *testing.T) {
+	for _, s := range []Stack{StackMCP, StackNextcloud, StackFull} {
+		images, err := ServiceImages(Template(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, svc := range []string{"node-exporter", "cadvisor", "prometheus", "grafana"} {
+			if images[svc] == "" {
+				t.Errorf("%s: no %s service", s, svc)
+			}
+		}
+		if f := Files(s); !strings.Contains(f.Prometheus, "node-exporter:9100") || !strings.Contains(f.TraefikConfig("ops@example.com"), "ops@example.com") {
+			t.Errorf("%s: incomplete configuration files", s)
+		}
+	}
+}
