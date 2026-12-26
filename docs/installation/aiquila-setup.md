@@ -1219,7 +1219,8 @@ green or blue. If one isn't, [Setup checks](#setup-checks) says what it means.
 AIquila adds six checks to **Settings → Administration → Overview**, the page to look at
 first after installing or changing a provider. `occ setupchecks` runs the same checks
 from the command line, together with Nextcloud's own. `occ aiquila:doctor` prints the
-provider and Text editor checks among its steps.
+provider and Text editor checks among its steps. To watch them from outside, use the JSON
+endpoint or the metric on [Monitoring](../monitoring.md#health-checks).
 
 The checks run without a user, so they see the instance settings, not anyone's personal
 key. The two provider checks look only at the instance's default provider. A key left

@@ -11820,6 +11820,10 @@
             "description": "Schema-driven read/write of provider configuration for the settings pages. Both the admin and the personal page render whatever LLMProviderInterface::getSettingsSchema() describes, so this controller never names a provider or a config key — adding a provider requires no change here. The admin/user split is enforced twice over: the admin routes carry no #[NoAdminRequired] (so Nextcloud requires an admin), and ProviderSettingsService::writeUser() additionally drops any field whose scope is not user-writable. That second check is what keeps endpoint URLs — which decide where the server sends outbound requests — out of reach of the personal page even if a route were ever mis-annotated. Provider *access* is enforced on top of that: index() only describes providers the current user is permitted to use, and update() refuses one they are not, so the personal page can neither see nor select a provider an admin blocked."
         },
         {
+            "name": "health",
+            "description": "The app's health checks as JSON. Admin-only: the framework refuses a method without `#[NoAdminRequired]` to anyone else. The messages hold no configuration value even so."
+        },
+        {
             "name": "usage_export",
             "description": "Downloads of the token usage in `aiquila_usage_stats`, as CSV or JSON. `/api/usage/export` is the caller's own usage and takes no user: there is no parameter through which a user could name anyone else. `/api/admin/usage/export` covers every user, or one user or group; the framework refuses it to non-admins with 403. The body streams (DownloadStreamResponse), so a year of per-request rows never sits in memory. Parameters are checked before the first byte; once streaming starts the status is 200."
         },

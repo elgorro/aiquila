@@ -112,11 +112,13 @@ Built on the [Nextcloud](https://nextcloud.com) open-source community, the [Mode
         <exporter>OCA\AIquila\OpenMetrics\TaskDurationCountExporter</exporter>
         <exporter>OCA\AIquila\OpenMetrics\ConversationsExporter</exporter>
         <exporter>OCA\AIquila\OpenMetrics\McpServerStatusExporter</exporter>
+        <exporter>OCA\AIquila\OpenMetrics\CheckStatusExporter</exporter>
     </openmetrics>
     <background-jobs>
         <job>OCA\AIquila\BackgroundJob\CleanupAnthropicFilesJob</job>
         <job>OCA\AIquila\BackgroundJob\CoworkerRunJob</job>
         <job>OCA\AIquila\BackgroundJob\CoworkerBatchPollJob</job>
+        <job>OCA\AIquila\BackgroundJob\HealthCheckJob</job>
     </background-jobs>
     <navigations>
         <navigation>

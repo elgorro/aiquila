@@ -10,6 +10,7 @@ use OCA\AIquila\Db\CoworkerRunMapper;
 use OCA\AIquila\Db\McpServer;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Db\UsageStatMapper;
+use OCA\AIquila\OpenMetrics\CheckStatusExporter;
 use OCA\AIquila\OpenMetrics\ConversationsExporter;
 use OCA\AIquila\OpenMetrics\McpServerStatusExporter;
 use OCA\AIquila\OpenMetrics\PromptCacheTokensExporter;
@@ -18,6 +19,7 @@ use OCA\AIquila\OpenMetrics\TaskDurationCountExporter;
 use OCA\AIquila\OpenMetrics\TaskDurationSumExporter;
 use OCA\AIquila\OpenMetrics\TasksExporter;
 use OCA\AIquila\OpenMetrics\TokensUsedExporter;
+use OCA\AIquila\Service\HealthCheckService;
 use OCA\AIquila\Service\TaskDurationService;
 use OCP\OpenMetrics\Metric;
 use OCP\OpenMetrics\MetricType;
@@ -145,6 +147,22 @@ class ExportersTest extends TestCase {
         $this->assertSame('Calendars', $metrics[0]->label('server'));
         $this->assertSame(0, $metrics[1]->value); // enabled but failing
         $this->assertSame(0, $metrics[2]->value); // disabled
+    }
+
+    public function testCheckStatusExporter(): void {
+        $health = $this->createStub(HealthCheckService::class);
+        $health->method('forScrape')->willReturn(['provider_reachable' => false, 'php_extensions' => true]);
+
+        $exporter = new CheckStatusExporter($health);
+        $this->assertSame('aiquila_check_status', $exporter->name());
+        $this->assertSame(MetricType::gauge, $exporter->type());
+
+        $metrics = $this->collect($exporter->metrics());
+        $this->assertCount(2, $metrics);
+        $this->assertSame(0, $metrics[0]->value);
+        $this->assertSame(['check' => 'provider_reachable'], $metrics[0]->labels);
+        $this->assertSame(1, $metrics[1]->value);
+        $this->assertSame(['check' => 'php_extensions'], $metrics[1]->labels);
     }
 
     private function makeServer(int $id, string $name, bool $enabled, string $status): McpServer {
