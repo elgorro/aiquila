@@ -60,7 +60,7 @@ nc_password: YOUR_NEXTCLOUD_APP_PASSWORD
 #
 # acme_email: ops@example.com
 
-# ── Monitoring (MCP stack only) ───────────────────────────────────────────────
+# ── Monitoring ────────────────────────────────────────────────────────────────
 # Set to true to deploy Prometheus + Grafana alongside the MCP server.
 #
 # monitoring: false

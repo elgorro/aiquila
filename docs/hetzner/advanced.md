@@ -29,9 +29,31 @@ aiquila-hetzner create --mcp-domain mcp.example.com \
   --monitoring
 ```
 
-Adds a Prometheus + Grafana stack. Grafana is available at
-`https://<domain>/grafana`. The monitoring profile is started alongside the
-main stack and can be re-enabled via `rebuild --monitoring`.
+Adds Prometheus, Grafana, node-exporter (host metrics) and cAdvisor (container metrics)
+to any of the three stacks. Grafana's address depends on the stack:
+
+| Stack | Grafana |
+|---|---|
+| `mcp`, `full` | `https://<mcp-domain>/grafana` |
+| `nextcloud` | `https://<nc-domain>/grafana` |
+
+Sign in as `admin` with the generated `GRAFANA_PASSWORD` from `/opt/aiquila/.env`.
+Prometheus is not published; add it to Grafana as a data source with the URL
+`http://prometheus:9090`. It scrapes the host, the containers and CrowdSec. The metrics
+AIquila itself exports are on [Monitoring](../monitoring.md).
+
+The four services may use up to 1.2 GB of memory together. With monitoring, choose a server
+type with 8 GB for the `nextcloud` and `full` stacks.
+
+On an existing server, `rebuild` turns monitoring on or off and otherwise leaves it as it is:
+
+```bash
+aiquila-hetzner rebuild --name <server> --ssh-key <key> --monitoring
+aiquila-hetzner rebuild --name <server> --ssh-key <key> --monitoring=false   # keeps the data volumes
+```
+
+The `mcp` stack also needs `--domain` and `--nc-url`. `deploy` and `upgrade` include
+monitoring when it is running.
 
 ### Container health
 
@@ -376,6 +398,7 @@ address in `X-Forwarded-For` and evade the per-IP rate limits.
 | `NC_ADMIN_PASSWORD` | `--nc-admin-password` | Nextcloud admin password |
 | `POSTGRES_PASSWORD` | auto 64-char hex | PostgreSQL password |
 | `CROWDSEC_BOUNCER_KEY` | auto 64-char hex | CrowdSec bouncer API key |
+| `GRAFANA_PASSWORD` | auto 32-char hex | Grafana admin password |
 
 **Full stack** (`/opt/aiquila/.env`): all variables from both tables above, plus:
 
@@ -409,9 +432,10 @@ This workflow is appropriate for: `LOG_LEVEL`, Nextcloud credentials (`NEXTCLOUD
 
 - Every value and comment already there stays, including keys the CLI never writes
   (`LOG_LEVEL=debug`, `MCP_TOOLS`, the OpenBao variables, …).
-- `NEXTCLOUD_URL`, `NEXTCLOUD_USER`, `NEXTCLOUD_PASSWORD`, `MCP_DOMAIN`, `MCP_AUTH_ISSUER` and
-  `ACME_EMAIL` come from the rebuild's flags, config file or profile. An input left empty
-  keeps the server's value.
+- On the MCP stack, `NEXTCLOUD_URL`, `NEXTCLOUD_USER`, `NEXTCLOUD_PASSWORD`, `MCP_DOMAIN`,
+  `MCP_AUTH_ISSUER` and `ACME_EMAIL` come from the rebuild's flags, config file or profile.
+  An input left empty keeps the server's value.
+- On the Nextcloud and full stacks only `ACME_EMAIL` does.
 - A key the file lacks is added, with a generated value for a secret.
 - The generated secrets are kept: `MCP_AUTH_SECRET`, `MCP_CREDENTIAL_KEY`,
   `MCP_REGISTRATION_TOKEN`, `CROWDSEC_BOUNCER_KEY` and `GRAFANA_PASSWORD`. Signed-in users
@@ -420,7 +444,8 @@ This workflow is appropriate for: `LOG_LEVEL`, Nextcloud credentials (`NEXTCLOUD
 
 The output names the secrets it kept, rotated and generated, and the keys it added. It
 never shows a value. Without a `.env` on the server, `rebuild` writes a freshly generated
-one, as `create` does.
+one on the MCP stack, as `create` does. On the other two it stops, because new passwords would
+not match the existing database.
 
 `--rotate-secrets` replaces `MCP_AUTH_SECRET` and `MCP_REGISTRATION_TOKEN`. The new
 `MCP_AUTH_SECRET` ends every session, so every user signs in again, and clients that

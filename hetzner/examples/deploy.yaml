@@ -70,6 +70,11 @@ nc_admin_password: CHANGE_ME_STRONG_PASSWORD
 #
 # acme_email: ops@example.com
 
+# ── Monitoring ────────────────────────────────────────────────────────────────
+# Set to true to deploy Prometheus + Grafana, served at https://<domain>/grafana.
+#
+# monitoring: false
+
 # ── Automatic DNS (Hetzner Cloud Zone API) ────────────────────────────────────
 # When set, A records are created / updated automatically for both `domain`
 # and `nc_domain`. Uses the same Cloud API token (--token / $HCLOUD_TOKEN).

@@ -102,7 +102,7 @@ A key that already exists in the Hetzner project under the derived name
 
 | Flag | Description |
 |------|-------------|
-| `--monitoring` | Add Prometheus + Grafana (accessible at `/grafana`; mcp stack only) |
+| `--monitoring` | Add Prometheus + Grafana at `/grafana`; see [Monitoring](advanced.md#monitoring) |
 | `--acme-email` | Email for Let's Encrypt expiry notices |
 | `--label` | Resource label `key=value` (repeatable; applied to server, firewall, key, volume) |
 | `--package` | Extra package to install via cloud-init (repeatable) |
@@ -133,17 +133,27 @@ Re-upload config files and restart the Docker stack on an existing server
 without tearing down infrastructure. The server's `.env` is kept, secrets included, so
 users stay signed in; see [What `rebuild` does to the .env](advanced.md#what-rebuild-does-to-the-env).
 
+It recognises the stack from the server's `docker-compose.yml` and writes that stack's
+files. On the `nextcloud` and `full` stacks it keeps the Nextcloud and MCP image versions
+(use [`upgrade`](#upgrade) to move AIquila) and brings the other images to this CLI's pins.
+It stops before changing anything when:
+
+- the server runs an older PostgreSQL major, which needs a
+  [dump and restore](advanced.md#upgrading-postgresql-to-18) first;
+- a given domain differs from the one the server was created with;
+- the server's `.env` or `docker-compose.yml` is missing.
+
 | Flag | Description |
 |------|-------------|
 | `--name` | Server name (required unless provided by `--config`) |
 | `--ssh-key` | Path to SSH private key for server access (required) |
 | `--config` | Path to YAML/JSON config file |
-| `--domain` | Override domain from config |
-| `--nc-url` | Override Nextcloud URL |
-| `--nc-user` | Override Nextcloud username |
-| `--nc-password` | Override Nextcloud password |
+| `--domain` | MCP domain, overrides the config (required on the mcp stack) |
+| `--nc-url` | Override Nextcloud URL (mcp stack only) |
+| `--nc-user` | Override Nextcloud username (mcp stack only) |
+| `--nc-password` | Override Nextcloud password (mcp stack only) |
 | `--acme-email` | Override ACME email |
-| `--monitoring` | Enable monitoring profile |
+| `--monitoring` | Turn monitoring on, or off with `--monitoring=false`. Default: keep what the server runs |
 | `--rotate-secrets` | Replace `MCP_AUTH_SECRET` and `MCP_REGISTRATION_TOKEN`; every user signs in again |
 | `--token` | Hetzner API token |
 
@@ -165,7 +175,7 @@ Over SSH it:
    is copied with SQLite's `VACUUM INTO` inside the running container, so the backup is a
    consistent snapshot even while the server writes. Only the newest `--keep-backups` are kept.
 4. **Migrates the configuration**: adds what the release needs to `.env`, generating values
-   where that is safe (`MCP_CREDENTIAL_KEY`), keeps every existing value, and replaces
+   where that is safe (`MCP_CREDENTIAL_KEY`, `GRAFANA_PASSWORD`), keeps every existing value, and replaces
    `docker-compose.yml` with this CLI's template, MCP image pinned to the release. Every
    third-party image the run does not move keeps the pin the server already had (see
    [Third-party images](#third-party-images)). A variable the template requires that cannot

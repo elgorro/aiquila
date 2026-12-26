@@ -79,6 +79,7 @@ providers:
 | Router | Rule | Backend | Middlewares |
 |--------|------|---------|-------------|
 | `nc` | `Host(NC_DOMAIN)` | `aiq-nc:80` | `crowdsec`, `nc-headers` |
+| `grafana` *(monitoring profile)* | `Host(NC_DOMAIN) && PathPrefix(/grafana)` | `aiq-grafana:3000` | — |
 
 ### Full stack
 
@@ -86,6 +87,7 @@ providers:
 |--------|------|---------|-------------|
 | `nc` | `Host(NC_DOMAIN)` | `aiq-nc:80` | `crowdsec`, `nc-headers` |
 | `mcp` | `Host(MCP_DOMAIN)` | `aiq-mcp:3339` | `crowdsec` |
+| `grafana` *(monitoring profile)* | `Host(MCP_DOMAIN) && PathPrefix(/grafana)` | `aiq-grafana:3000` | — |
 
 **`nc-headers` middleware** adds Nextcloud-recommended security headers:
 
