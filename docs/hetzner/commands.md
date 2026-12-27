@@ -141,7 +141,9 @@ It stops before changing anything when:
 - the server runs an older PostgreSQL major, which needs a
   [dump and restore](advanced.md#upgrading-postgresql-to-18) first;
 - a given domain differs from the one the server was created with;
-- the server's `.env` or `docker-compose.yml` is missing.
+- the server's `.env` or `docker-compose.yml` is missing;
+- replacing `docker-compose.yml` would lose a service or volume you added or changed there
+  (see [Local changes](advanced.md#local-changes)).
 
 | Flag | Description |
 |------|-------------|
@@ -168,9 +170,12 @@ Over SSH it:
    free on `/opt/aiquila` and `/var/lib/docker`, Nextcloud not in maintenance mode and with no
    pending upgrade, and no directory in `custom_apps/` that is not an app.
 2. **Plans** the changes and prints them. Keys added to `.env` are named; values never are.
-   When nothing would change it stops here, so running it twice is a no-op.
+   When nothing would change it stops here, so running it twice is a no-op. It also stops,
+   with an error, when replacing `docker-compose.yml` would lose a service or volume you
+   added or changed there (see [Local changes](advanced.md#local-changes)). Other service
+   settings the new file drops or changes are listed by name.
 3. **Backs up** to `/opt/aiquila/backups/<UTC timestamp>/` (mode 700): `.env`,
-   `docker-compose.yml`, a `pg_dump` of the database, a tarball of Nextcloud's `config/` and
+   `docker-compose.yml`, your override file if there is one, a `pg_dump` of the database, a tarball of Nextcloud's `config/` and
    `custom_apps/aiquila`, the MCP state volume, and the MCP image id. The MCP state database
    is copied with SQLite's `VACUUM INTO` inside the running container, so the backup is a
    consistent snapshot even while the server writes. Only the newest `--keep-backups` are kept.
@@ -223,6 +228,11 @@ example `traefik: traefik:v3 → traefik:v3.7.19`.
   upgrades one major at a time through `occ upgrade`, and a PostgreSQL major, which needs
   a dump and restore ([Upgrading PostgreSQL to 18](advanced.md#upgrading-postgresql-to-18)).
   A PostgreSQL minor moves with `--images`.
+- **Never downgraded**: an image whose tag on the server is a later version than the
+  release's pin keeps it.
+- **Set in your override file**: the image named there wins, so `--images` leaves the
+  service alone. If the file sets the MCP image, `upgrade` stops, because the server would
+  not move to the release.
 
 The rollback commands then also recreate those services from the restored
 `docker-compose.yml`. Their previous images are still in the server's image cache.
