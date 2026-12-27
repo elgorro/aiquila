@@ -106,6 +106,8 @@ type upgradePlan struct {
 	newCompose  string
 	overlays    []upgrade.Overlay     // compose files loaded on top, never written
 	local       upgrade.LocalChanges  // what replacing the compose file does to local edits
+	database    upgrade.Database      // where the running PostgreSQL keeps its data
+	databaseErr error                 // why a recreated nc-db would not find it
 	appFrom     string                // installed AIquila app version, "" without Nextcloud
 	appTo       string                // "" when the app stays
 	mcpFrom     string                // running MCP version
@@ -318,6 +320,18 @@ func preflight(r *remote, tag string) (*upgradePlan, error) {
 	}
 
 	if stack.HasNextcloud() {
+		// Before occ: it can fail when the database is the wrong one, and this
+		// says why.
+		out, err := r.run(upgrade.InspectDatabaseCmd)
+		if err != nil {
+			return nil, fmt.Errorf("inspect the database container aiq-nc-db: %w", err)
+		}
+		if p.database, err = upgrade.ParseDatabase(out); err != nil {
+			return nil, err
+		}
+		if err := p.database.Check(); err != nil {
+			return nil, err
+		}
 		st, err := ncStatus(r)
 		if err != nil {
 			return nil, err
@@ -362,6 +376,12 @@ func planChanges(r *remote, p *upgradePlan) error {
 	pull, err := p.selectImages(tmpl)
 	if err != nil {
 		return err
+	}
+	if p.stack.HasNextcloud() {
+		var kept string
+		if kept, p.databaseErr = upgrade.KeepDatabase(p.newCompose, p.overlays, p.database); p.databaseErr == nil {
+			p.newCompose = kept
+		}
 	}
 	p.local, err = upgrade.CompareLocal(p.oldCompose, p.newCompose, p.overlays)
 	if err != nil {
@@ -452,6 +472,9 @@ func (p *upgradePlan) blocked() error {
 	if err := p.local.Err(); err != nil {
 		return err
 	}
+	if p.databaseErr != nil {
+		return p.databaseErr
+	}
 	for _, o := range p.local.OverlayImages {
 		if o.Service == "mcp" {
 			return fmt.Errorf("your override file sets the MCP image to %s, so the server would not move to %s — remove that line and try again", o.From, o.To)
@@ -527,6 +550,9 @@ func printPlan(p *upgradePlan) {
 			fmt.Printf("  AIquila app: stays on %s\n", p.appFrom)
 		}
 		fmt.Println("  Nextcloud core, PostgreSQL, Redis: not touched")
+		if p.database.Major < 18 && p.databaseErr == nil {
+			fmt.Printf("  nc-db: keeps the data mount of PostgreSQL %d\n", p.database.Major)
+		}
 	}
 	if turnsOnBouncer(p.oldCompose, p.newCompose) {
 		fmt.Println("  CrowdSec: its bans now block requests; before, they were only recorded. Each service")

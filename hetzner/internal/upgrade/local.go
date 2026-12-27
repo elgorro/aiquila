@@ -57,10 +57,12 @@ type AddedService struct {
 // LocalChanges is what replacing the deployed compose file with a new one does
 // to the deployment, with the overlays applied to both.
 type LocalChanges struct {
-	// LostServices and Volumes stop the replacement: the one would drop a
-	// service, the other would start services on different, empty volumes.
+	// LostServices, Volumes and Mounts stop the replacement: the first would
+	// drop a service, the others would start services on different data.
 	LostServices []string
 	Volumes      []string
+	// Mounts are "service: path" where the new file mounts other data.
+	Mounts []string
 	// ProjectName: the file's top-level name, which prefixes unnamed volumes.
 	ProjectName bool
 
@@ -93,6 +95,13 @@ func CompareLocal(oldCompose, newCompose string, overlays []Overlay) (LocalChang
 			c.LostServices = append(c.LostServices, name)
 			continue
 		}
+		fromMounts, toMounts := serviceMounts(f), serviceMounts(t)
+		for target, src := range fromMounts {
+			// Two host paths are configuration files, listed as a setting.
+			if n, ok := toMounts[target]; ok && n != src && !(hostPath(src) && hostPath(n)) {
+				c.Mounts = append(c.Mounts, name+": "+target)
+			}
+		}
 		var lost []string
 		for _, key := range sortedKeys(f) {
 			if key != "image" { // ImageDrift reports it
@@ -109,6 +118,8 @@ func CompareLocal(oldCompose, newCompose string, overlays []Overlay) (LocalChang
 			c.Added = append(c.Added, AddedService{name, len(profiles) > 0})
 		}
 	}
+
+	sort.Strings(c.Mounts)
 
 	fromVol, toVol := section(from, "volumes"), section(to, "volumes")
 	for _, name := range sortedKeys(fromVol) {
@@ -132,8 +143,8 @@ func CompareLocal(oldCompose, newCompose string, overlays []Overlay) (LocalChang
 	return c, nil
 }
 
-// Err refuses a replacement that would lose a service or a volume, and says
-// how to keep them.
+// Err refuses a replacement that would lose a service, a volume or a data
+// mount, and says how to keep them.
 func (c LocalChanges) Err() error {
 	var b strings.Builder
 	if len(c.LostServices) > 0 {
@@ -141,6 +152,9 @@ func (c LocalChanges) Err() error {
 	}
 	if len(c.Volumes) > 0 {
 		fmt.Fprintf(&b, "\n  volumes it would define differently, so services would start on other data: %s", strings.Join(c.Volumes, ", "))
+	}
+	if len(c.Mounts) > 0 {
+		fmt.Fprintf(&b, "\n  mounts it would replace, so services would start on other data: %s", strings.Join(c.Mounts, ", "))
 	}
 	if c.ProjectName {
 		b.WriteString("\n  the project name (top-level `name:`)")

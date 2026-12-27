@@ -14,7 +14,8 @@ import (
 // deployed is what a rebuild finds on the server.
 type deployed struct {
 	compose, env string
-	grafana      bool // the monitoring profile is running
+	grafana      bool   // the monitoring profile is running
+	database     string // docker inspect of the database container
 }
 
 func oldEnv(t *testing.T, stack upgrade.Stack) string {
@@ -55,6 +56,8 @@ func rebuildOn(t *testing.T, d deployed, flags map[string]string) (*sshtest.Serv
 			return sshtest.Result{Output: d.compose}
 		case strings.HasPrefix(cmd, "docker ps -q --filter name=aiq-grafana") && d.grafana:
 			return sshtest.Result{Output: "abc123\n"}
+		case strings.HasPrefix(cmd, "docker inspect") && strings.Contains(cmd, "aiq-nc-db"):
+			return sshtest.Result{Output: d.database}
 		case strings.Contains(cmd, ".State.Health.Status"):
 			return sshtest.Result{Output: "healthy\n"}
 		}
@@ -92,7 +95,7 @@ func TestRebuildKeepsTheStackAndItsMonitoring(t *testing.T) {
 			if stack == upgrade.StackMCP {
 				flags = map[string]string{"domain": "mcp.example.com", "nc-url": "https://cloud.example.com"}
 			}
-			ssh, _, err := rebuildOn(t, deployed{upgrade.Template(stack), env, monitoring}, flags)
+			ssh, _, err := rebuildOn(t, deployed{upgrade.Template(stack), env, monitoring, ""}, flags)
 			if err != nil {
 				t.Fatalf("%s: %v", stack, err)
 			}
@@ -125,7 +128,7 @@ func TestRebuildTurnsMonitoringOnAndOff(t *testing.T) {
 	// A server from before the stack had monitoring: no GRAFANA_PASSWORD yet.
 	env := oldEnv(t, upgrade.StackFull)
 	pw := upgrade.ParseEnv(env).Get("GRAFANA_PASSWORD")
-	d := deployed{upgrade.Template(upgrade.StackFull), strings.ReplaceAll(env, "GRAFANA_PASSWORD="+pw+"\n", ""), false}
+	d := deployed{upgrade.Template(upgrade.StackFull), strings.ReplaceAll(env, "GRAFANA_PASSWORD="+pw+"\n", ""), false, ""}
 	ssh, out, err := rebuildOn(t, d, map[string]string{"monitoring": "true"})
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +138,7 @@ func TestRebuildTurnsMonitoringOnAndOff(t *testing.T) {
 		t.Errorf("no Grafana password or URL; output:\n%s", out)
 	}
 
-	ssh, _, err = rebuildOn(t, deployed{d.compose, env, true}, map[string]string{"monitoring": "false"})
+	ssh, _, err = rebuildOn(t, deployed{d.compose, env, true, ""}, map[string]string{"monitoring": "false"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +150,7 @@ func TestRebuildTurnsMonitoringOnAndOff(t *testing.T) {
 
 func TestRebuildKeepsTheNextcloudAndMCPImages(t *testing.T) {
 	old := strings.ReplaceAll(upgrade.RenderCompose(upgrade.StackFull, "0.7.1"), "nextcloud:35-apache", "nextcloud:34-apache")
-	ssh, _, err := rebuildOn(t, deployed{old, oldEnv(t, upgrade.StackFull), false}, nil)
+	ssh, _, err := rebuildOn(t, deployed{old, oldEnv(t, upgrade.StackFull), false, ""}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +163,7 @@ func TestRebuildKeepsTheNextcloudAndMCPImages(t *testing.T) {
 
 func TestRebuildRotatesTheFullStacksMCPSecrets(t *testing.T) {
 	env := oldEnv(t, upgrade.StackFull)
-	ssh, _, err := rebuildOn(t, deployed{upgrade.Template(upgrade.StackFull), env, false}, map[string]string{"rotate-secrets": "true"})
+	ssh, _, err := rebuildOn(t, deployed{upgrade.Template(upgrade.StackFull), env, false, ""}, map[string]string{"rotate-secrets": "true"})
 	if err != nil {
 		t.Fatal(err)
 	}
