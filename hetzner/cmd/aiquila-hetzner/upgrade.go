@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +53,11 @@ The plan lists every third-party image (Traefik, CrowdSec, Redis, the socket
 proxy, PostgreSQL, monitoring) the release pins differently from the server.
 Without --images they keep their deployed pins. With --images they move to the
 release's pins and only the changed services are recreated. Nextcloud core and
-a PostgreSQL major are never changed by upgrade.
+a PostgreSQL major are never changed by upgrade, and no image is downgraded.
+
+Local changes belong in /opt/aiquila/docker-compose.override.yml. upgrade
+replaces docker-compose.yml, and stops before changing anything when that
+would drop a service or volume you added there.
 
 Running it again when the deployment is current changes nothing.`,
 		RunE: runUpgrade,
@@ -101,6 +104,8 @@ type upgradePlan struct {
 	addedKeys   []string
 	oldCompose  string
 	newCompose  string
+	overlays    []upgrade.Overlay     // compose files loaded on top, never written
+	local       upgrade.LocalChanges  // what replacing the compose file does to local edits
 	appFrom     string                // installed AIquila app version, "" without Nextcloud
 	appTo       string                // "" when the app stays
 	mcpFrom     string                // running MCP version
@@ -178,6 +183,9 @@ func runUpgrade(_ *cobra.Command, _ []string) error {
 		return err
 	}
 	printPlan(plan)
+	if err := plan.blocked(); err != nil {
+		return fmt.Errorf("nothing was changed: %w", err)
+	}
 	if plan.empty() {
 		fmt.Println("\n  Already up to date — nothing to do.")
 		return nil
@@ -266,6 +274,13 @@ func preflight(r *remote, tag string) (*upgradePlan, error) {
 	}
 	p := &upgradePlan{stack: stack, tag: tag, oldEnv: env, oldCompose: compose, applyImages: upgradeImages}
 	fmt.Printf("  Stack: %s\n", stack)
+	p.overlays, err = readOverlays(r.run, env)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range p.overlays {
+		fmt.Printf("  Local changes: %s, kept as it is\n", o.Name)
+	}
 
 	if out, _ := r.run(`docker ps --format '{{.Names}}'`); strings.Contains(out, "aiq-prometheus") || strings.Contains(out, "aiq-grafana") {
 		r.profiles = "--profile monitoring"
@@ -341,7 +356,14 @@ func planChanges(r *remote, p *upgradePlan) error {
 	if err != nil {
 		return err
 	}
+	if err := p.holdOverlayImages(tmpl); err != nil {
+		return err
+	}
 	pull, err := p.selectImages(tmpl)
+	if err != nil {
+		return err
+	}
+	p.local, err = upgrade.CompareLocal(p.oldCompose, p.newCompose, p.overlays)
 	if err != nil {
 		return err
 	}
@@ -353,6 +375,9 @@ func planChanges(r *remote, p *upgradePlan) error {
 
 	if p.stack.HasNextcloud() && p.tag != "latest" && p.appFrom != p.tag {
 		p.appTo = p.tag
+	}
+	if p.blocked() != nil {
+		return nil // no need to pull anything
 	}
 	if p.stack.HasMCP() {
 		image := "ghcr.io/elgorro/aiquila-mcp:" + p.tag
@@ -378,6 +403,58 @@ func planChanges(r *remote, p *upgradePlan) error {
 				fmt.Fprintln(os.Stderr, out)
 				return fmt.Errorf("pull %s: %w", image, err)
 			}
+		}
+	}
+	return nil
+}
+
+// readOverlays reads the compose files the deployment loads on top of
+// docker-compose.yml: those COMPOSE_FILE names, else the override file.
+func readOverlays(run func(string) (string, error), env string) ([]upgrade.Overlay, error) {
+	names, set := upgrade.ComposeFileOverlays(env)
+	if !set {
+		out, err := run("for f in " + strings.Join(upgrade.OverrideFileNames, " ") + `; do if [ -f "$f" ]; then echo "$f"; break; fi; done`)
+		if err != nil {
+			return nil, fmt.Errorf("look for a compose override file: %w", err)
+		}
+		names = strings.Fields(out)
+	}
+	var overlays []upgrade.Overlay
+	for _, n := range names {
+		content, err := run("cat " + shellQuote(n))
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", n, err)
+		}
+		overlays = append(overlays, upgrade.Overlay{Name: n, Content: content})
+	}
+	return overlays, nil
+}
+
+// holdOverlayImages keeps --images away from a service whose image an overlay
+// sets: the pin in docker-compose.yml has no effect on it.
+func (p *upgradePlan) holdOverlayImages(tmpl string) error {
+	c, err := upgrade.CompareLocal(p.oldCompose, tmpl, p.overlays)
+	if err != nil {
+		return err
+	}
+	for _, o := range c.OverlayImages {
+		for i := range p.images {
+			if p.images[i].Service == o.Service {
+				p.images[i].Held = "your override file sets " + o.From
+			}
+		}
+	}
+	return nil
+}
+
+// blocked says why the plan must not be applied, or nil.
+func (p *upgradePlan) blocked() error {
+	if err := p.local.Err(); err != nil {
+		return err
+	}
+	for _, o := range p.local.OverlayImages {
+		if o.Service == "mcp" {
+			return fmt.Errorf("your override file sets the MCP image to %s, so the server would not move to %s — remove that line and try again", o.From, o.To)
 		}
 	}
 	return nil
@@ -456,6 +533,7 @@ func printPlan(p *upgradePlan) {
 		fmt.Println("  starts enforcing them when it is recreated (run deploy to do that for all).")
 	}
 	fmt.Print(imagePlan(p))
+	fmt.Print(localPlan(p.local, "started by the next deploy"))
 	if p.newCompose != p.oldCompose {
 		fmt.Println("  Other compose changes to services that are not recreated take effect when you next recreate them.")
 	}
@@ -490,6 +568,39 @@ func imagePlan(p *upgradePlan) string {
 	return b.String()
 }
 
+// localPlan describes what the new compose file does to local edits that are
+// not reason enough to stop. Settings are named, never shown.
+func localPlan(c upgrade.LocalChanges, addedNote string) string {
+	var b strings.Builder
+	if len(c.Settings) > 0 {
+		b.WriteString("  Service settings the new docker-compose.yml drops or changes. Move your own edits to\n")
+		b.WriteString("  docker-compose.override.yml first; the rest comes from an older release:\n")
+		for _, s := range c.Settings {
+			names := s.Settings
+			more := ""
+			if n := len(names) - maxSettingsShown; n > 0 {
+				names, more = names[:maxSettingsShown], fmt.Sprintf(", and %d more", n)
+			}
+			fmt.Fprintf(&b, "    %s: %s%s\n", s.Service, strings.Join(names, ", "), more)
+		}
+	}
+	var added []string
+	for _, a := range c.Added {
+		if !a.Profiled {
+			added = append(added, a.Service)
+		}
+	}
+	if len(added) > 0 {
+		fmt.Fprintf(&b, "  Services the new docker-compose.yml adds, %s: %s\n", addedNote, strings.Join(added, ", "))
+	}
+	for _, o := range c.OverlayImages {
+		fmt.Fprintf(&b, "  Your override file sets the image of %s: %s (the release pins %s)\n", o.Service, o.From, o.To)
+	}
+	return b.String()
+}
+
+const maxSettingsShown = 8
+
 // mcpStateSnapshotJS copies the running server's state database with VACUUM
 // INTO, which reads one consistent snapshot even while the server writes. A
 // plain tar of state.db and its -wal file could catch them mid-checkpoint.
@@ -498,13 +609,11 @@ const mcpStateSnapshotJS = `const fs=require("fs");` +
 	`const s="/app/state/state.db",d="/tmp/aiq-state/state.db";` +
 	`if(fs.existsSync(s)){new (require("node:sqlite").DatabaseSync)(s).exec("VACUUM INTO \x27"+d+"\x27");fs.chmodSync(d,0o600)}`
 
-var mcpStateVolumeName = regexp.MustCompile(`(?m)^  mcp_state:\s*\n(?:    [^\n]*\n)*?    name:\s*["']?([^"'\s]+)`)
-
 // mcpStateVolume is the Docker volume holding the MCP state: the name the
-// deployed compose file gives it, else the one the CLI's templates use.
-func mcpStateVolume(compose string, stack upgrade.Stack) string {
-	if m := mcpStateVolumeName.FindStringSubmatch(compose); m != nil {
-		return m[1]
+// deployed compose files give it, else the one the CLI's templates use.
+func mcpStateVolume(compose string, stack upgrade.Stack, overlays ...upgrade.Overlay) string {
+	if name := upgrade.VolumeName(compose, overlays, "mcp_state"); name != "" {
+		return name
 	}
 	if stack == upgrade.StackFull {
 		return "aiq-full_mcp_state"
@@ -527,9 +636,17 @@ func mcpStateBackupCmd(dir string) string {
 // the newest --keep-backups of them.
 func backup(r *remote, p *upgradePlan) (string, error) {
 	dir := stackDir + "/backups/" + time.Now().UTC().Format("20060102T150405Z")
+	config := []string{".env", "docker-compose.yml"}
+	for _, o := range p.overlays {
+		config = append(config, o.Name)
+	}
+	quoted := make([]string, len(config))
+	for i, f := range config {
+		quoted[i] = shellQuote(f)
+	}
 	steps := []struct{ what, cmd string }{
 		{"directory", fmt.Sprintf("install -d -m 700 %s", dir)},
-		{".env and docker-compose.yml", fmt.Sprintf("cp -p .env docker-compose.yml %s/", dir)},
+		{strings.Join(config, ", "), fmt.Sprintf("cp -p %s %s/", strings.Join(quoted, " "), dir)},
 	}
 	if p.stack.HasNextcloud() {
 		steps = append(steps,
@@ -549,7 +666,7 @@ func backup(r *remote, p *upgradePlan) (string, error) {
 	for _, s := range steps {
 		if s.what == "MCP state" && p.mcpFrom == "" {
 			// The container is not running; its volume still exists, read it directly.
-			s.cmd = fmt.Sprintf("docker run --rm -v %s:/s:ro alpine tar -C /s -czf - . > %s/mcp-state.tar.gz", mcpStateVolume(p.oldCompose, p.stack), dir)
+			s.cmd = fmt.Sprintf("docker run --rm -v %s:/s:ro alpine tar -C /s -czf - . > %s/mcp-state.tar.gz", mcpStateVolume(p.oldCompose, p.stack, p.overlays...), dir)
 		}
 		if out, err := r.run(s.cmd); err != nil {
 			fmt.Fprintln(os.Stderr, out)
@@ -849,7 +966,7 @@ func rollbackSteps(p *upgradePlan, dir string) string {
 		}
 		if p.mcpStarted {
 			fmt.Fprintf(&b, "  docker compose stop mcp\n")
-			fmt.Fprintf(&b, "  docker run --rm -v %s:/s alpine find /s -mindepth 1 -delete\n", mcpStateVolume(p.oldCompose, p.stack))
+			fmt.Fprintf(&b, "  docker run --rm -v %s:/s alpine find /s -mindepth 1 -delete\n", mcpStateVolume(p.oldCompose, p.stack, p.overlays...))
 		}
 		fmt.Fprintf(&b, "  docker compose %sup -d --no-deps mcp\n", profileArg(p))
 		if p.mcpStarted {

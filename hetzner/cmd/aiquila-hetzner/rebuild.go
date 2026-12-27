@@ -96,6 +96,10 @@ and --acme-email replace the ones in the .env. The nextcloud and full stacks
 keep the domains they were created with and take only --acme-email. They also
 keep the Nextcloud and MCP image versions: use upgrade to move AIquila.
 
+docker-compose.yml is replaced. Keep local changes in
+/opt/aiquila/docker-compose.override.yml; rebuild stops before changing
+anything when replacing the file would drop a service or volume you added.
+
 Monitoring stays as it is on the server: --monitoring turns it on,
 --monitoring=false removes its containers and keeps their data.
 
@@ -272,6 +276,22 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 		env, err = keepRebuildEnv(stack, existing, compose, acmeEmail, rebuildRotate)
 		if err != nil {
 			return err
+		}
+	}
+	if strings.TrimSpace(oldCompose) != "" {
+		overlays, err := readOverlays(func(c string) (string, error) {
+			return provision.RunCommand(sshClient, "cd /opt/aiquila && "+c)
+		}, existing)
+		if err != nil {
+			return err
+		}
+		local, err := upgrade.CompareLocal(oldCompose, compose, overlays)
+		if err != nil {
+			return err
+		}
+		fmt.Print(localPlan(local, "started now"))
+		if err := local.Err(); err != nil {
+			return fmt.Errorf("nothing was changed: %w", err)
 		}
 	}
 	printSecretChanges(env)
