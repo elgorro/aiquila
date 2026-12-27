@@ -71,10 +71,11 @@ export function toolsListCacheHint(toolNames: ReadonlySet<string>): CacheHint {
 }
 
 /**
- * The hint for `server/discover`. Its supported versions, server info and
- * capabilities depend on the configuration and version only: the resources
- * capability follows the file tools, which are core (always listed) unless
- * MCP_TOOLS, the same for everyone, leaves them out. So it is `public`.
+ * The hint for `server/discover`. Its instructions are a constant; its
+ * supported versions, server info and capabilities depend on the configuration
+ * and version only: the resources capability follows the file tools, which are
+ * core (always listed) unless MCP_TOOLS, the same for everyone, leaves them
+ * out. So it is `public`.
  */
 export function discoverCacheHint(): CacheHint {
   return { ttlMs: STATIC_TTL_MS, cacheScope: 'public' };

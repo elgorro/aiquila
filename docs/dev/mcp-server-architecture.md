@@ -37,6 +37,7 @@ in `client/` (see [Client Layer](#3-client-layer-client)).
 mcp-server/src/
 ├── index.ts             # Transport selector ($MCP_TRANSPORT)
 ├── server.ts            # McpServer factory + tool registration
+├── instructions.ts      # The server's `instructions` text for server/discover and initialize
 ├── cache-hints.ts       # ttlMs / cacheScope for tools/list and server/discover (2026-07-28)
 ├── nc-context.ts        # Per-request Nextcloud identity (AsyncLocalStorage)
 ├── logger.ts            # pino → stderr
@@ -92,7 +93,7 @@ Both transports are dual-era. They serve MCP [`2026-07-28`](https://modelcontext
 
 | Client sends | Era | Served as |
 |---|---|---|
-| A request with `_meta["io.modelcontextprotocol/protocolVersion"]` (and, on HTTP, the matching `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers) | modern | `2026-07-28`, statelessly, one request at a time. `server/discover` returns the supported versions, capabilities and server identity |
+| A request with `_meta["io.modelcontextprotocol/protocolVersion"]` (and, on HTTP, the matching `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers) | modern | `2026-07-28`, statelessly, one request at a time. `server/discover` returns the supported versions, capabilities, server identity and [instructions](#server-instructions) |
 | `initialize`, or any request without that `_meta` field | legacy | The revision negotiated by `initialize` (`2025-11-25` or earlier) |
 
 A modern request naming a version the server does not serve gets `400` with `UnsupportedProtocolVersionError` (`-32022`), listing the supported versions. A header that disagrees with the body gets `400` with `HeaderMismatch` (`-32020`). See [Versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) and [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) in the specification.
@@ -410,6 +411,24 @@ Reads `MCP_TRANSPORT` and delegates to `startStdio()` or `startHttp()`. No busin
 ### 2. Server Factory (`server.ts`)
 
 `createServer()` instantiates an `McpServer` and registers the tools `getFilteredToolSets()` (`tool-registry.ts`) returns for the current account. Called once per connection (stdio) or once per request (HTTP). Its `toolsListChanged` option sets the `tools.listChanged` capability; HTTP passes `true` for `2026-07-28` requests and `false` for the 2025-era leg.
+
+#### Server instructions
+
+The `server/discover` and `initialize` results carry the same `instructions` (MCP `2026-07-28`, [Discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)): guidance for the model that no single tool description can give. Clients may add it to the model's context:
+
+```text
+AIquila gives access to a Nextcloud account: files and the account's Nextcloud apps. Every tool acts as that account, with its permissions.
+- File paths start at the account's Nextcloud root, e.g. /Documents/report.pdf.
+- To find something when you do not know which app holds it, start with unified_search, then use the tools of that app.
+- Before working with relative dates such as "tomorrow", call get_local_time. It returns the server's clock and time zone, which may differ from the user's.
+- Tools are listed only for apps enabled for the account, and an administrator can limit them further. If a tool is missing, say that the feature is not available here.
+- Tools that delete, overwrite, send or share act at once: the server asks for no confirmation and cannot undo them. Be sure the user wants the action first.
+```
+
+To change it, edit `SERVER_INSTRUCTIONS` in `src/instructions.ts` and the copy above. Two rules apply:
+
+- **Nothing about the instance, its configuration or its users.** With `MCP_LAZY_AUTH=true` it is served before sign-in, and `server/discover` is cached as `public`. It is a constant, the same for every caller.
+- **Short.** It is sent with every `server/discover` and `initialize`, and clients may add it to every conversation. A test caps its length and checks that the tools it names exist.
 
 ### 3. Client Layer (`client/`)
 
