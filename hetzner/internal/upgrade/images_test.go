@@ -72,6 +72,11 @@ func TestHeldChanges(t *testing.T) {
 		{"traefik:v3", "traefik:v3.7.19", false},
 		{"redis:7-alpine", "redis:8.10.3-alpine", false},
 		{"tecnativa/docker-socket-proxy:v0.5.0", "tecnativa/docker-socket-proxy:3.4", false},
+		{"redis:8.13.0-alpine", "redis:8.12.2-alpine", true}, // never a downgrade
+		{"traefik:v4", "traefik:v3.8.2", true},
+		{"traefik:v3.10.0", "traefik:v3.9.1", true},
+		{"postgres:18.8", "postgres:18.7", true},
+		{"redis:latest", "redis:8.12.2-alpine", false},
 	} {
 		if got := held(c.from, c.to) != ""; got != c.held {
 			t.Errorf("held(%s → %s) = %v, want %v", c.from, c.to, got, c.held)
