@@ -94,7 +94,7 @@ func TestUpgradeStopsWhenTheOverrideFileSetsTheMCPImage(t *testing.T) {
 
 func TestRebuildStopsBeforeReplacingAVolume(t *testing.T) {
 	compose := strings.Replace(upgrade.Template(upgrade.StackFull), "name: aiq-full_nc_db_data", "name: my_db", 1)
-	ssh, _, err := rebuildOn(t, deployed{compose, oldEnv(t, upgrade.StackFull), false}, nil)
+	ssh, _, err := rebuildOn(t, deployed{compose, oldEnv(t, upgrade.StackFull), false, ""}, nil)
 	if err == nil || !strings.Contains(err.Error(), "nc_db_data") || wroteAnything(ssh) {
 		t.Errorf("err = %v, wrote = %v", err, wroteAnything(ssh))
 	}

@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/elgorro/aiquila/hetzner/internal/config"
+	"github.com/elgorro/aiquila/hetzner/internal/provision"
 	"github.com/elgorro/aiquila/hetzner/internal/upgrade"
+	xssh "golang.org/x/crypto/ssh"
 )
 
 // rebuildEnvResult is the .env a rebuild writes and what happened to its secrets.
@@ -258,4 +260,26 @@ func printSecretChanges(r rebuildEnvResult) {
 			fmt.Println("  MCP_AUTH_SECRET is new: every user signs in again.")
 		}
 	}
+}
+
+// rebuildDatabase checks that the new compose file gives nc-db the data it runs
+// on now, see upgrade.KeepDatabase. Without a container there is nothing to
+// compare with.
+func rebuildDatabase(c *xssh.Client, compose string, overlays []upgrade.Overlay) (string, error) {
+	out, err := provision.RunCommand(c, upgrade.InspectDatabaseCmd+" || true")
+	if err != nil {
+		return compose, fmt.Errorf("inspect the database container aiq-nc-db: %w", err)
+	}
+	if strings.TrimSpace(out) == "" {
+		return compose, nil
+	}
+	db, err := upgrade.ParseDatabase(out)
+	if err != nil {
+		return compose, err
+	}
+	kept, err := upgrade.KeepDatabase(compose, overlays, db)
+	if err != nil {
+		return compose, err
+	}
+	return kept, nil
 }

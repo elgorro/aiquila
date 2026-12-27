@@ -285,6 +285,10 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return err
 		}
+		var databaseErr error
+		if stack.HasNextcloud() {
+			compose, databaseErr = rebuildDatabase(sshClient, compose, overlays)
+		}
 		local, err := upgrade.CompareLocal(oldCompose, compose, overlays)
 		if err != nil {
 			return err
@@ -292,6 +296,9 @@ func runRebuild(cmd *cobra.Command, _ []string) error {
 		fmt.Print(localPlan(local, "started now"))
 		if err := local.Err(); err != nil {
 			return fmt.Errorf("nothing was changed: %w", err)
+		}
+		if databaseErr != nil {
+			return fmt.Errorf("nothing was changed: %w", databaseErr)
 		}
 	}
 	printSecretChanges(env)

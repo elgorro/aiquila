@@ -42,7 +42,7 @@ func TestPrepareBouncerLoadsTheWhitelistBeforeClearingBans(t *testing.T) {
 func TestRebuildClearsSignInBansOnlyWhenTheBouncerIsNew(t *testing.T) {
 	for _, s := range []upgrade.Stack{upgrade.StackNextcloud, upgrade.StackFull} {
 		for compose, want := range map[string]bool{withoutBouncer(s): true, upgrade.Template(s): false} {
-			ssh, _, err := rebuildOn(t, deployed{compose, oldEnv(t, s), false}, nil)
+			ssh, _, err := rebuildOn(t, deployed{compose, oldEnv(t, s), false, ""}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

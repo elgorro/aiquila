@@ -559,7 +559,8 @@ Turning a service off does not stop its running container: use `docker rm -f <co
 **Edits already made in `docker-compose.yml`:** run `aiquila-hetzner upgrade --dry-run`.
 
 - It stops, and changes nothing, when the new file would drop a service, define a volume
-  differently (the service would start on another, empty one) or change the project name.
+  differently, mount another volume or directory in its place (the service would start on
+  other, empty data) or change the project name.
   Move those to the override file and run it again.
 - It lists other settings the new file drops or changes, by name and without values. Some
   come from an older release and need nothing. Move the ones you added.
@@ -696,23 +697,32 @@ The Nextcloud and full stacks ship **PostgreSQL 18** (`postgres:18.7`). A Postgr
 not happen automatically — the on-disk data format changes between majors, so starting the
 new image against a data volume created by an older major (e.g. `postgres:16`) will fail.
 
-**Fresh deployments need no action.** To migrate an existing `postgres:16` volume, dump
-before bumping the image and restore afterwards:
+**Fresh deployments need no action.** Servers created with `aiquila-hetzner` before 0.4.15
+run `postgres:16`. `upgrade` leaves them on it, with the data mount that version needs. To
+migrate, dump before changing the image and restore afterwards. The commands use the volume
+of the `nextcloud` stack, `aiq-nc_db_data`; on the `full` stack it is `aiq-full_nc_db_data`.
 
 ```bash
 # 1. While still on the old image, dump the database:
+docker compose exec -u www-data nc php occ maintenance:mode --on
 docker compose exec -T nc-db pg_dump -U nextcloud -Fc nextcloud > nextcloud.dump
+docker compose exec -T nc-db pg_restore --list < nextcloud.dump | head   # the dump is readable
 
-# 2. Stop the stack, remove the old data volume, then start only the DB on the new image:
+# 2. Stop the stack. In docker-compose.yml, change two lines of nc-db:
+#      image: postgres:18.7
+#      - nc_db_data:/var/lib/postgresql        (without /data)
 docker compose down
-docker volume rm aiq-nc_db_data        # Hetzner nextcloud/full stack volume name
-docker compose up -d nc-db
 
-# 3. Restore into the fresh PostgreSQL 18 cluster:
-docker compose exec -T nc-db pg_restore -U nextcloud -d nextcloud --clean < nextcloud.dump
+# 3. Remove the old data volume, then start only the database on the new image:
+docker volume rm aiq-nc_db_data
+docker compose up -d --wait nc-db
 
-# 4. Bring the rest of the stack back up:
+# 4. Restore into the fresh PostgreSQL 18 cluster:
+docker compose exec -T nc-db pg_restore -U nextcloud -d nextcloud --clean --if-exists < nextcloud.dump
+
+# 5. Bring the rest of the stack back up:
 docker compose up -d
+docker compose exec -u www-data nc php occ maintenance:mode --off
 ```
 
 For the local dev stack (`docker/installation/`) the service is `db` and the volume is
@@ -720,7 +730,7 @@ For the local dev stack (`docker/installation/`) the service is `db` and the vol
 
 ### Where the data volume is mounted
 
-The database volume is mounted at **`/var/lib/postgresql`**, not at
+With PostgreSQL 18 the database volume is mounted at **`/var/lib/postgresql`**, not at
 `/var/lib/postgresql/data`:
 
 ```yaml
@@ -737,4 +747,38 @@ they all wait for the database to become healthy.
 
 If you are running a stack that predates this change, its volume still holds a
 pre-18 layout and **cannot be reused in place**. Follow the dump/restore steps above; step
-2 removes the old volume, which is exactly what is needed here.
+3 removes the old volume, which is exactly what is needed here.
+
+PostgreSQL 17 and older need the mount at `/var/lib/postgresql/data`. With the volume on the
+parent directory they start on a new, empty database in an unnamed volume. `upgrade` and
+`rebuild` compare the mount of the running container with the new file, and stop when the
+database would start on other data.
+
+#### PostgreSQL 16 started on an empty database
+
+`aiquila-hetzner upgrade` 0.5.1 to 0.5.10 wrote the PostgreSQL 18 mount for servers still on
+`postgres:16`. `deploy` and `docker compose up -d` carry the old mount over, so nothing seems
+wrong. Once the container is removed and created again, for example by `docker compose down`
+and `up -d`, the database comes up empty. The old data is still in the named volume. **Don't
+remove any volume, and don't run `docker compose down -v`.**
+
+If the database is not empty yet, run `upgrade` with a newer CLI: it corrects the file.
+Otherwise it stops and says that the database is in an unnamed volume. Then, in
+`/opt/aiquila`:
+
+```bash
+# 1. Keep a copy of the database in use now, in case something was written to it:
+docker compose exec -T nc-db pg_dump -U nextcloud -Fc nextcloud > empty-db.dump
+
+# 2. In docker-compose.yml, set the mount of nc-db back to
+#      - nc_db_data:/var/lib/postgresql/data
+#    and recreate the container on it:
+docker compose up -d --wait nc-db
+
+# 3. Nextcloud's tables are back:
+docker compose exec -T nc-db psql -U nextcloud -c '\dt' | tail -n 3
+docker compose restart nc
+```
+
+If you have been working on the new database since, compare both before you decide which one
+to keep.
