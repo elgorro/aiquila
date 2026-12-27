@@ -10,6 +10,7 @@ import { pinnedSequenceTools } from './sequences/tools.js';
 import type { Tool } from './tools/types.js';
 import { recordToolCall, SEQUENCE_TOOL_LABEL } from './metrics.js';
 import { discoverCacheHint, toolsListCacheHint } from './cache-hints.js';
+import { SERVER_INSTRUCTIONS } from './instructions.js';
 
 const SERVER_NAME = 'aiquila';
 const _require = createRequire(import.meta.url);
@@ -98,6 +99,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<M
         ...(servesResources(toolNames) ? { resources: { listChanged: false } } : {}),
       },
       cacheHints,
+      instructions: SERVER_INSTRUCTIONS,
     }
   );
 

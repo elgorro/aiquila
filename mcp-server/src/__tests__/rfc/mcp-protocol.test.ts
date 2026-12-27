@@ -24,6 +24,7 @@ import {
   type Stack,
 } from './harness.js';
 import { TOOL_REGISTRY } from '../../tool-registry.js';
+import { SERVER_INSTRUCTIONS } from '../../instructions.js';
 
 let s: Stack;
 let token: string;
@@ -268,6 +269,26 @@ describe('Discovery (server/discover) and Versioning (basic/lifecycle)', () => {
     const res = await initialize();
     expect(res.status).toBe(200);
     expect((await rpc(res)).result.protocolVersion).toBe(LEGACY);
+  });
+
+  it('DiscoverResult: instructions are the same on both legs, with and without a token', async () => {
+    const results = [
+      await rpc(await mcp(s, modernBody(1, 'server/discover'))),
+      await rpc(await mcp(s, modernBody(1, 'server/discover'), { token })),
+      await rpc(await initialize()),
+      await rpc(await initialize(authed)),
+    ];
+    expect(results.map((r) => r.result.instructions)).toEqual(
+      Array(results.length).fill(SERVER_INSTRUCTIONS)
+    );
+  });
+
+  it('DiscoverResult: instructions are short and name only tools that exist', () => {
+    expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(1500);
+    const names = new Set(TOOL_REGISTRY.flatMap((entry) => entry.tools.map((t) => t.name)));
+    const mentioned = SERVER_INSTRUCTIONS.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
+    expect(mentioned.length).toBeGreaterThan(0);
+    for (const name of mentioned) expect(names, name).toContain(name);
   });
 });
 
