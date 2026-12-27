@@ -162,8 +162,10 @@ no management endpoint reachable from the network.
 
 To replace Traefik with nginx you would need to:
 
-1. Remove the `traefik` and `socket-proxy` services from `docker-compose.yml`.
-2. Add an `nginx` service with a hand-written `nginx.conf` that proxies to the
+1. Turn the `traefik` and `socket-proxy` services off in `docker-compose.override.yml`, as
+   shown under [Local changes](advanced.md#local-changes). Removed from
+   `docker-compose.yml`, they would come back with the next `upgrade`.
+2. In the same file, add an `nginx` service with a hand-written `nginx.conf` that proxies to the
    backend containers by name (e.g. `proxy_pass http://aiq-mcp:3339`).
 3. Obtain and renew TLS certificates with **certbot** (standalone or webroot mode)
    and reference them from `nginx.conf`.

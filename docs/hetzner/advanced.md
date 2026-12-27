@@ -525,6 +525,78 @@ Some variables cannot be changed by simply editing `.env` and restarting:
   docker compose exec nc php occ user:auth-tokens:delete aiquila-mcp <old-token-id>
   ```
 
+## Local changes
+
+`upgrade` and `rebuild` replace `/opt/aiquila/docker-compose.yml` with the file the CLI
+ships. Put your own services and settings in `/opt/aiquila/docker-compose.override.yml`
+instead. Docker Compose loads it on top by itself, and the CLI reads it but never writes it.
+`upgrade` includes it in its backup.
+
+If `.env` sets `COMPOSE_FILE`, Compose loads the files listed there and no override file by
+itself. The CLI follows that list.
+
+```yaml
+# /opt/aiquila/docker-compose.override.yml
+services:
+  # Change a setting of a service the CLI ships
+  nc-redis:
+    environment:
+      TZ: Europe/Berlin
+
+  # Keep a service off: it only starts with a profile nobody uses
+  traefik:
+    profiles: [disabled]
+
+volumes:
+  # Use another volume. !override replaces the definition instead of merging into it
+  nc_db_data: !override
+    name: my_database
+```
+
+Check the result with `docker compose config` and apply it with `docker compose up -d`.
+Turning a service off does not stop its running container: use `docker rm -f <container>`.
+
+**Edits already made in `docker-compose.yml`:** run `aiquila-hetzner upgrade --dry-run`.
+
+- It stops, and changes nothing, when the new file would drop a service, define a volume
+  differently (the service would start on another, empty one) or change the project name.
+  Move those to the override file and run it again.
+- It lists other settings the new file drops or changes, by name and without values. Some
+  come from an older release and need nothing. Move the ones you added.
+- It lists services the new file adds. A service you removed is among them, and the next
+  `deploy` would start it.
+
+### Watchtower
+
+[Watchtower](https://github.com/nicholas-fedor/watchtower) recreates containers when the
+image behind their tag changes. It is not part of the stacks, for two reasons:
+
+- It needs the raw Docker socket, which amounts to root on the server. The stacks give
+  Traefik only a filtered socket proxy.
+- It gains little. Most images are pinned to exact versions, so it sees only a rebuild of the same
+  version. New versions come with [`upgrade --images`](commands.md#third-party-images), and
+  rebuilds with [`deploy`](commands.md#deploy).
+
+To run it anyway, add it to the override file and name the containers it may touch. Leave
+out Nextcloud, the database, Redis and the MCP server: those move through `upgrade`, which
+takes a backup first.
+
+```yaml
+services:
+  watchtower:
+    image: nickfedor/watchtower:1.26.0
+    container_name: aiq-watchtower
+    restart: unless-stopped
+    network_mode: none
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --cleanup --schedule "0 0 4 * * *" aiq-traefik aiq-crowdsec aiq-prometheus aiq-grafana
+```
+
+Its version is yours to update: neither Dependabot nor `upgrade` knows about it.
+
+---
+
 ## Nextcloud image and PHP
 
 The `nextcloud` and `full` stacks run the stock `nextcloud:35-apache` image. It is a
@@ -610,7 +682,7 @@ docker compose exec -T -u www-data nc php occ config:system:get versions_retenti
 docker compose exec -T -u www-data nc php occ config:system:get trashbin_retention_obligation
 
 # 3. Add the nc-cron service from hetzner/docker/<stack>/docker-compose.yml to
-#    /opt/aiquila/docker-compose.yml (it reuses the nc environment via &nc-env), then:
+#    /opt/aiquila/docker-compose.yml, not the override file (it reuses the nc environment via &nc-env), then:
 docker compose exec -T -u www-data nc php occ background:cron
 docker compose up -d nc-cron
 ```

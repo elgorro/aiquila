@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -108,7 +109,8 @@ func ImageDrift(oldCompose, newCompose string) ([]ImageChange, error) {
 // held says why a change is never applied by upgrade. Nextcloud core moves
 // through its own upgrade (occ upgrade, one major at a time), and a
 // PostgreSQL major needs a dump and restore: a new major refuses an older
-// data directory.
+// data directory. A version the server already has a newer one of stays: a
+// downgrade can leave data the older version cannot read.
 func held(from, to string) string {
 	fr, tr := imageRepo(from), imageRepo(to)
 	switch {
@@ -123,7 +125,33 @@ func held(from, to string) string {
 			return "a PostgreSQL major upgrade needs a dump and restore"
 		}
 	}
+	if fr == tr && newer(imageTag(from), imageTag(to)) {
+		return "the server's version is newer"
+	}
 	return ""
+}
+
+var versionRe = regexp.MustCompile(`^v?(\d+(?:\.\d+)*)(?:-|$)`)
+
+// newer says whether version tag a is later than b, by the parts both have:
+// a floating "8" is neither newer nor older than "8.12.2".
+func newer(a, b string) bool {
+	am, bm := versionRe.FindStringSubmatch(a), versionRe.FindStringSubmatch(b)
+	if am == nil || bm == nil {
+		return false
+	}
+	as, bs := strings.Split(am[1], "."), strings.Split(bm[1], ".")
+	for i := 0; i < len(as) && i < len(bs); i++ {
+		x, errX := strconv.Atoi(as[i])
+		y, errY := strconv.Atoi(bs[i])
+		if errX != nil || errY != nil {
+			return false
+		}
+		if x != y {
+			return x > y
+		}
+	}
+	return false
 }
 
 // imageRepo is an image reference without its tag or digest.
