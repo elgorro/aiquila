@@ -37,7 +37,7 @@ func upgradeNC(t *testing.T, compose, container string, images bool) (*sshtest.S
 	servers(api, serverJSON(1, "aiq", "running"))
 	ssh, key := fakeSSH(t)
 	env := oldEnv(t, upgrade.StackNextcloud)
-	ssh.Handle = func(cmd string) sshtest.Result {
+	ssh.Handle = (&fakeJobs{t: t}).handle(func(cmd string) sshtest.Result {
 		out := ""
 		switch {
 		case strings.HasSuffix(cmd, "&& cat docker-compose.yml"):
@@ -52,7 +52,7 @@ func upgradeNC(t *testing.T, compose, container string, images bool) (*sshtest.S
 			out = `{"enabled":{"aiquila":"0.7.4"},"disabled":{}}`
 		}
 		return sshtest.Result{Output: out}
-	}
+	})
 	cmd := buildUpgradeCmd()
 	t.Cleanup(func() { buildUpgradeCmd() }) // resets the flag variables
 	flags := map[string]string{"name": "aiq", "ssh-key": key, "version": "0.7.4", "noconfirm": "true"}

@@ -20,7 +20,7 @@ func upgradeOn(t *testing.T, compose, override string) (*sshtest.Server, string,
 	ssh, key := fakeSSH(t)
 	env := oldEnv(t, upgrade.StackMCP)
 	upgraded := false
-	ssh.Handle = func(cmd string) sshtest.Result {
+	ssh.Handle = (&fakeJobs{t: t}).handle(func(cmd string) sshtest.Result {
 		cmd = strings.TrimPrefix(cmd, "cd /opt/aiquila && ")
 		out := ""
 		switch {
@@ -43,7 +43,7 @@ func upgradeOn(t *testing.T, compose, override string) (*sshtest.Server, string,
 			upgraded = true
 		}
 		return sshtest.Result{Output: out}
-	}
+	})
 	cmd := buildUpgradeCmd()
 	t.Cleanup(func() { buildUpgradeCmd() }) // resets the flag variables
 	for k, v := range map[string]string{"name": "aiq", "ssh-key": key, "version": "0.7.4", "noconfirm": "true"} {
@@ -72,7 +72,7 @@ func TestUpgradeKeepsAndBacksUpTheOverrideFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(strings.Join(ssh.Commands(), "\n"), "cp -p '.env' 'docker-compose.yml' 'docker-compose.override.yml' /opt/aiquila/backups/") {
+	if !strings.Contains(unquoteScripts(ssh.Commands()), "cp -p '.env' 'docker-compose.yml' 'docker-compose.override.yml' /opt/aiquila/backups/") {
 		t.Errorf("the override file is not backed up:\n%s", strings.Join(ssh.Commands(), "\n"))
 	}
 	if _, err := ssh.ReadFile("/opt/aiquila/docker-compose.override.yml"); err == nil {
