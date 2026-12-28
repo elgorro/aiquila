@@ -25,8 +25,8 @@ class McpAddCommand extends Base {
             ->setDescription('Register an MCP server in the AIquila app')
             ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Display name for the MCP server')
             ->addOption('url', null, InputOption::VALUE_REQUIRED, 'MCP server URL (e.g. http://mcp:3339/mcp)')
-            ->addOption('auth', null, InputOption::VALUE_REQUIRED, 'Auth type: none, bearer, or oauth', 'none')
-            ->addOption('token', null, InputOption::VALUE_REQUIRED, 'Bearer token (required when --auth=bearer)');
+            ->addOption('auth', null, InputOption::VALUE_REQUIRED, 'Auth type: none, bearer, or oauth2', 'none')
+            ->addOption('token', null, InputOption::VALUE_REQUIRED, 'Bearer token (required when --auth=bearer, ignored otherwise)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int {
@@ -40,8 +40,13 @@ class McpAddCommand extends Base {
             return 1;
         }
 
-        if (!in_array($authType, ['none', 'bearer', 'oauth'], true)) {
-            $output->writeln('<error>--auth must be one of: none, bearer, oauth</error>');
+        // Older releases asked for `oauth`; scripts may still pass it.
+        if ($authType === 'oauth') {
+            $authType = 'oauth2';
+        }
+
+        if (!in_array($authType, ['none', 'bearer', 'oauth2'], true)) {
+            $output->writeln('<error>--auth must be one of: none, bearer, oauth2</error>');
             return 1;
         }
 
@@ -55,7 +60,7 @@ class McpAddCommand extends Base {
         $server->setDisplayName($name);
         $server->setUrl($url);
         $server->setAuthType($authType);
-        if ($token) {
+        if ($authType === 'bearer') {
             $server->setAuthToken($token);
         }
         $server->setIsEnabled(true);
@@ -65,6 +70,9 @@ class McpAddCommand extends Base {
         $server = $this->mapper->insert($server);
 
         $output->writeln('<info>MCP server registered (id=' . $server->getId() . ')</info>');
+        if ($authType === 'oauth2') {
+            $output->writeln('Next step: sign in. In Administration settings > AIquila > MCP servers, edit the server and click Authenticate.');
+        }
         return 0;
     }
 }

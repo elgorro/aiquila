@@ -497,6 +497,16 @@ Each entry takes one of three authentication types:
 | Bearer token | A server that takes a static token. It is stored encrypted |
 | OAuth 2.0 | A server protected by OAuth. Save the entry, then click **Authenticate** to sign in |
 
+A server can also be added on the command line, with `--auth` set to `none` (the default),
+`bearer` (needs `--token`) or `oauth2`:
+
+```bash
+occ aiquila:mcp:add --name="My server" --url=https://mcp.example.com/mcp --auth=oauth2
+```
+
+The command cannot sign in to an OAuth 2.0 server. Do that in the settings afterwards, as
+described next.
+
 #### Signing in
 
 Edit the saved entry and click **Authenticate**. The button is disabled while the dialog has
