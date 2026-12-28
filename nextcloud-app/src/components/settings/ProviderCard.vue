@@ -90,13 +90,16 @@
 				<NcButton variant="primary" :disabled="saving || !dirty" @click="save">
 					{{ saving ? t('aiquila', 'Saving…') : t('aiquila', 'Save') }}
 				</NcButton>
-				<NcButton variant="secondary" :disabled="testing" @click="test">
+				<NcButton variant="secondary" :disabled="testing || saving || testNeedsSave" @click="test">
 					{{ testing ? t('aiquila', 'Testing…') : t('aiquila', 'Test connection') }}
 				</NcButton>
 				<NcButton variant="tertiary" :disabled="refreshing" @click="$emit('refreshModels')">
 					{{ refreshing ? t('aiquila', 'Refreshing…') : t('aiquila', 'Refresh models') }}
 				</NcButton>
 			</div>
+			<p v-if="testNeedsSave" class="provider-card__hint" role="status">
+				{{ t('aiquila', 'Save first, then test. The test uses the saved settings.') }}
+			</p>
 		</div>
 	</div>
 </template>
@@ -131,6 +134,50 @@ const STATE_TONES = {
 	error: 'red',
 	degraded: 'orange',
 	ok: 'green',
+}
+
+/**
+ * The form values a provider description stands for.
+ *
+ * @param {Array} fields - the provider's schema fields
+ * @return {object} `{fieldId: value}`
+ */
+function storedValues(fields) {
+	const values = {}
+	for (const field of fields) {
+		// Sensitive fields never carry a value from the server; an empty
+		// box means "leave the stored key alone", so they start blank
+		// and are only submitted when the admin types something.
+		if (field.sensitive) {
+			values[field.id] = ''
+		} else if (field.type === 'multiselect') {
+			// A list field is always a list, so an untouched card submits
+			// the same shape the backend validates.
+			values[field.id] = Array.isArray(field.value) ? [...field.value] : []
+		} else {
+			values[field.id] = field.value ?? ''
+		}
+	}
+	return values
+}
+
+/**
+ * Whether two values of a field mean the same. Inputs change the type: a number
+ * comes back as a string, and a cleared select as null.
+ *
+ * @param {object} field - the schema field
+ * @param {string|number|boolean|Array|null} a - one value
+ * @param {string|number|boolean|Array|null} b - the other value
+ * @return {boolean}
+ */
+function sameValue(field, a, b) {
+	if (field.type === 'checkbox') {
+		return !!a === !!b
+	}
+	if (field.type === 'multiselect') {
+		return JSON.stringify(a) === JSON.stringify(b)
+	}
+	return String(a ?? '') === String(b ?? '')
 }
 
 export default {
@@ -174,10 +221,11 @@ export default {
 			testing: false,
 			/** Id of the action field whose request is in flight, '' when idle. */
 			runningAction: '',
-			dirty: false,
 			message: '',
 			messageType: 'success',
 			draft: {},
+			/** The values the draft started from, to tell what is unsaved. */
+			stored: {},
 			// null until the first probe answers — the light stays grey and the
 			// card renders immediately rather than waiting on an outbound call.
 			health: null,
@@ -221,6 +269,23 @@ export default {
 
 		fields() {
 			return this.provider.fields || []
+		},
+
+		/** Fields whose value in the form is not the stored one. */
+		unsavedFields() {
+			return this.fields.filter((f) => !sameValue(f, this.draft[f.id], this.stored[f.id]))
+		},
+
+		dirty() {
+			return this.unsavedFields.length > 0
+		},
+
+		/**
+		 * The test runs on the stored settings, so it would silently ignore
+		 * these edits. Only the admin test accepts an API key from the form.
+		 */
+		testNeedsSave() {
+			return this.unsavedFields.some((f) => this.scope !== 'admin' || f.id !== 'api_key')
 		},
 
 		basicFields() {
@@ -322,29 +387,15 @@ export default {
 		},
 
 		resetDraft() {
-			const draft = {}
-			for (const field of this.fields) {
-				// Sensitive fields never carry a value from the server; an empty
-				// box means "leave the stored key alone", so they start blank
-				// and are only submitted when the admin types something.
-				if (field.sensitive) {
-					draft[field.id] = ''
-				} else if (field.type === 'multiselect') {
-					// A list field is always a list, so an untouched card submits
-					// the same shape the backend validates.
-					draft[field.id] = Array.isArray(field.value) ? [...field.value] : []
-				} else {
-					draft[field.id] = field.value ?? ''
-				}
-			}
-			this.draft = draft
-			this.dirty = false
+			this.stored = storedValues(this.fields)
+			this.draft = { ...this.stored }
 			this.message = ''
 		},
 
 		setValue(id, value) {
 			this.draft = { ...this.draft, [id]: value }
-			this.dirty = true
+			// A result on screen belongs to the values before this edit.
+			this.message = ''
 		},
 
 		/** Only send what the user actually touched, so blanks don't wipe keys. */
@@ -364,9 +415,10 @@ export default {
 			this.saving = true
 			this.message = ''
 			try {
+				const submitted = { ...this.draft }
 				const call = this.scope === 'admin' ? saveAdminProvider : saveUserProvider
 				const { data } = await call(this.provider.id, this.payload())
-				this.dirty = false
+				this.stored = submitted
 				if (data.rejected?.length) {
 					this.messageType = 'warning'
 					this.message = t('aiquila', 'Saved, but these settings are not yours to change: {fields}', {
@@ -387,12 +439,6 @@ export default {
 		},
 
 		/**
-		 * Admin scope sends a real completion and can check a key typed into the
-		 * form before it is saved. User scope re-runs the probe instead: it is
-		 * read-only, costs no tokens, and — unlike the admin test — never swaps
-		 * the stored key out from under a concurrent request.
-		 */
-		/**
 		 * Schema-declared button. The answer's `value` (e.g. a revealed salt) is
 		 * shown in the card's note area, which is the only place it is exposed.
 		 */
@@ -412,6 +458,12 @@ export default {
 			}
 		},
 
+		/**
+		 * Admin scope sends a real completion and can check a key typed into the
+		 * form before it is saved. User scope re-runs the probe instead: it is
+		 * read-only, costs no tokens, and — unlike the admin test — never swaps
+		 * the stored key out from under a concurrent request.
+		 */
 		async test() {
 			if (this.scope !== 'admin') {
 				this.testing = true
@@ -520,6 +572,12 @@ export default {
 
 .provider-card__profile {
 	margin: 4px 0 0;
+	color: var(--color-text-maxcontrast);
+	font-size: 0.9em;
+}
+
+.provider-card__hint {
+	margin-top: 8px;
 	color: var(--color-text-maxcontrast);
 	font-size: 0.9em;
 }

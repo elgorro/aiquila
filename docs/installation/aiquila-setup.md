@@ -181,7 +181,9 @@ sudo -u www-data php occ app:enable aiquila
      providers. See [Latency and capacity](#latency-and-capacity) for the last
      two, both of which do nothing on the default model.
 4. Click **Save**, then **Test connection** to send a live request and confirm
-   the key reaches the provider.
+   the key reaches the provider. The test uses the saved settings, so the button
+   is disabled while the card has unsaved changes. A newly typed API key is the
+   exception: you can test it before you save it.
 
 The other tabs cover instance defaults (unified search, which lists users'
 AIquila conversations in the Nextcloud search bar and is on by default,
@@ -225,8 +227,7 @@ the same machine:
 2. Ollama has no login of its own. Restrict port 11434 to the Nextcloud server with
    a firewall, and don't expose it to the internet.
 3. On the **Local model** card, set **Endpoint URL** to the machine's address, e.g.
-   `http://192.168.1.50:11434`, and click **Save**. **Test connection** uses the
-   saved URL.
+   `http://192.168.1.50:11434`, and click **Save**.
 4. Pick a model, save, and click **Test connection**.
 
 The Nextcloud server makes the request, not your browser. If Nextcloud runs in a

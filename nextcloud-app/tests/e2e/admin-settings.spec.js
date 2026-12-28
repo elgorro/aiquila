@@ -30,6 +30,21 @@ test.describe('admin settings', () => {
 		await expect(result).toContainText(MOCK_REPLY)
 	})
 
+	test('an unsaved endpoint has to be saved before the connection test', async ({ page }) => {
+		const local = card(page, 'Local model')
+		await local.getByRole('button', { name: 'Configure' }).click()
+		const url = local.getByLabel('Endpoint URL', { exact: true })
+		const button = local.getByRole('button', { name: 'Test connection' })
+		const saved = await url.inputValue()
+
+		await url.fill('http://127.0.0.1:9')
+		await expect(button).toBeDisabled()
+		await expect(local).toContainText('Save first, then test.')
+
+		await url.fill(saved)
+		await expect(button).toBeEnabled()
+	})
+
 	test('a bad API key fails the connection test, and nothing is saved', async ({ page }) => {
 		const deepseek = card(page, 'DeepSeek')
 		const statusBefore = await deepseek.locator('.provider-card__status').textContent()

@@ -106,6 +106,16 @@ describe('saving', () => {
 		expect(button(wrapper, 'Save').element.disabled).toBe(false)
 	})
 
+	it('is not possible once the change is undone', async () => {
+		const wrapper = await openCard()
+		await set(wrapper, 'timeout', '60')
+		expect(button(wrapper, 'Save').element.disabled).toBe(false)
+		// Text inputs return numbers as strings.
+		await set(wrapper, 'timeout', '30')
+
+		expect(button(wrapper, 'Save').element.disabled).toBe(true)
+	})
+
 	it('leaves an untouched key out, so it is not wiped', async () => {
 		saveAdminProvider.mockResolvedValue({ data: {} })
 		const wrapper = await openCard()
@@ -158,6 +168,47 @@ describe('test connection', () => {
 
 		expect(testProvider.mock.calls).toEqual([['local', 'try-me']])
 		expect(note(wrapper)).toEqual(['success', 'Connection works. The provider answered: pong'])
+	})
+
+	const hint = 'Save first, then test.'
+
+	it.each([
+		['admin', {}, false],
+		['admin', { api_key: 'new' }, false],
+		['admin', { model: 'm2' }, true],
+		['admin', { api_key: 'new', model: 'm2' }, true],
+		['user', {}, false],
+		['user', { api_key: 'new' }, true],
+		['user', { model: 'm2' }, true],
+	])('on the %s page with %j typed, needs saving first: %s', async (scope, edits, needsSave) => {
+		const wrapper = await openCard({ scope })
+		for (const [id, value] of Object.entries(edits)) {
+			await set(wrapper, id, value)
+		}
+
+		expect(button(wrapper, 'Test connection').element.disabled).toBe(needsSave)
+		expect(wrapper.text().includes(hint)).toBe(needsSave)
+	})
+
+	it('is possible again once the edit is undone or saved', async () => {
+		saveAdminProvider.mockResolvedValue({ data: {} })
+		const wrapper = await openCard()
+		await set(wrapper, 'model', 'm2')
+		await set(wrapper, 'model', 'm1')
+		expect(button(wrapper, 'Test connection').element.disabled).toBe(false)
+
+		await set(wrapper, 'model', 'm2')
+		await click(wrapper, 'Save')
+		expect(button(wrapper, 'Test connection').element.disabled).toBe(false)
+	})
+
+	it('drops a result when the form changes after it', async () => {
+		testProvider.mockResolvedValue({ data: { success: true, message: 'pong' } })
+		const wrapper = await openCard()
+		await click(wrapper, 'Test connection')
+		await set(wrapper, 'model', 'm2')
+
+		expect(wrapper.find('.note').exists()).toBe(false)
 	})
 
 	it('only probes on the personal page', async () => {
