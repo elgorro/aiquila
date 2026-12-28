@@ -212,4 +212,42 @@ class McpClientHttpTest extends TestCase {
         $this->assertNotEmpty(self::requests('/challenge'), 'the MCP server itself was asked');
         $this->assertSame([], self::requests('/internal'), 'no request may reach the internal address');
     }
+
+    /** @return iterable<string, array{0: string, 1: string}> */
+    public static function stateProvider(): iterable {
+        yield 'tools' => ['/mcp', 'ok'];
+        yield 'no tools' => ['/empty', 'degraded'];
+        yield 'token refused' => ['/status?code=401', 'auth_required'];
+        yield 'proxy without its server' => ['/status?code=502', 'not_running'];
+        yield 'Traefik without a route' => ['/status?code=404&body=404+page+not+found%0A', 'not_running'];
+        yield 'wrong path' => ['/nowhere', 'degraded'];
+        yield 'server error' => ['/status?code=500&body=oops', 'degraded'];
+    }
+
+    #[DataProvider('stateProvider')]
+    public function testAProbeRecordsTheState(string $path, string $state): void {
+        $server = $this->server(self::url('127.0.0.1', $path));
+        $this->service()->probe($server);
+        $this->assertSame($state, $server->getLastStatus(), (string)$server->getLastError());
+        $this->assertSame($state === 'ok', $server->getLastError() === null);
+    }
+
+    /** curl words this like a missing route; see McpClientService::transportFailure(). */
+    public function testAClosedPortMeansNotRunning(): void {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $address = (string)stream_socket_get_name($socket, false);
+        fclose($socket);
+
+        $server = $this->server('http://' . $address . '/mcp');
+        $this->service()->probe($server);
+        $this->assertSame('not_running', $server->getLastStatus(), (string)$server->getLastError());
+    }
+
+    /** RFC 6761 §6.4: names under .invalid never resolve. */
+    public function testAnUnknownHostMeansUnreachable(): void {
+        $server = $this->server('http://mcp.invalid/mcp');
+        $this->service()->probe($server);
+        $this->assertSame('unreachable', $server->getLastStatus(), (string)$server->getLastError());
+    }
 }

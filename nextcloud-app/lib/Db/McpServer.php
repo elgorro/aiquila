@@ -24,6 +24,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setToolCount(?int $toolCount)
  * @method int|null getLastConnectedAt()
  * @method void setLastConnectedAt(?int $lastConnectedAt)
+ * @method int|null getStatusSince()
+ * @method void setStatusSince(?int $statusSince)
+ * @method int|null getLastCheckedAt()
+ * @method void setLastCheckedAt(?int $lastCheckedAt)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  * @method int getUpdatedAt()
@@ -71,6 +75,8 @@ class McpServer extends Entity {
     protected ?string $lastError = null;
     protected ?int $toolCount = null;
     protected ?int $lastConnectedAt = null;
+    protected ?int $statusSince = null;
+    protected ?int $lastCheckedAt = null;
     protected int $createdAt = 0;
     protected int $updatedAt = 0;
     protected ?string $oauthClientId = null;
@@ -99,6 +105,8 @@ class McpServer extends Entity {
         $this->addType('lastError', 'string');
         $this->addType('toolCount', 'integer');
         $this->addType('lastConnectedAt', 'integer');
+        $this->addType('statusSince', 'integer');
+        $this->addType('lastCheckedAt', 'integer');
         $this->addType('createdAt', 'integer');
         $this->addType('updatedAt', 'integer');
         $this->addType('oauthClientId', 'string');

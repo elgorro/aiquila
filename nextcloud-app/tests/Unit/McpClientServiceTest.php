@@ -2096,7 +2096,7 @@ class McpClientServiceTest extends TestCase {
 
         $this->assertSame('old-rt', $server->getOauthRefreshToken());
         $this->assertSame('old-at', $server->getOauthAccessToken());
-        $this->assertNotSame('auth_expired', $server->getLastStatus());
+        $this->assertNotSame('auth_required', $server->getLastStatus());
     }
 
     public function testTransportFailureDuringRefreshKeepsTokens(): void {
@@ -2107,7 +2107,7 @@ class McpClientServiceTest extends TestCase {
             $service->refreshOAuthToken($server);
         } finally {
             $this->assertSame('old-rt', $server->getOauthRefreshToken());
-            $this->assertNotSame('auth_expired', $server->getLastStatus());
+            $this->assertNotSame('auth_required', $server->getLastStatus());
         }
     }
 
@@ -2120,7 +2120,7 @@ class McpClientServiceTest extends TestCase {
         } finally {
             $this->assertNull($server->getOauthRefreshToken());
             $this->assertNull($server->getOauthAccessToken());
-            $this->assertSame('auth_expired', $server->getLastStatus());
+            $this->assertSame('auth_required', $server->getLastStatus());
         }
     }
 
@@ -2214,7 +2214,7 @@ class McpClientServiceTest extends TestCase {
         } catch (\RuntimeException $e) {
             $this->assertStringContainsString('Sign in again', $e->getMessage());
         }
-        $this->assertSame('auth_expired', $server->getLastStatus());
+        $this->assertSame('auth_required', $server->getLastStatus());
         $this->assertNull($server->getOauthAccessToken());
     }
 
@@ -3151,5 +3151,69 @@ class McpClientServiceTest extends TestCase {
         $this->assertSame('greet', $headers::name('prompts/get', ['name' => 'greet']));
         $this->assertSame('=?base64?d8OkcnRl?=', $headers::name('tools/call', ['name' => 'wärte']));
         $this->assertNull($headers::name('tools/list', []));
+    }
+
+    // --- State recording ---
+
+    /** The caller's error handling must not turn an ended grant into an ordinary error. */
+    public function testAnEndedGrantStaysAuthRequiredForTheCaller(): void {
+        [$service, $server] = $this->refreshableServer(fn(string $method, string $url) => $url === 'https://cloud.example/token'
+            ? $this->json(400, ['error' => 'invalid_grant'])
+            : new MockResponse('', ['http_code' => 401]));
+
+        $this->assertFalse($service->testConnection($server)['success']);
+
+        $this->assertSame('auth_required', $server->getLastStatus());
+        $this->assertStringContainsString('Sign in again', (string)$server->getLastError());
+    }
+
+    /** MCP_LAZY_AUTH: the tool list is public, calling the tools is not. */
+    public function testAPublicToolListDoesNotHideAMissingSignIn(): void {
+        [$service, $server] = $this->refreshableServer(fn() => $this->json(200, ['jsonrpc' => '2.0', 'id' => 1, 'result' => ['tools' => [['name' => 't']]]]));
+        $this->markInitialized($service, $server);
+        $server->setOauthAccessToken(null);
+
+        $result = $service->testConnection($server);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame(1, $result['tool_count']);
+        $this->assertSame('auth_required', $server->getLastStatus());
+        $this->assertSame(1, $server->getToolCount());
+    }
+
+    /** Every chat lists the tools, so an unchanged state must not cost a write each time. */
+    public function testAnUnchangedStateIsNotWrittenOnEveryConnection(): void {
+        $mapper = $this->createMock(McpServerMapper::class);
+        $mapper->expects($this->exactly(2))->method('update')->willReturnArgument(0);
+        $tools = [['name' => 't']];
+        [$service, $server] = $this->refreshableServer(function () use (&$tools) {
+            return $this->json(200, ['jsonrpc' => '2.0', 'id' => 1, 'result' => ['tools' => $tools]]);
+        }, $mapper);
+        $this->markInitialized($service, $server);
+
+        $service->fetchTools($server);
+        $service->fetchTools($server);
+        $this->assertSame('ok', $server->getLastStatus());
+
+        $tools = [];
+        $service->fetchTools($server);
+        $this->assertSame('degraded', $server->getLastStatus());
+        $this->assertSame(0, $server->getToolCount());
+    }
+
+    public function testAFailedToolCallCountsOnlyWhenTheServerIsGone(): void {
+        $status = 500;
+        [$service, $server] = $this->refreshableServer(function () use (&$status) {
+            return new MockResponse('', ['http_code' => $status]);
+        });
+        $this->markInitialized($service, $server);
+        $server->setLastStatus('ok');
+
+        $this->assertTrue($service->callTool($server, 't', [])['isError']);
+        $this->assertSame('ok', $server->getLastStatus());
+
+        $status = 502;
+        $service->callTool($server, 't', []);
+        $this->assertSame('not_running', $server->getLastStatus());
     }
 }

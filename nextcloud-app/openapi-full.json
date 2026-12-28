@@ -16653,7 +16653,9 @@
                                             "last_status",
                                             "last_error",
                                             "tool_count",
-                                            "last_connected_at"
+                                            "last_connected_at",
+                                            "status_since",
+                                            "last_checked_at"
                                         ],
                                         "properties": {
                                             "id": {
@@ -16692,6 +16694,20 @@
                                                 "format": "int64"
                                             },
                                             "last_connected_at": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "format": "int64"
+                                            },
+                                            "status_since": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "format": "int64"
+                                            },
+                                            "last_checked_at": {
                                                 "type": [
                                                     "integer",
                                                     "null"

@@ -607,4 +607,40 @@ class McpServerControllerTest extends TestCase {
         $this->assertSame(200, $response->getStatus());
         $this->assertSame('https://nc.example/apps/aiquila/oauth/mcp-client', $response->getData()['client_id']);
     }
+
+    /** A state measured with the old address, token or switch says nothing about the new one. */
+    public function testAChangedConnectionForgetsTheState(): void {
+        foreach ([
+            ['url' => 'http://other:3339/mcp'],
+            ['authType' => 'oauth2'],
+            ['authType' => 'bearer', 'authToken' => 'new'],
+            ['isEnabled' => false],
+        ] as $change) {
+            $server = $this->checkedServer();
+            $this->controllerFor($server)->update(1, ...$change);
+            $this->assertNull($server->getLastStatus(), (string)json_encode($change));
+            $this->assertNull($server->getStatusSince());
+            $this->assertNull($server->getToolCount());
+        }
+
+        $server = $this->checkedServer();
+        $this->controllerFor($server)->update(1, displayName: 'Renamed', url: $server->getUrl(), isEnabled: true);
+        $this->assertSame('ok', $server->getLastStatus());
+        $this->assertSame(5, $server->getStatusSince());
+    }
+
+    private function checkedServer(): McpServer {
+        $server = $this->makeServer();
+        $server->setLastStatus('ok');
+        $server->setStatusSince(5);
+        $server->setToolCount(3);
+        return $server;
+    }
+
+    private function controllerFor(McpServer $server): McpServerController {
+        $mapper = $this->createStub(McpServerMapper::class);
+        $mapper->method('findById')->willReturn($server);
+        return new McpServerController('aiquila', $this->request, $mapper, $this->mcpClient, $this->credentials,
+            $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator());
+    }
 }

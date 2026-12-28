@@ -9,6 +9,7 @@ use OCA\AIquila\Db\McpServer;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
+use OCA\AIquila\Service\McpServerState;
 use OCA\AIquila\Service\McpSignInException;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -53,7 +54,7 @@ class McpServerController extends Controller {
      *
      * 200: List of MCP servers with masked auth tokens
      *
-     * @return JSONResponse<Http::STATUS_OK, list<array{id: int, display_name: string, url: string, auth_type: string, is_enabled: bool, last_status: string|null, last_error: string|null, tool_count: int|null, last_connected_at: int|null}>, array{}>
+     * @return JSONResponse<Http::STATUS_OK, list<array{id: int, display_name: string, url: string, auth_type: string, is_enabled: bool, last_status: string|null, last_error: string|null, tool_count: int|null, last_connected_at: int|null, status_since: int|null, last_checked_at: int|null}>, array{}>
      */
     #[OpenAPI(scope: OpenAPI::SCOPE_ADMINISTRATION)]
     public function index(): JSONResponse {
@@ -221,6 +222,12 @@ class McpServerController extends Controller {
         if ($isEnabled !== null) {
             $server->setIsEnabled($isEnabled);
         }
+        if ($grantDropped
+            || $server->getAuthType() !== $before->getAuthType()
+            || $server->getAuthToken() !== $before->getAuthToken()
+            || $server->getIsEnabled() !== $before->getIsEnabled()) {
+            McpServerState::reset($server);
+        }
         $server->setUpdatedAt(time());
 
         if ($grantDropped && $this->holdsGrant($before)) {
@@ -299,7 +306,7 @@ class McpServerController extends Controller {
         }
 
         try {
-            $tools = $this->mcpClient->listTools($server);
+            $tools = $this->mcpClient->fetchTools($server);
             return new JSONResponse($tools);
         } catch (\Throwable $e) {
             return $this->errorResponse($e, 500, 'Failed to list tools on the MCP server', 'McpServerController::listTools');
@@ -513,6 +520,8 @@ class McpServerController extends Controller {
             'last_error' => $server->getLastError(),
             'tool_count' => $server->getToolCount(),
             'last_connected_at' => $server->getLastConnectedAt(),
+            'status_since' => $server->getStatusSince(),
+            'last_checked_at' => $server->getLastCheckedAt(),
             'created_at' => $server->getCreatedAt(),
             'updated_at' => $server->getUpdatedAt(),
             'oauth_status' => $oauthStatus,

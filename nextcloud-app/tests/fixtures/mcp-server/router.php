@@ -8,6 +8,8 @@
  *
  *   /redirect?status=307&to=URL   answers with that status and Location
  *   /challenge?metadata=URL       answers 401 with that resource_metadata
+ *   /status?code=N&body=TEXT     answers with that status and body
+ *   /empty                        answers a JSON-RPC request, but has no tools
  *   /mcp, /internal               answer a JSON-RPC request
  */
 
@@ -29,7 +31,13 @@ if ($path === '/challenge') {
     header('WWW-Authenticate: Bearer resource_metadata="' . $_GET['metadata'] . '"', true, 401);
     return;
 }
-if ($path !== '/mcp' && $path !== '/internal') {
+if ($path === '/status') {
+    http_response_code((int)$_GET['code']);
+    header('Content-Type: text/plain');
+    echo $_GET['body'] ?? '';
+    return;
+}
+if ($path !== '/mcp' && $path !== '/empty' && $path !== '/internal') {
     http_response_code(404);
     return;
 }
@@ -37,7 +45,7 @@ if ($path !== '/mcp' && $path !== '/internal') {
 $request = json_decode($body, true);
 $result = match ($request['method'] ?? null) {
     'server/discover' => ['supportedVersions' => ['2026-07-28']],
-    'tools/list' => ['tools' => [['name' => 'ping', 'description' => 'Ping', 'inputSchema' => ['type' => 'object']]]],
+    'tools/list' => ['tools' => $path === '/empty' ? [] : [['name' => 'ping', 'description' => 'Ping', 'inputSchema' => ['type' => 'object']]]],
     default => new stdClass(),
 };
 header('Content-Type: application/json');

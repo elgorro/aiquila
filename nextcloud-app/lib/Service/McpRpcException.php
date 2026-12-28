@@ -14,6 +14,7 @@ class McpRpcException extends \RuntimeException {
         string $message,
         private ?int $rpcCode,
         private mixed $rpcData = null,
+        private ?int $httpStatus = null,
     ) {
         parent::__construct($message);
     }
@@ -30,11 +31,17 @@ class McpRpcException extends \RuntimeException {
                 . 'JSON-RPC error' . ($code !== null ? ' ' . $code : '') . ': ' . $message,
             $code,
             $error['data'] ?? null,
+            $httpStatus,
         );
     }
 
     public function getRpcCode(): ?int {
         return $this->rpcCode;
+    }
+
+    /** The HTTP error status the object came with, null for a 2xx or an SSE stream. */
+    public function getHttpStatus(): ?int {
+        return $this->httpStatus;
     }
 
     public function getRpcData(): mixed {
