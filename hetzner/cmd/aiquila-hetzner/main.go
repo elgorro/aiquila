@@ -33,6 +33,11 @@ import (
 
 var version = "dev"
 
+// componentVersion is the release of the MCP server and the Nextcloud app that
+// upgrade installs by default. The release build sets it; the CLI's own version
+// is numbered separately.
+var componentVersion = ""
+
 var (
 	// global flags
 	globalProfile string

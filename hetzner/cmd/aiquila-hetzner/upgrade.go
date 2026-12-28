@@ -64,7 +64,7 @@ Running it again when the deployment is current changes nothing.`,
 		RunE: runUpgrade,
 	}
 	cmd.Flags().StringVar(&upgradeName, "name", "", "Server name (required)")
-	cmd.Flags().StringVar(&upgradeVersion, "version", "", "Release to upgrade to, e.g. 0.5.0 (default: this CLI's version)")
+	cmd.Flags().StringVar(&upgradeVersion, "version", "", "Release to upgrade to, e.g. 0.5.0 (default: the release this CLI was built with)")
 	cmd.Flags().IntVar(&upgradeKeepBackups, "keep-backups", 5, "Number of backups to keep in /opt/aiquila/backups")
 	cmd.Flags().BoolVar(&upgradeDryRun, "dry-run", false, "Check the server and show the planned changes without making any")
 	cmd.Flags().BoolVar(&upgradeNoConfirm, "noconfirm", false, "Do not ask before applying the plan")
@@ -156,7 +156,7 @@ func (p *upgradePlan) empty() bool {
 }
 
 func runUpgrade(_ *cobra.Command, _ []string) error {
-	tag, err := upgrade.TargetTag(upgradeVersion, version)
+	tag, err := upgrade.TargetTag(upgradeVersion, componentVersion)
 	if err != nil {
 		return err
 	}

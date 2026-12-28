@@ -370,7 +370,8 @@ A release is complete only when both runs are approved: `mcp-publish` in
 
 **What it does:**
 1. Detects version change in `hetzner/VERSION`
-2. Builds Linux amd64/arm64 Go binaries
+2. Builds Linux amd64/arm64 Go binaries. The app and MCP server version in the tree is built
+   in as the default target of `upgrade`; the build fails if the two differ
 3. Generates SHA-256 checksums
 4. Signs all artifacts with cosign (GitHub OIDC — no secrets needed), one
    `<artifact>.sigstore.json` bundle each, carrying both the signature and the
@@ -380,7 +381,9 @@ A release is complete only when both runs are approved: `mcp-publish` in
 5. Creates tag `hetzner-vX.X.X` and GitHub Release
 
 **How to release:** set `hetzner/VERSION` in a PR of its own or with the change that needs
-the release. Merging it starts the workflow.
+the release. Merging it starts the workflow. The app and MCP server version in the tree must
+be released by then, or in the same merge: `upgrade` installs it by default. A CLI release
+moves that default, so users of an older CLI pass `--version` to get a newer one.
 
 ### Hetzner Integration Test (`hetzner-integration-test.yml`)
 

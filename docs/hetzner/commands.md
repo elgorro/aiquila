@@ -278,7 +278,7 @@ The rollback commands then also recreate those services from the restored
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--name` | — | Server name (required) |
-| `--version` | this CLI's version | Release to upgrade to (e.g. `0.5.0`); a development build defaults to `latest` |
+| `--version` | the release this CLI was built with | App and MCP server release to upgrade to (e.g. `0.7.6`). The CLI has its own version number. A development build defaults to `latest`, which leaves the app as it is |
 | `--dry-run` | `false` | Run the checks and print the plan without changing anything |
 | `--noconfirm` | `false` | Apply the plan without asking |
 | `--images` | `false` | Also move third-party images to this release's pins and recreate the changed services (never Nextcloud core or a PostgreSQL major) |

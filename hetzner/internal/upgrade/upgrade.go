@@ -214,15 +214,16 @@ func randomHex(n int) (string, error) {
 }
 
 // TargetTag is the MCP image tag and app version to upgrade to: the requested
-// version, else this CLI's own version when it is a release (the CLI and the
-// components share version numbers), else "latest".
-func TargetTag(requested, cliVersion string) (string, error) {
+// version, else the release this CLI was built with, else (a development
+// build) "latest". The CLI's own version is no candidate: it is numbered apart
+// from the components.
+func TargetTag(requested, builtWith string) (string, error) {
 	v := strings.TrimPrefix(requested, "v")
 	if v == "" {
-		v = strings.TrimPrefix(cliVersion, "v")
-		if !semverRe.MatchString(v) {
+		if !semverRe.MatchString(builtWith) {
 			return "latest", nil
 		}
+		v = builtWith
 	}
 	if !semverRe.MatchString(v) {
 		return "", fmt.Errorf("--version %q is not a release version like 0.5.0", requested)
