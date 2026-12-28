@@ -88,6 +88,21 @@ describe('McpServerList', () => {
 		expect(wrapper.find('strong').text()).toBe('Tools')
 	})
 
+	it.each([
+		['ok', 'OK'],
+		['degraded', 'Limited'],
+		['auth_required', 'Sign-in required'],
+		['not_running', 'Not running'],
+		['unreachable', 'Unreachable'],
+		[null, 'Not checked yet'],
+	])('labels the state %s', async (status, label) => {
+		const wrapper = await mountWith([server({ last_status: status })])
+		const badge = wrapper.find('.mcp-server__status')
+
+		expect(badge.text()).toBe(label)
+		expect(badge.classes()).toContain(`mcp-server__status--${status ?? 'unknown'}`)
+	})
+
 	describe('meta line', () => {
 		it('joins auth type, state and tool count', async () => {
 			const wrapper = await mountWith([server({ tool_count: 0 })])

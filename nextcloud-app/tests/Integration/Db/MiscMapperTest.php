@@ -8,6 +8,7 @@ namespace OCA\AIquila\Tests\Integration\Db;
 use OCA\AIquila\Db\FileUpload;
 use OCA\AIquila\Db\FileUploadMapper;
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Db\ProviderAccessRule;
 use OCA\AIquila\Db\ProviderAccessRuleMapper;
@@ -61,6 +62,31 @@ final class MiscMapperTest extends IntegrationTestCase {
         $enabled = self::ids($mapper->findAllEnabled());
         $this->assertContains($b->getId(), $enabled);
         $this->assertNotContains($a->getId(), $enabled);
+    }
+
+    public function testMcpServerChecks(): void {
+        $mapper = $this->service(McpServerCheckMapper::class);
+        // No foreign key: IDs no server has.
+        [$id, $other] = [random_int(1_000_000_000, 1_500_000_000), random_int(1_500_000_001, 2_000_000_000)];
+        $times = static function (int $id) use ($mapper): ?array {
+            $check = $mapper->findByServer($id);
+            return $check === null ? null : [$check->getStatusSince(), $check->getLastCheckedAt()];
+        };
+
+        $this->assertNull($times($id));
+        $mapper->record($id, false, 100);
+        $mapper->record($other, true, 50);
+        $this->assertSame([100, 100], $times($id));
+        $mapper->record($id, false, 400);
+        $this->assertSame([100, 400], $times($id), 'the start stays while the state does');
+        $mapper->record($id, true, 700);
+        $this->assertSame([700, 700], $times($id));
+        $this->assertSame(700, $mapper->findAllByServer()[$id]->getLastCheckedAt());
+
+        $mapper->forget($id);
+        $this->assertNull($times($id));
+        $this->assertSame([50, 50], $times($other));
+        $mapper->forget($other);
     }
 
     public function testProviderAccessRules(): void {

@@ -3,6 +3,8 @@
 namespace OCA\AIquila\Tests\Unit;
 
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheck;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
@@ -46,8 +48,8 @@ class TestableMcpClientService extends McpClientService {
     /** Captured calls: [['method' => ..., 'params' => ...], ...] */
     public array $capturedCalls = [];
 
-    public function __construct(McpServerMapper $mapper, LoggerInterface $logger, CredentialService $credentials, IURLGenerator $urlGenerator, ILockingProvider $locking, IAppManager $appManager, McpEndpointGuard $guard) {
-        parent::__construct($mapper, $logger, $credentials, $urlGenerator, $locking, $appManager, $guard);
+    public function __construct(McpServerMapper $mapper, LoggerInterface $logger, CredentialService $credentials, IURLGenerator $urlGenerator, ILockingProvider $locking, IAppManager $appManager, McpEndpointGuard $guard, McpServerCheckMapper $checks) {
+        parent::__construct($mapper, $logger, $credentials, $urlGenerator, $locking, $appManager, $guard, $checks);
     }
 
     /** Expose the protected JSON-RPC body builder for assertions. */
@@ -128,6 +130,9 @@ class McpClientServiceTest extends TestCase {
     private ILockingProvider $locking;
     private IAppManager $appManager;
     private StubDnsEndpointGuard $guard;
+    private McpServerCheckMapper $checks;
+    /** @var list<bool> whether each recorded check changed the state */
+    private array $recorded = [];
     /** Nextcloud's allow_local_remote_servers system value. */
     private bool $allowLocalRemoteServers = false;
     private TestableMcpClientService $service;
@@ -149,6 +154,18 @@ class McpClientServiceTest extends TestCase {
     private string $ncBase = 'https://nc.example/apps/aiquila';
 
     protected function setUp(): void {
+        $this->checks = $this->createStub(McpServerCheckMapper::class);
+        $this->checks->method('record')->willReturnCallback(function (int $id, bool $changed): void {
+            $this->recorded[] = $changed;
+        });
+        $this->checks->method('findByServer')->willReturnCallback(function (int $id): ?McpServerCheck {
+            if ($this->recorded === []) {
+                return null;
+            }
+            $check = new McpServerCheck();
+            $check->setLastCheckedAt(time());
+            return $check;
+        });
         $this->mapper = $this->createStub(McpServerMapper::class);
         // The row of each server makeServer() built, as the database holds it.
         $this->rows = [];
@@ -188,7 +205,7 @@ class McpClientServiceTest extends TestCase {
     }
 
     private function buildService(): void {
-        $this->service = new TestableMcpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $this->service = new TestableMcpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
     }
 
     private function makeServer(int $id = 1, string $name = 'Test Server', string $url = 'http://localhost:3339/mcp'): McpServer {
@@ -239,7 +256,7 @@ class McpClientServiceTest extends TestCase {
      */
     public function testListToolsCompletesInitializationHandshakeBeforeListingTools(): void {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
 
         $captured = [];
         $responses = [
@@ -315,7 +332,7 @@ class McpClientServiceTest extends TestCase {
      */
     public function testSessionIdFromSseInitializeResponseIsReused(): void {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
 
         $captured = [];
         $results = [
@@ -367,7 +384,7 @@ class McpClientServiceTest extends TestCase {
      * @param list<array<string, mixed>> $listParams collects each tools/list request's params
      */
     private function pagingService(\Closure $page, array &$listParams): McpClientService {
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
         $client = new MockHttpClient(function (string $method, string $url, array $options) use ($page, &$listParams): MockResponse {
             $body = $this->requestBody($options);
             if (!isset($body['id'])) {
@@ -809,7 +826,7 @@ class McpClientServiceTest extends TestCase {
      * @param list<string> $bodies
      */
     private function liveService(array $results, array &$bodies): McpClientService {
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
         array_unshift($results, ['protocolVersion' => '2025-03-26'], null);
 
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$bodies, &$results): MockResponse {
@@ -2007,7 +2024,7 @@ class McpClientServiceTest extends TestCase {
         $server->setOauthRefreshToken('old-rt');
         $server->setOauthTokenExpiresAt(time() + 3600);
 
-        $service = new McpClientService($mapper, $this->logger, $this->credentials, $this->urlGenerator, $locking ?? $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($mapper, $this->logger, $this->credentials, $this->urlGenerator, $locking ?? $this->locking, $this->appManager, $this->guard, $this->checks);
         $client = new MockHttpClient(function (string $method, string $url, array $options) use ($handler) {
             return $handler($method, $url, $this->headerValue($options, 'Authorization'));
         });
@@ -2096,7 +2113,7 @@ class McpClientServiceTest extends TestCase {
 
         $this->assertSame('old-rt', $server->getOauthRefreshToken());
         $this->assertSame('old-at', $server->getOauthAccessToken());
-        $this->assertNotSame('auth_expired', $server->getLastStatus());
+        $this->assertNotSame('auth_required', $server->getLastStatus());
     }
 
     public function testTransportFailureDuringRefreshKeepsTokens(): void {
@@ -2107,7 +2124,7 @@ class McpClientServiceTest extends TestCase {
             $service->refreshOAuthToken($server);
         } finally {
             $this->assertSame('old-rt', $server->getOauthRefreshToken());
-            $this->assertNotSame('auth_expired', $server->getLastStatus());
+            $this->assertNotSame('auth_required', $server->getLastStatus());
         }
     }
 
@@ -2120,7 +2137,7 @@ class McpClientServiceTest extends TestCase {
         } finally {
             $this->assertNull($server->getOauthRefreshToken());
             $this->assertNull($server->getOauthAccessToken());
-            $this->assertSame('auth_expired', $server->getLastStatus());
+            $this->assertSame('auth_required', $server->getLastStatus());
         }
     }
 
@@ -2214,7 +2231,7 @@ class McpClientServiceTest extends TestCase {
         } catch (\RuntimeException $e) {
             $this->assertStringContainsString('Sign in again', $e->getMessage());
         }
-        $this->assertSame('auth_expired', $server->getLastStatus());
+        $this->assertSame('auth_required', $server->getLastStatus());
         $this->assertNull($server->getOauthAccessToken());
     }
 
@@ -2259,7 +2276,7 @@ class McpClientServiceTest extends TestCase {
     /** The response is the message whose id matches, wherever it sits in the stream. */
     public function testSseResponseIsMatchedById(): void {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
         $this->markInitialized($service, $server);
 
         $client = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
@@ -2285,7 +2302,7 @@ class McpClientServiceTest extends TestCase {
 
     public function testSseStreamWithoutTheResponseFails(): void {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
         $this->markInitialized($service, $server);
 
         $client = new MockHttpClient(fn() => new MockResponse(
@@ -2314,7 +2331,7 @@ class McpClientServiceTest extends TestCase {
      */
     private function handshake(string $negotiated, ?\Throwable &$error = null): array {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
         $captured = [];
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$captured, $negotiated): MockResponse {
             $captured[] = $options;
@@ -2387,7 +2404,7 @@ class McpClientServiceTest extends TestCase {
      */
     private function statefulRun(array $endedSessions, ?array &$toolResult = null, ?\Throwable &$error = null, bool $withSession = true): array {
         $server = $this->makeServer(1, 'Test Server', 'https://mcp.example/mcp');
-        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
         $captured = [];
         $opened = 0;
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$captured, &$opened, &$endedSessions, $withSession): MockResponse {
@@ -2731,7 +2748,7 @@ class McpClientServiceTest extends TestCase {
      * @param list<array{body: array<string, mixed>, raw: string, headers: array<string, string>}> $captured
      */
     private function fakeMcpServer(\Closure $handler, array &$captured, ?LoggerInterface $logger = null): McpClientService {
-        $service = new McpClientService($this->mapper, $logger ?? $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard);
+        $service = new McpClientService($this->mapper, $logger ?? $this->logger, $this->credentials, $this->urlGenerator, $this->locking, $this->appManager, $this->guard, $this->checks);
         $client = new MockHttpClient(function (string $method, string $url, array $options) use ($handler, &$captured): MockResponse {
             $headers = [];
             foreach ($options['headers'] ?? [] as $line) {
@@ -3151,5 +3168,70 @@ class McpClientServiceTest extends TestCase {
         $this->assertSame('greet', $headers::name('prompts/get', ['name' => 'greet']));
         $this->assertSame('=?base64?d8OkcnRl?=', $headers::name('tools/call', ['name' => 'wärte']));
         $this->assertNull($headers::name('tools/list', []));
+    }
+
+    // --- State recording ---
+
+    /** The caller's error handling must not turn an ended grant into an ordinary error. */
+    public function testAnEndedGrantStaysAuthRequiredForTheCaller(): void {
+        [$service, $server] = $this->refreshableServer(fn(string $method, string $url) => $url === 'https://cloud.example/token'
+            ? $this->json(400, ['error' => 'invalid_grant'])
+            : new MockResponse('', ['http_code' => 401]));
+
+        $this->assertFalse($service->testConnection($server)['success']);
+
+        $this->assertSame('auth_required', $server->getLastStatus());
+        $this->assertStringContainsString('Sign in again', (string)$server->getLastError());
+    }
+
+    /** MCP_LAZY_AUTH: the tool list is public, calling the tools is not. */
+    public function testAPublicToolListDoesNotHideAMissingSignIn(): void {
+        [$service, $server] = $this->refreshableServer(fn() => $this->json(200, ['jsonrpc' => '2.0', 'id' => 1, 'result' => ['tools' => [['name' => 't']]]]));
+        $this->markInitialized($service, $server);
+        $server->setOauthAccessToken(null);
+
+        $result = $service->testConnection($server);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame(1, $result['tool_count']);
+        $this->assertSame('auth_required', $server->getLastStatus());
+        $this->assertSame(1, $server->getToolCount());
+    }
+
+    /** Every chat lists the tools, so an unchanged state must not cost a write each time. */
+    public function testAnUnchangedStateIsNotWrittenOnEveryConnection(): void {
+        $mapper = $this->createMock(McpServerMapper::class);
+        $mapper->expects($this->exactly(2))->method('update')->willReturnArgument(0);
+        $tools = [['name' => 't']];
+        [$service, $server] = $this->refreshableServer(function () use (&$tools) {
+            return $this->json(200, ['jsonrpc' => '2.0', 'id' => 1, 'result' => ['tools' => $tools]]);
+        }, $mapper);
+        $this->markInitialized($service, $server);
+
+        $service->listTools($server);
+        $service->listTools($server);
+        $this->assertSame('ok', $server->getLastStatus());
+
+        $tools = [];
+        $service->listTools($server);
+        $this->assertSame('degraded', $server->getLastStatus());
+        $this->assertSame(0, $server->getToolCount());
+        $this->assertSame([true, true], $this->recorded);
+    }
+
+    public function testAFailedToolCallCountsOnlyWhenTheServerIsGone(): void {
+        $status = 500;
+        [$service, $server] = $this->refreshableServer(function () use (&$status) {
+            return new MockResponse('', ['http_code' => $status]);
+        });
+        $this->markInitialized($service, $server);
+        $server->setLastStatus('ok');
+
+        $this->assertTrue($service->callTool($server, 't', [])['isError']);
+        $this->assertSame('ok', $server->getLastStatus());
+
+        $status = 502;
+        $service->callTool($server, 't', []);
+        $this->assertSame('not_running', $server->getLastStatus());
     }
 }

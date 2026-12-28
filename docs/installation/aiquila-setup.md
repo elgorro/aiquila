@@ -577,7 +577,7 @@ the refresh token shortly before it expires. It also renews it when the MCP serv
 the others wait for the result. Refresh tokens are single-use, so a second refresh would
 make the authorization server end the grant.
 
-The entry shows `auth_expired` only when the grant is gone: the token endpoint answers
+The entry shows **Sign-in required** when nobody has signed in yet, or when the grant is gone: the token endpoint answers
 `invalid_grant`, `invalid_client` or `unauthorized_client` (RFC 6749 §5.2), or the server
 also rejects the renewed token. Click **Authenticate** to sign in again. A timeout or a
 server error during a refresh fails only that request and keeps the stored tokens.
@@ -586,6 +586,12 @@ The [native MCP connector](../dev/native-mcp-connector.md) renews an expired tok
 way before it hands the token to the provider. If the renewal fails, it leaves that server
 out of the request and logs a warning. An OAuth server nobody has signed in to is left out
 too.
+
+#### Status
+
+Each entry shows the state of its server, checked every five minutes and on every use. What
+the states mean and what to do about each is under
+[MCP server status](../connectivity.md#mcp-server-status).
 
 #### Editing or removing a server
 
@@ -1239,10 +1245,10 @@ green or blue. If one isn't, [Setup checks](#setup-checks) says what it means.
 
 ### Setup checks
 
-AIquila adds six checks to **Settings → Administration → Overview**, the page to look at
+AIquila adds seven checks to **Settings → Administration → Overview**, the page to look at
 first after installing or changing a provider. `occ setupchecks` runs the same checks
 from the command line, together with Nextcloud's own. `occ aiquila:doctor` prints the
-provider and Text editor checks among its steps. To watch them from outside, use the JSON
+provider, Text editor and MCP server checks among its steps. To watch them from outside, use the JSON
 endpoint or the metric on [Monitoring](../monitoring.md#health-checks).
 
 The checks run without a user, so they see the instance settings, not anyone's personal
@@ -1256,6 +1262,7 @@ over for a provider nobody uses doesn't turn them red.
 | **AIquila PHP extensions** | `curl`, `json`, `mbstring` and `openssl` are loaded. | **Red:** names the missing extensions. Install them and restart the web server or PHP-FPM. |
 | **AIquila streaming responses** | Nextcloud requests a short test stream from itself and times when the parts arrive. | **Orange:** a reverse proxy or a compression filter holds the response until it's complete, so chat replies appear all at once after a pause. Turn off response buffering in the proxy and exclude `text/event-stream` from compression; see [the downstream leg](../dev/streaming.md#the-downstream-leg--php-to-the-browser). **Info "Could not test streaming":** the instance can't reach its own URL (check `overwrite.cli.url`). That says nothing about buffering. |
 | **AIquila in the Text editor** | Whether the Assistant app or AIquila's fallback serves the Text editor's Assistant menu ([In the Text editor](#in-the-text-editor)). | **Info:** Assistant isn't enabled, so AIquila serves the menu itself. Nothing is broken; install Assistant if you want its task history and notifications. |
+| **AIquila MCP servers** | The state of the enabled [MCP servers](#7-connect-mcp-servers), as last recorded. | **Info:** no MCP server is set up or enabled, so the assistant works without tools. **Orange:** a server needs a sign-in or a new token, or answers with an error or without tools. **Red:** a server isn't running or can't be reached. See [MCP server status](../connectivity.md#mcp-server-status). |
 | **Hetzner Inference model** | The instance's Hetzner Inference token works and Hetzner still serves the configured model. Green when no Hetzner token is set. Unlike the provider checks, this runs whether or not Hetzner is the default provider. | **Orange:** the token is rejected, Hetzner can't be reached, or the model has been retired. Enter a new token or pick another model on the Hetzner card; see [Model shutdowns](../dev/hetzner-provider.md#model-shutdowns). |
 
 ### Common Issues

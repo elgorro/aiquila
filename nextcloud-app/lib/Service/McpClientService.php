@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace OCA\AIquila\Service;
 
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\AppInfo\Application;
 use OCP\App\IAppManager;
@@ -15,6 +16,7 @@ use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpClient\HttpClient;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
@@ -86,6 +88,7 @@ class McpClientService {
         ILockingProvider $locking,
         IAppManager $appManager,
         McpEndpointGuard $endpointGuard,
+        private readonly McpServerCheckMapper $checks,
     ) {
         $this->mapper = $mapper;
         $this->logger = $logger;
@@ -310,7 +313,7 @@ class McpClientService {
                 }
                 if ($statusCode >= 400) {
                     // The body need not be JSON (a proxy's or a router's 404 page).
-                    throw new \RuntimeException("HTTP $statusCode: " . $raw);
+                    throw new McpHttpException($statusCode, $raw);
                 }
                 if (!is_array($decoded)) {
                     throw new \RuntimeException('Invalid JSON in MCP response');
@@ -328,11 +331,49 @@ class McpClientService {
                 $this->forgetEra($server);
             }
             throw $e;
+        } catch (TransportExceptionInterface $e) {
+            throw $this->transportFailure($server, $e);
         } catch (\RuntimeException $e) {
             throw $e;
         } catch (\Throwable $e) {
             throw new \RuntimeException('MCP request failed: ' . $e->getMessage(), 0, $e);
         }
+    }
+
+    /**
+     * Tell the causes of a missing response apart. The HTTP client offers
+     * only its message, and curl words a refused connection and a missing
+     * route the same ("Could not connect to server"), so for that one the
+     * port is tried once more to get the system's error number.
+     */
+    private function transportFailure(McpServer $server, TransportExceptionInterface $e): McpTransportException {
+        $message = $e->getMessage();
+        return new McpTransportException(match (true) {
+            preg_match('/could not resolve|getaddrinfo/i', $message) === 1 => McpTransportException::DNS,
+            preg_match('/\bSSL\b|\bTLS\b|certificate/i', $message) === 1 => McpTransportException::TLS,
+            stripos($message, 'connection refused') !== false => McpTransportException::REFUSED,
+            preg_match("/(?:could not|couldn't) connect to server/i", $message) === 1
+                && $this->refusesConnections($server->getUrl()) => McpTransportException::REFUSED,
+            default => McpTransportException::OTHER,
+        }, $e);
+    }
+
+    /** Whether the host of the URL the admin configured actively refuses connections on its port. */
+    private function refusesConnections(string $url): bool {
+        $parts = parse_url($url);
+        if (!is_array($parts) || !isset($parts['host'])) {
+            return false;
+        }
+        $port = $parts['port'] ?? (strtolower($parts['scheme'] ?? '') === 'https' ? 443 : 80);
+        $errno = 0;
+        $error = '';
+        $socket = @fsockopen($parts['host'], $port, $errno, $error, 2);
+        if ($socket !== false) {
+            fclose($socket);
+            return false;
+        }
+        // ECONNREFUSED on Linux, and on macOS and the BSDs.
+        return in_array($errno, [111, 61], true);
     }
 
     /**
@@ -390,8 +431,10 @@ class McpClientService {
             // A notification has no JSON-RPC response body to parse. Accept any
             // successful HTTP response, including 202/204 with an empty body.
             if ($statusCode >= 400) {
-                throw new \RuntimeException("HTTP $statusCode: " . $response->getContent(false));
+                throw new McpHttpException($statusCode, $response->getContent(false));
             }
+        } catch (TransportExceptionInterface $e) {
+            throw $this->transportFailure($server, $e);
         } catch (\RuntimeException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -533,8 +576,9 @@ class McpClientService {
      * reports its own error when the server speaks no revision in common.
      * Only an `UnsupportedProtocolVersion` error (-32022) listing nothing
      * this client speaks ends the attempt: `initialize` could only fail too.
-     * A rejected refreshed token ends it as well; it says nothing about the
-     * revision.
+     * A rejected refreshed token ends it as well, and so does a refused
+     * connection, an unknown host or a failed TLS handshake; they say nothing
+     * about the revision.
      *
      * The result is kept for the life of the process (the spec's SHOULD
      * cache per origin; persisting it is a MAY).
@@ -572,6 +616,15 @@ class McpClientService {
             $result = $this->jsonRpc($server, 'server/discover');
         } catch (McpAuthException $e) {
             throw $e;
+        } catch (McpTransportException $e) {
+            if ($e->isDefinite()) {
+                throw $e;
+            }
+            $this->logger->debug('MCP: server/discover got no answer, falling back to initialize', [
+                'server' => $server->getDisplayName(),
+                'error' => $e->getMessage(),
+            ]);
+            return false;
         } catch (McpRpcException $e) {
             $this->refuseUnsupportedVersions($server, $e);
             $this->logger->debug('MCP: server/discover failed, falling back to initialize', [
@@ -676,6 +729,33 @@ class McpClientService {
     public const MAX_TOOL_PAGES = 50;
 
     /**
+     * List the tools of a single MCP server, and record what the attempt says
+     * about its state.
+     *
+     * @return array Tool definitions
+     * @throws \RuntimeException when a page fails, or the server keeps paging
+     */
+    public function listTools(McpServer $server): array {
+        try {
+            $tools = $this->readTools($server);
+        } catch (\Throwable $e) {
+            $this->recordState($server, McpServerState::fromError($e), $e->getMessage(), null);
+            throw $e;
+        }
+        $count = count($tools);
+        // A server may list its tools to anyone and still refuse to run them
+        // without a token (MCP_LAZY_AUTH on AIquila's own server).
+        if ($server->getAuthType() === 'oauth2' && !$server->getOauthAccessToken()) {
+            $this->recordState($server, McpServerState::AUTH_REQUIRED, self::NOT_SIGNED_IN, $count);
+        } elseif ($count === 0) {
+            $this->recordState($server, McpServerState::DEGRADED, 'The server answers but offers no tools.', 0);
+        } else {
+            $this->recordState($server, McpServerState::OK, null, $count);
+        }
+        return $tools;
+    }
+
+    /**
      * List tools from a single MCP server, every page of them.
      *
      * MCP Pagination (2025-06-18 and 2026-07-28): the page size is the
@@ -691,7 +771,7 @@ class McpClientService {
      * @return array Tool definitions
      * @throws \RuntimeException when a page fails, or the server keeps paging
      */
-    public function listTools(McpServer $server): array {
+    private function readTools(McpServer $server): array {
         $this->connect($server);
         $modern = $this->getEra($server) === self::ERA_MODERN;
         $tools = [];
@@ -767,6 +847,9 @@ class McpClientService {
                 'arguments' => JsonShape::arguments($args, $inputSchema),
             ]);
         } catch (\Throwable $e) {
+            if (McpServerState::isServerFailure($e)) {
+                $this->recordState($server, McpServerState::fromError($e), $e->getMessage(), null);
+            }
             $this->logger->error('MCP: tool call failed', [
                 'server' => $server->getDisplayName(),
                 'tool' => $name,
@@ -791,7 +874,7 @@ class McpClientService {
                 throw $e;
             }
             $tool = null;
-            foreach ($this->listTools($server) as $candidate) {
+            foreach ($this->readTools($server) as $candidate) {
                 if (is_array($candidate) && ($candidate['name'] ?? null) === $name) {
                     $tool = $candidate;
                     break;
@@ -857,13 +940,11 @@ class McpClientService {
         foreach ($servers as $server) {
             try {
                 $serverTools = $this->listTools($server);
-                $this->updateServerStatus($server, 'ok', null, count($serverTools));
             } catch (\Throwable $e) {
                 $this->logger->warning('MCP: failed to list tools from server', [
                     'server' => $server->getDisplayName(),
                     'error' => $e->getMessage(),
                 ]);
-                $this->updateServerStatus($server, 'error', $e->getMessage(), null);
                 continue;
             }
 
@@ -930,38 +1011,61 @@ class McpClientService {
      */
     public function testConnection(McpServer $server): array {
         try {
-            $tools = $this->listTools($server);
-            $count = count($tools);
-            $this->updateServerStatus($server, 'ok', null, $count);
+            $count = count($this->listTools($server));
+            if ($server->getLastStatus() === McpServerState::AUTH_REQUIRED) {
+                return ['success' => false, 'message' => self::NOT_SIGNED_IN, 'tool_count' => $count];
+            }
             return [
                 'success' => true,
                 'message' => "Connected successfully. Found $count tools.",
                 'tool_count' => $count,
             ];
         } catch (\Throwable $e) {
-            $message = $e->getMessage();
-            $this->updateServerStatus($server, 'error', $message, null);
             return [
                 'success' => false,
-                'message' => $message,
+                'message' => $e->getMessage(),
                 'tool_count' => 0,
             ];
         }
     }
 
-    private function updateServerStatus(McpServer $server, string $status, ?string $error, ?int $toolCount): void {
-        $server->setLastStatus($status);
-        $server->setLastError($error);
+    private const NOT_SIGNED_IN = 'Not signed in. The server lists its tools without a sign-in, but using them needs one.';
+
+    /** Limit for one request of a probe, in seconds: it may run while a page waits for it. */
+    private const PROBE_TIMEOUT = 10;
+
+    /** An unchanged state is written again after this many seconds, not on every connection. */
+    private const STATE_WRITE_INTERVAL = 60;
+
+    /** testConnection() with a short time limit, for checks nobody asked for. */
+    public function probe(McpServer $server): void {
+        $client = $this->httpClient;
+        $this->httpClient = $client->withOptions(['timeout' => self::PROBE_TIMEOUT, 'max_duration' => self::PROBE_TIMEOUT]);
+        try {
+            $this->testConnection($server);
+        } finally {
+            $this->httpClient = $client;
+        }
+    }
+
+    /** @param int|null $toolCount null when the server did not answer with its tools */
+    private function recordState(McpServer $server, string $state, ?string $error, ?int $toolCount): void {
+        $now = time();
+        if ($server->getLastStatus() === $state
+            && ($toolCount === null || $server->getToolCount() === $toolCount)
+            && ($server->getLastError() === null) === ($error === null)
+            && ($this->checks->findByServer($server->getId())?->getLastCheckedAt() ?? 0) > $now - self::STATE_WRITE_INTERVAL) {
+            return;
+        }
+        $changed = McpServerState::apply($server, $state, $error);
         if ($toolCount !== null) {
             $server->setToolCount($toolCount);
+            $server->setLastConnectedAt($now);
         }
-        if ($status === 'ok') {
-            $server->setLastConnectedAt(time());
-        }
-        $server->setUpdatedAt(time());
 
         try {
             $this->mapper->update($server);
+            $this->checks->record($server->getId(), $changed, $now);
         } catch (\Throwable $e) {
             $this->logger->warning('MCP: failed to update server status', [
                 'server' => $server->getDisplayName(),
@@ -1792,9 +1896,10 @@ class McpClientService {
         $server->setOauthRefreshToken($this->credentials->encryptToken($result['refresh_token'] ?? null));
         $server->setOauthTokenExpiresAt(time() + ($result['expires_in'] ?? 3600));
         $this->clearPendingFlow($server);
-        $server->setLastStatus('ok');
+        $changed = McpServerState::apply($server, McpServerState::OK, null);
         $server->setUpdatedAt(time());
         $this->mapper->update($server);
+        $this->checks->record($server->getId(), $changed, time());
     }
 
     /**
@@ -1924,7 +2029,7 @@ class McpClientService {
         // requested again (RFC 8707 §2).
         if ($stored->getUrl() !== $server->getUrl()
             || ($server->getOauthRefreshToken() !== null && $stored->getOauthRefreshToken() === null)) {
-            throw new \RuntimeException('The OAuth grant was removed; sign in again');
+            throw new McpAuthException('The OAuth grant was removed; sign in again');
         }
         $storedToken = $stored->getOauthAccessToken();
         if (!$storedToken || $storedToken === $staleToken) {
@@ -1945,7 +2050,7 @@ class McpClientService {
 
         if (!$tokenEndpoint || !$server->getOauthRefreshToken()) {
             $this->markAuthExpired($server);
-            throw new \RuntimeException('Cannot refresh: missing token endpoint or refresh token');
+            throw new McpAuthException('Cannot refresh: missing token endpoint or refresh token');
         }
 
         try {
@@ -1968,6 +2073,7 @@ class McpClientService {
             $error = is_string($result['error'] ?? null) ? $result['error'] : '';
             if (in_array($error, self::TERMINAL_TOKEN_ERRORS, true)) {
                 $this->markAuthExpired($server);
+                throw new McpAuthException('OAuth token refresh failed: HTTP ' . $status . ' ' . $error);
             }
             throw new \RuntimeException('OAuth token refresh failed: HTTP ' . $status . ($error !== '' ? ' ' . $error : ''));
         }
@@ -2059,13 +2165,14 @@ class McpClientService {
     }
 
     private function markAuthExpired(McpServer $server): void {
-        $server->setLastStatus('auth_expired');
+        $changed = McpServerState::apply($server, McpServerState::AUTH_REQUIRED, 'The sign-in has ended. Sign in again.');
         $server->setOauthAccessToken(null);
         $server->setOauthRefreshToken(null);
         $server->setOauthTokenExpiresAt(null);
         $server->setUpdatedAt(time());
         try {
             $this->mapper->update($server);
+            $this->checks->record($server->getId(), $changed, time());
         } catch (\Throwable $e) {
             $this->logger->warning('MCP: failed to mark auth expired', [
                 'server' => $server->getDisplayName(),

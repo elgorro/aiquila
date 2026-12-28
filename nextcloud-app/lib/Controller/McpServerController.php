@@ -6,9 +6,12 @@ declare(strict_types=1);
 namespace OCA\AIquila\Controller;
 
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheck;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
+use OCA\AIquila\Service\McpServerState;
 use OCA\AIquila\Service\McpSignInException;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -38,7 +41,8 @@ class McpServerController extends Controller {
         McpClientService $mcpClient,
         CredentialService $credentials,
         LoggerInterface $logger,
-        IURLGenerator $urlGenerator
+        IURLGenerator $urlGenerator,
+        private readonly McpServerCheckMapper $checks,
     ) {
         parent::__construct($appName, $request);
         $this->mapper = $mapper;
@@ -53,12 +57,13 @@ class McpServerController extends Controller {
      *
      * 200: List of MCP servers with masked auth tokens
      *
-     * @return JSONResponse<Http::STATUS_OK, list<array{id: int, display_name: string, url: string, auth_type: string, is_enabled: bool, last_status: string|null, last_error: string|null, tool_count: int|null, last_connected_at: int|null}>, array{}>
+     * @return JSONResponse<Http::STATUS_OK, list<array{id: int, display_name: string, url: string, auth_type: string, is_enabled: bool, last_status: string|null, last_error: string|null, tool_count: int|null, last_connected_at: int|null, status_since: int|null, last_checked_at: int|null}>, array{}>
      */
     #[OpenAPI(scope: OpenAPI::SCOPE_ADMINISTRATION)]
     public function index(): JSONResponse {
         $servers = $this->mapper->findAll();
-        $result = array_map(fn(McpServer $s) => $this->serializeServer($s), $servers);
+        $checks = $this->checks->findAllByServer();
+        $result = array_map(fn(McpServer $s) => $this->serializeServer($s, $checks[$s->getId()] ?? null), $servers);
         return new JSONResponse($result);
     }
 
@@ -221,6 +226,13 @@ class McpServerController extends Controller {
         if ($isEnabled !== null) {
             $server->setIsEnabled($isEnabled);
         }
+        if ($grantDropped
+            || $server->getAuthType() !== $before->getAuthType()
+            || $server->getAuthToken() !== $before->getAuthToken()
+            || $server->getIsEnabled() !== $before->getIsEnabled()) {
+            McpServerState::reset($server);
+            $this->checks->forget($id);
+        }
         $server->setUpdatedAt(time());
 
         if ($grantDropped && $this->holdsGrant($before)) {
@@ -228,7 +240,7 @@ class McpServerController extends Controller {
         }
 
         $this->mapper->update($server);
-        return new JSONResponse($this->serializeServer($server));
+        return new JSONResponse($this->serializeServer($server, $this->checks->findByServer($id)));
     }
 
     /**
@@ -254,6 +266,7 @@ class McpServerController extends Controller {
             $this->mcpClient->revokeOAuthTokens($server);
         }
         $this->mapper->delete($server);
+        $this->checks->forget($id);
         return new JSONResponse(['status' => 'ok']);
     }
 
@@ -482,7 +495,7 @@ class McpServerController extends Controller {
     /**
      * Serialize an McpServer entity for API response, masking the auth token.
      */
-    private function serializeServer(McpServer $server): array {
+    private function serializeServer(McpServer $server, ?McpServerCheck $check = null): array {
         $token = $server->getAuthToken();
         $maskedToken = $token ? '****' : null;
 
@@ -513,6 +526,8 @@ class McpServerController extends Controller {
             'last_error' => $server->getLastError(),
             'tool_count' => $server->getToolCount(),
             'last_connected_at' => $server->getLastConnectedAt(),
+            'status_since' => $check?->getStatusSince(),
+            'last_checked_at' => $check?->getLastCheckedAt(),
             'created_at' => $server->getCreatedAt(),
             'updated_at' => $server->getUpdatedAt(),
             'oauth_status' => $oauthStatus,

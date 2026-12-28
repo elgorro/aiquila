@@ -10,6 +10,7 @@ use OCA\AIquila\Service\Provider\Cloud\CloudSdk;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
 use OCA\AIquila\Service\Provider\LLMProviderInterface;
 use OCA\AIquila\Service\TaskTypeRegistration;
+use OCA\AIquila\SetupCheck\McpServerReachable;
 use OCA\AIquila\SetupCheck\ProviderConfigured;
 use OCA\AIquila\SetupCheck\ProviderReachable;
 use OCA\AIquila\SetupCheck\TextAssistantAvailable;
@@ -34,7 +35,7 @@ class DoctorCommandTest extends TestCase {
         return $provider;
     }
 
-    private function doctor(LLMProviderInterface $default, SetupResult $reachable): CommandTester {
+    private function doctor(LLMProviderInterface $default, SetupResult $reachable, ?SetupResult $mcp = null): CommandTester {
         $l10n = $this->createStub(IL10N::class);
         $l10n->method('t')->willReturnCallback(
             fn(string $text, array $params = []) => $params ? vsprintf($text, $params) : $text
@@ -58,6 +59,9 @@ class DoctorCommandTest extends TestCase {
         $reachableCheck = $this->createStub(ProviderReachable::class);
         $reachableCheck->method('run')->willReturn($reachable);
 
+        $mcpCheck = $this->createStub(McpServerReachable::class);
+        $mcpCheck->method('run')->willReturn($mcp ?? SetupResult::success('MCP ok'));
+
         $tester = new CommandTester(new DoctorCommand(
             new TaskTypeRegistration($taskManager),
             $appManager,
@@ -66,6 +70,7 @@ class DoctorCommandTest extends TestCase {
             $reachableCheck,
             $factory,
             $this->createStub(CloudSdk::class),
+            $mcpCheck,
         ));
         $tester->execute([]);
         return $tester;
@@ -109,5 +114,17 @@ class DoctorCommandTest extends TestCase {
 
         $this->assertStringContainsString('✗ Mistral: Unauthorized', $tester->getDisplay());
         $this->assertStringNotContainsString('--target-provider', $tester->getDisplay());
+    }
+
+    /** The app works without MCP servers, so a failing one is shown but does not fail the command. */
+    public function testAnMcpServerThatIsDownIsReportedWithItsDocsLink(): void {
+        $tester = $this->doctor(
+            $this->provider('local', 'Local model', true),
+            SetupResult::success('ok'),
+            SetupResult::error('Tools: cannot be reached.', 'https://docs.example/states'),
+        );
+
+        $this->assertSame(0, $tester->getStatusCode());
+        $this->assertStringContainsString("7. MCP servers\n  ✗ Tools: cannot be reached.\n    see: https://docs.example/states", $tester->getDisplay());
     }
 }

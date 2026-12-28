@@ -119,6 +119,7 @@ Built on the [Nextcloud](https://nextcloud.com) open-source community, the [Mode
         <job>OCA\AIquila\BackgroundJob\CoworkerRunJob</job>
         <job>OCA\AIquila\BackgroundJob\CoworkerBatchPollJob</job>
         <job>OCA\AIquila\BackgroundJob\HealthCheckJob</job>
+        <job>OCA\AIquila\BackgroundJob\McpHealthJob</job>
     </background-jobs>
     <navigations>
         <navigation>

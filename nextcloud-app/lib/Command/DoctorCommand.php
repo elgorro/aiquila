@@ -9,6 +9,7 @@ use OC\Core\Command\Base;
 use OCA\AIquila\Service\Provider\Cloud\CloudSdk;
 use OCA\AIquila\Service\Provider\LLMProviderFactory;
 use OCA\AIquila\Service\TaskTypeRegistration;
+use OCA\AIquila\SetupCheck\McpServerReachable;
 use OCA\AIquila\SetupCheck\ProviderConfigured;
 use OCA\AIquila\SetupCheck\ProviderReachable;
 use OCA\AIquila\SetupCheck\TextAssistantAvailable;
@@ -29,6 +30,7 @@ class DoctorCommand extends Base {
         private ProviderReachable $providerReachable,
         private LLMProviderFactory $providers,
         private CloudSdk $cloudSdk,
+        private McpServerReachable $mcpServers,
     ) {
         parent::__construct();
     }
@@ -123,8 +125,17 @@ class DoctorCommand extends Base {
         $output->writeln($this->formatResult($this->providerReachable->run()));
         $output->writeln('');
 
+        // Advisory like steps 5 and 6: the app works without MCP servers.
+        $output->writeln('<comment>7. MCP servers</comment>');
+        $mcp = $this->mcpServers->run();
+        $output->writeln($this->formatResult($mcp));
+        if ($mcp->getLinkToDoc() !== null) {
+            $output->writeln('    see: ' . $mcp->getLinkToDoc());
+        }
+        $output->writeln('');
+
         // Informational only: no cloud provider needs these for key or token auth.
-        $output->writeln('<comment>7. Cloud SDKs (optional)</comment>');
+        $output->writeln('<comment>8. Cloud SDKs (optional)</comment>');
         $autoload = $this->cloudSdk->autoloadPath();
         $output->writeln($autoload === ''
             ? '  <comment>·</comment> ' . CloudSdk::SYSTEM_CONFIG_KEY . ' not set'

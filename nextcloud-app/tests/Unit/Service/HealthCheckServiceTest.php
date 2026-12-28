@@ -8,6 +8,7 @@ use OCA\AIquila\Service\AppSettings;
 use OCA\AIquila\Service\HealthCheckService;
 use OCA\AIquila\Service\TaskTypeRegistration;
 use OCA\AIquila\SetupCheck\HetznerModelServed;
+use OCA\AIquila\SetupCheck\McpServerReachable;
 use OCA\AIquila\SetupCheck\PhpExtensions;
 use OCA\AIquila\SetupCheck\ProviderConfigured;
 use OCA\AIquila\SetupCheck\ProviderReachable;
@@ -80,6 +81,7 @@ class HealthCheckServiceTest extends TestCase {
             $stub(PhpExtensions::class),
             $stub(StreamingNotBuffered::class),
             $stub(TextAssistantAvailable::class),
+            $stub(McpServerReachable::class),
             new TaskTypeRegistration($manager),
             $settings,
             $time,
@@ -100,6 +102,7 @@ class HealthCheckServiceTest extends TestCase {
             'php_extensions' => 'success',
             'streaming_not_buffered' => 'success',
             'text_assistant' => 'success',
+            'mcp_servers' => 'success',
             'task_providers' => 'success',
             'task_types' => 'success',
         ], self::statuses($this->service()));
@@ -148,7 +151,7 @@ class HealthCheckServiceTest extends TestCase {
         $passing = $service->forScrape();
         $this->assertFalse($passing['provider_reachable']);
         $this->assertTrue($passing['provider_configured'], 'info passes');
-        $this->assertCount(8, $passing);
+        $this->assertCount(9, $passing);
 
         $this->now += HealthCheckService::SCRAPE_WINDOW + 1;
         $service->refresh();
