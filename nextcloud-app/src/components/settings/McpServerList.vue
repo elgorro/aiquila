@@ -14,7 +14,7 @@
 			<div class="mcp-server__head">
 				<strong>{{ server.display_name }}</strong>
 				<span class="mcp-server__status" :class="`mcp-server__status--${server.last_status || 'unknown'}`">
-					{{ server.last_status || t('aiquila', 'unknown') }}
+					{{ statusLabel(server.last_status) }}
 				</span>
 			</div>
 
@@ -259,6 +259,16 @@ export default {
 			}
 		},
 
+		statusLabel(status) {
+			return {
+				ok: t('aiquila', 'OK'),
+				degraded: t('aiquila', 'Limited'),
+				auth_required: t('aiquila', 'Sign-in required'),
+				not_running: t('aiquila', 'Not running'),
+				unreachable: t('aiquila', 'Unreachable'),
+			}[status] || t('aiquila', 'Not checked yet')
+		},
+
 		metaLine(server) {
 			const parts = [
 				server.auth_type,
@@ -442,7 +452,13 @@ export default {
 	color: var(--color-success);
 }
 
-.mcp-server__status--error {
+.mcp-server__status--degraded,
+.mcp-server__status--auth_required {
+	color: var(--color-warning-text);
+}
+
+.mcp-server__status--not_running,
+.mcp-server__status--unreachable {
 	color: var(--color-error);
 }
 
