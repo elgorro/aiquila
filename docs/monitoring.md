@@ -26,7 +26,7 @@ bounded and avoids exposing individual usage to anyone scraping the endpoint).
 | `nextcloud_aiquila_tasks_total` | counter | `status` | Coworker task runs processed |
 | `nextcloud_aiquila_task_duration_seconds` (`_bucket`, `_sum`, `_count`) | histogram | `task_type`, `status` (`success`/`error`) | How long tasks took, in seconds. See [Task durations](#task-durations) |
 | `nextcloud_aiquila_conversations_total` | counter | — | Conversations created |
-| `nextcloud_aiquila_mcp_server_status` | gauge | `server_id`, `server` | Per MCP server: `1` = enabled and last connection healthy, `0` = disabled or failing |
+| `nextcloud_aiquila_mcp_server_status` | gauge | `server_id`, `server` | Per MCP server: `1` = enabled and in state `ok`, `0` = disabled, not checked yet or in any other [state](connectivity.md#mcp-server-status). Updated every five minutes, scraped or not |
 | `nextcloud_aiquila_check_status` | gauge | `check` | Per health check: `1` = passing, `0` = warning or error. See [Health checks](#health-checks) |
 
 ### Where the numbers come from
@@ -65,6 +65,7 @@ required steps of `occ aiquila:doctor`:
 | `php_extensions` | A required PHP extension is missing |
 | `streaming_not_buffered` | A proxy buffers or compresses streamed replies |
 | `text_assistant` | Never: it only reports whether Assistant or AIquila serves the Text editor's menu |
+| `mcp_servers` | An enabled MCP server isn't in state `ok`. Passes when none is set up. See [MCP server status](connectivity.md#mcp-server-status) |
 | `task_providers` | No AIquila provider is registered with Nextcloud task processing |
 | `task_types` | Nextcloud offers none of AIquila's task types, for example because an admin disabled them |
 

@@ -19,7 +19,8 @@ notices) is in [Running tests](development.md#running-tests).
 
 One unit test uses real HTTP: `McpClientHttpTest` runs `McpClientService` with its own
 HTTP client against PHP's built-in web server on loopback, on a port the system picks. It
-checks which requests arrive when an MCP server redirects. `MockHttpClient` follows no
+checks which requests arrive when an MCP server redirects, and which state each kind of
+failure is recorded as. `MockHttpClient` follows no
 redirect and resolves no name, so a test that uses it cannot tell whether the real client
 would reach an internal address. It needs no network and no dev stack.
 
