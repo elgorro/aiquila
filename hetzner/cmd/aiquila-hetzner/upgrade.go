@@ -53,7 +53,8 @@ The plan lists every third-party image (Traefik, CrowdSec, Redis, the socket
 proxy, PostgreSQL, monitoring) the release pins differently from the server.
 Without --images they keep their deployed pins. With --images they move to the
 release's pins and only the changed services are recreated. Nextcloud core and
-a PostgreSQL major are never changed by upgrade, and no image is downgraded.
+a PostgreSQL major are never changed by upgrade, and nothing is downgraded: it
+stops when the app or the MCP server is newer than the requested release.
 
 Local changes belong in /opt/aiquila/docker-compose.override.yml. upgrade
 replaces docker-compose.yml, and stops before changing anything when that
@@ -197,6 +198,10 @@ func runUpgrade(_ *cobra.Command, _ []string) error {
 	plan, err := preflight(r, tag)
 	if err != nil {
 		return err
+	}
+
+	if err := plan.downgrade(); err != nil {
+		return fmt.Errorf("nothing was changed: %w", err)
 	}
 
 	// ── 2. Plan ───────────────────────────────────────────────────────────
@@ -564,6 +569,29 @@ func (p *upgradePlan) holdOverlayImages(tmpl string) error {
 		}
 	}
 	return nil
+}
+
+// downgrade refuses a target older than what the server runs: Nextcloud
+// accepts older app code on a database a newer version has migrated.
+func (p *upgradePlan) downgrade() error {
+	mcp := p.mcpFrom
+	if mcp == "" && p.stack.HasMCP() {
+		mcp = upgrade.MCPImageTag(p.oldCompose) // not running
+	}
+	var ahead []string
+	newest := p.tag
+	for _, c := range []struct{ name, version string }{{"the AIquila app", p.appFrom}, {"the MCP server", mcp}} {
+		if upgrade.Newer(c.version, p.tag) {
+			ahead = append(ahead, c.name+" is on "+c.version)
+			if upgrade.Newer(c.version, newest) {
+				newest = c.version
+			}
+		}
+	}
+	if len(ahead) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s, newer than the requested %s, and upgrade does not go back to an older release — use --version %s or later", strings.Join(ahead, " and "), p.tag, newest)
 }
 
 // blocked says why the plan must not be applied, or nil.
@@ -1115,7 +1143,7 @@ func rollbackSteps(p *upgradePlan, dir string) string {
 	if p.stack.HasNextcloud() && p.appTo != "" {
 		b.WriteString("  docker compose exec -T nc rm -rf /var/www/html/custom_apps/aiquila\n")
 		fmt.Fprintf(&b, "  docker compose exec -T nc tar -C /var/www/html -xzf - custom_apps/aiquila < %s/nextcloud-config-app.tar.gz\n", dir)
-		b.WriteString("  # if the app's migrations already ran, restore the database too:\n")
+		b.WriteString("  # if occ upgrade already ran, restore the database too:\n")
 		fmt.Fprintf(&b, "  docker compose exec -T nc-db pg_restore -U nextcloud -d nextcloud --clean --if-exists < %s/nextcloud-db.dump\n", dir)
 	}
 	return b.String()

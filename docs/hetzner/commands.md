@@ -173,6 +173,8 @@ Over SSH it:
    pending upgrade, no directory in `custom_apps/` that is not an app, and no step of an
    earlier `upgrade` still running.
 2. **Plans** the changes and prints them. Keys added to `.env` are named; values never are.
+   It stops before planning when the app or the MCP server is newer than the requested
+   release: Nextcloud would run the older app on a database the newer one has migrated.
    When nothing would change it stops here, so running it twice is a no-op. It also stops,
    with an error, when replacing `docker-compose.yml` would lose a service, volume or data
    mount you added or changed there (see [Local changes](advanced.md#local-changes)), or when

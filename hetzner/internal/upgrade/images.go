@@ -125,7 +125,7 @@ func held(from, to string) string {
 			return "a PostgreSQL major upgrade needs a dump and restore"
 		}
 	}
-	if fr == tr && newer(imageTag(from), imageTag(to)) {
+	if fr == tr && Newer(imageTag(from), imageTag(to)) {
 		return "the server's version is newer"
 	}
 	return ""
@@ -133,9 +133,9 @@ func held(from, to string) string {
 
 var versionRe = regexp.MustCompile(`^v?(\d+(?:\.\d+)*)(?:-|$)`)
 
-// newer says whether version tag a is later than b, by the parts both have:
+// Newer says whether version tag a is later than b, by the parts both have:
 // a floating "8" is neither newer nor older than "8.12.2".
-func newer(a, b string) bool {
+func Newer(a, b string) bool {
 	am, bm := versionRe.FindStringSubmatch(a), versionRe.FindStringSubmatch(b)
 	if am == nil || bm == nil {
 		return false
