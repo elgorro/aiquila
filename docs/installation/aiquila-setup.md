@@ -215,6 +215,28 @@ Endpoint URLs stay admin-only deliberately: Nextcloud makes outbound requests to
 whatever is stored there, so a user-settable endpoint would be a server-side
 request forgery vector.
 
+#### Ollama on another machine
+
+The Local model card works with any server Nextcloud can reach, not only one on
+the same machine:
+
+1. On the Ollama machine, set `OLLAMA_HOST=0.0.0.0` and restart Ollama. By default
+   it only accepts connections from its own machine.
+2. Ollama has no login of its own. Restrict port 11434 to the Nextcloud server with
+   a firewall, and don't expose it to the internet.
+3. On the **Local model** card, set **Endpoint URL** to the machine's address, e.g.
+   `http://192.168.1.50:11434`, and click **Save**. **Test connection** uses the
+   saved URL.
+4. Pick a model, save, and click **Test connection**.
+
+The Nextcloud server makes the request, not your browser. If Nextcloud runs in a
+container, `localhost` means that container.
+
+Plain `http://` sends prompts and files unencrypted. On a network you don't fully
+trust, put an HTTPS reverse proxy with authentication in front, or use a VPN. See
+[Local model provider](../dev/local-provider.md#security) for that, and for LM Studio
+and llama.cpp, which work the same way.
+
 #### Claude models
 
 The Claude card lists the models the key can use. AIquila knows the limits of
