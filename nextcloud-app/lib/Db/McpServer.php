@@ -24,10 +24,6 @@ use OCP\AppFramework\Db\Entity;
  * @method void setToolCount(?int $toolCount)
  * @method int|null getLastConnectedAt()
  * @method void setLastConnectedAt(?int $lastConnectedAt)
- * @method int|null getStatusSince()
- * @method void setStatusSince(?int $statusSince)
- * @method int|null getLastCheckedAt()
- * @method void setLastCheckedAt(?int $lastCheckedAt)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  * @method int getUpdatedAt()
@@ -75,8 +71,6 @@ class McpServer extends Entity {
     protected ?string $lastError = null;
     protected ?int $toolCount = null;
     protected ?int $lastConnectedAt = null;
-    protected ?int $statusSince = null;
-    protected ?int $lastCheckedAt = null;
     protected int $createdAt = 0;
     protected int $updatedAt = 0;
     protected ?string $oauthClientId = null;
@@ -95,6 +89,11 @@ class McpServer extends Entity {
     protected ?string $oauthFlowIssuer = null;
     protected ?bool $oauthFlowIssRequired = null;
 
+    // Not columns of this table: McpServerMapper keeps them in aiquila_mcp_checks.
+    private ?int $statusSince = null;
+    private ?int $lastCheckedAt = null;
+    private bool $checkTimesChanged = false;
+
     public function __construct() {
         $this->addType('displayName', 'string');
         $this->addType('url', 'string');
@@ -105,8 +104,6 @@ class McpServer extends Entity {
         $this->addType('lastError', 'string');
         $this->addType('toolCount', 'integer');
         $this->addType('lastConnectedAt', 'integer');
-        $this->addType('statusSince', 'integer');
-        $this->addType('lastCheckedAt', 'integer');
         $this->addType('createdAt', 'integer');
         $this->addType('updatedAt', 'integer');
         $this->addType('oauthClientId', 'string');
@@ -125,6 +122,34 @@ class McpServer extends Entity {
         $this->addType('oauthFlowIssuer', 'string');
         $this->addType('oauthFlowIssRequired', 'boolean');
         $this->markFieldsForInsert();
+    }
+
+    /** When the state in `last_status` started. */
+    public function getStatusSince(): ?int {
+        return $this->statusSince;
+    }
+
+    public function setStatusSince(?int $statusSince): void {
+        $this->checkTimesChanged = $this->checkTimesChanged || $this->statusSince !== $statusSince;
+        $this->statusSince = $statusSince;
+    }
+
+    public function getLastCheckedAt(): ?int {
+        return $this->lastCheckedAt;
+    }
+
+    public function setLastCheckedAt(?int $lastCheckedAt): void {
+        $this->checkTimesChanged = $this->checkTimesChanged || $this->lastCheckedAt !== $lastCheckedAt;
+        $this->lastCheckedAt = $lastCheckedAt;
+    }
+
+    /** Whether McpServerMapper has to store the two times. */
+    public function hasChangedCheckTimes(): bool {
+        return $this->checkTimesChanged;
+    }
+
+    public function markCheckTimesStored(): void {
+        $this->checkTimesChanged = false;
     }
 
     public function getIsEnabled(): bool {

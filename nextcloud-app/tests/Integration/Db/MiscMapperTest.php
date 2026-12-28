@@ -13,6 +13,7 @@ use OCA\AIquila\Db\ProviderAccessRule;
 use OCA\AIquila\Db\ProviderAccessRuleMapper;
 use OCA\AIquila\Db\TalkMessage;
 use OCA\AIquila\Db\TalkMessageMapper;
+use OCA\AIquila\Service\McpServerState;
 use OCA\AIquila\Tests\Integration\IntegrationTestCase;
 
 /** File uploads, MCP servers, provider access rules and the Talk buffer. */
@@ -61,6 +62,31 @@ final class MiscMapperTest extends IntegrationTestCase {
         $enabled = self::ids($mapper->findAllEnabled());
         $this->assertContains($b->getId(), $enabled);
         $this->assertNotContains($a->getId(), $enabled);
+
+        // The times of the state are in a table of their own.
+        $times = function () use ($mapper, $b): array {
+            $server = $mapper->findById($b->getId());
+            return [$server->getLastStatus(), $server->getStatusSince(), $server->getLastCheckedAt()];
+        };
+        $this->assertSame([null, null, null], $times());
+        McpServerState::apply($b, McpServerState::OK, null, 100);
+        $mapper->update($b);
+        $this->assertSame(['ok', 100, 100], $times());
+        $stored = $mapper->findById($b->getId());
+        McpServerState::apply($stored, McpServerState::OK, null, 400);
+        $mapper->update($stored);
+        $this->assertSame(['ok', 100, 400], $times(), 'only the times changed');
+        $this->assertNull($mapper->findById($a->getId())->getLastCheckedAt(), 'another server is untouched');
+        McpServerState::reset($stored);
+        $mapper->update($stored);
+        $this->assertSame([null, null, null], $times());
+
+        $mapper->delete($stored);
+        $qb = \OCP\Server::get(\OCP\IDBConnection::class)->getQueryBuilder();
+        $left = $qb->select('id')->from('aiquila_mcp_checks')
+            ->where($qb->expr()->eq('server_id', $qb->createNamedParameter($b->getId())))->executeQuery();
+        $this->assertFalse($left->fetchOne());
+        $left->closeCursor();
     }
 
     public function testProviderAccessRules(): void {
