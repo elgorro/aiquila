@@ -401,10 +401,11 @@ class ProviderSettingsController extends Controller {
         if ($usesKey && $testKey === '' && !($service instanceof LocalProvider)) {
             return $this->clientError(Http::STATUS_BAD_REQUEST, 'No API key provided');
         }
-        if ($testKey === '' && !$service->isConfigured(null)) {
+        // The test runs on the saved endpoint, whether or not there is a key.
+        if ($service instanceof LocalProvider && !$service->isConfigured(null)) {
             return $this->clientError(
                 Http::STATUS_BAD_REQUEST,
-                'No local model endpoint configured',
+                'No local model endpoint configured. Enter the endpoint URL and save it before testing.',
             );
         }
 

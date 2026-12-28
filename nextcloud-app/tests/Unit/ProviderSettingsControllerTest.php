@@ -254,6 +254,22 @@ class ProviderSettingsControllerTest extends TestCase {
         $this->assertSame(400, $response->getStatus());
     }
 
+    /** The test runs on the saved URL, so a typed but unsaved one must not look ignored. */
+    #[\PHPUnit\Framework\Attributes\TestWith([''])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['stored-key'])]
+    public function testLocalProviderWithoutASavedEndpointSaysToSaveFirst(string $storedKey): void {
+        $local = $this->createMock(\OCA\AIquila\Service\Provider\LocalProvider::class);
+        $local->method('isConfigured')->willReturn(false);
+        $local->expects($this->never())->method('ask');
+        $credentials = $this->createStub(CredentialService::class);
+        $credentials->method('getApiKey')->willReturn($storedKey);
+
+        $response = $this->controllerFor($local, $credentials)->test('local');
+
+        $this->assertSame(400, $response->getStatus());
+        $this->assertStringContainsString('save it before testing', $response->getData()['error']);
+    }
+
     public function testCloudProviderInApiKeyModeStillNeedsAKey(): void {
         $bedrock = $this->createMock(\OCA\AIquila\Service\Provider\Cloud\BedrockProvider::class);
         $bedrock->method('authMode')->willReturn('api_key');

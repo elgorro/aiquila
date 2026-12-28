@@ -179,7 +179,7 @@ class LocalProvider extends AbstractOpenAiCompatibleProvider implements ModelCat
             ProviderSettingsSchema::baseUrl(
                 'local_base_url',
                 'Endpoint URL',
-                'Ollama: http://localhost:11434 · LM Studio: http://localhost:1234 · llama.cpp: http://localhost:8080. A /v1 segment is appended automatically.',
+                'The server can run on this machine or on another one Nextcloud can reach, e.g. http://192.168.1.50:11434. Default ports: Ollama 11434, LM Studio 1234, llama.cpp 8080. A /v1 segment is appended automatically.',
                 'http://localhost:11434',
             ),
             ProviderSettingsSchema::apiKey(
@@ -278,7 +278,7 @@ class LocalProvider extends AbstractOpenAiCompatibleProvider implements ModelCat
                 'local_allow_local_address',
                 'local_allow_local_address',
                 'Allow local and private addresses',
-                'Nextcloud blocks requests to localhost and private ranges by default. Required for virtually every local setup.',
+                'Nextcloud blocks requests to localhost and private ranges by default. Required for an endpoint on this machine or on your network.',
                 default: true,
             ),
 
@@ -1052,7 +1052,7 @@ class LocalProvider extends AbstractOpenAiCompatibleProvider implements ModelCat
             return $model;
         }
         if ($e instanceof \OCP\Http\Client\LocalServerException) {
-            return 'Nextcloud blocked the request to the local model endpoint. Enable "Allow local addresses" in the AIquila admin settings.';
+            return 'Nextcloud blocked the request to the local model endpoint. Enable "Allow local and private addresses" in the AIquila admin settings.';
         }
         if ($this->mentions($msg, ProviderProbe::TLS_MARKERS)) {
             return $this->config->getAppValue(self::APP_NAME, 'local_tls_verify', 'yes') === 'yes'
