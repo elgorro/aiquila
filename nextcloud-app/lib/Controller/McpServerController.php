@@ -6,6 +6,8 @@ declare(strict_types=1);
 namespace OCA\AIquila\Controller;
 
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheck;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
@@ -39,7 +41,8 @@ class McpServerController extends Controller {
         McpClientService $mcpClient,
         CredentialService $credentials,
         LoggerInterface $logger,
-        IURLGenerator $urlGenerator
+        IURLGenerator $urlGenerator,
+        private readonly McpServerCheckMapper $checks,
     ) {
         parent::__construct($appName, $request);
         $this->mapper = $mapper;
@@ -59,7 +62,8 @@ class McpServerController extends Controller {
     #[OpenAPI(scope: OpenAPI::SCOPE_ADMINISTRATION)]
     public function index(): JSONResponse {
         $servers = $this->mapper->findAll();
-        $result = array_map(fn(McpServer $s) => $this->serializeServer($s), $servers);
+        $checks = $this->checks->findAllByServer();
+        $result = array_map(fn(McpServer $s) => $this->serializeServer($s, $checks[$s->getId()] ?? null), $servers);
         return new JSONResponse($result);
     }
 
@@ -227,6 +231,7 @@ class McpServerController extends Controller {
             || $server->getAuthToken() !== $before->getAuthToken()
             || $server->getIsEnabled() !== $before->getIsEnabled()) {
             McpServerState::reset($server);
+            $this->checks->forget($id);
         }
         $server->setUpdatedAt(time());
 
@@ -235,7 +240,7 @@ class McpServerController extends Controller {
         }
 
         $this->mapper->update($server);
-        return new JSONResponse($this->serializeServer($server));
+        return new JSONResponse($this->serializeServer($server, $this->checks->findByServer($id)));
     }
 
     /**
@@ -261,6 +266,7 @@ class McpServerController extends Controller {
             $this->mcpClient->revokeOAuthTokens($server);
         }
         $this->mapper->delete($server);
+        $this->checks->forget($id);
         return new JSONResponse(['status' => 'ok']);
     }
 
@@ -306,7 +312,7 @@ class McpServerController extends Controller {
         }
 
         try {
-            $tools = $this->mcpClient->fetchTools($server);
+            $tools = $this->mcpClient->listTools($server);
             return new JSONResponse($tools);
         } catch (\Throwable $e) {
             return $this->errorResponse($e, 500, 'Failed to list tools on the MCP server', 'McpServerController::listTools');
@@ -489,7 +495,7 @@ class McpServerController extends Controller {
     /**
      * Serialize an McpServer entity for API response, masking the auth token.
      */
-    private function serializeServer(McpServer $server): array {
+    private function serializeServer(McpServer $server, ?McpServerCheck $check = null): array {
         $token = $server->getAuthToken();
         $maskedToken = $token ? '****' : null;
 
@@ -520,8 +526,8 @@ class McpServerController extends Controller {
             'last_error' => $server->getLastError(),
             'tool_count' => $server->getToolCount(),
             'last_connected_at' => $server->getLastConnectedAt(),
-            'status_since' => $server->getStatusSince(),
-            'last_checked_at' => $server->getLastCheckedAt(),
+            'status_since' => $check?->getStatusSince(),
+            'last_checked_at' => $check?->getLastCheckedAt(),
             'created_at' => $server->getCreatedAt(),
             'updated_at' => $server->getUpdatedAt(),
             'oauth_status' => $oauthStatus,

@@ -56,19 +56,18 @@ class McpServerStateTest extends TestCase {
         $this->assertSame('degraded', McpServerState::worst(['ok', 'from a later version']));
     }
 
-    public function testTheStartMovesOnlyWhenTheStateChanges(): void {
+    public function testApplyTellsWhetherTheStateChanged(): void {
         $server = new McpServer();
-        McpServerState::apply($server, 'unreachable', 'first', 100);
-        McpServerState::apply($server, 'unreachable', 'second', 400);
-        $this->assertSame([100, 400, 'second'], [$server->getStatusSince(), $server->getLastCheckedAt(), $server->getLastError()]);
-
-        McpServerState::apply($server, 'ok', null, 700);
-        $this->assertSame([700, 700, null], [$server->getStatusSince(), $server->getLastCheckedAt(), $server->getLastError()]);
+        $this->assertTrue(McpServerState::apply($server, 'unreachable', 'first'));
+        $this->assertFalse(McpServerState::apply($server, 'unreachable', 'second'));
+        $this->assertSame('second', $server->getLastError());
+        $this->assertTrue(McpServerState::apply($server, 'ok', null));
+        $this->assertNull($server->getLastError());
     }
 
     public function testAnErrorPageIsStoredShortAndAsValidText(): void {
         $server = new McpServer();
-        McpServerState::apply($server, 'degraded', "\xff" . str_repeat('ä', 5000), 1);
+        McpServerState::apply($server, 'degraded', "\xff" . str_repeat('ä', 5000));
         $this->assertSame(1000, mb_strlen((string)$server->getLastError(), 'UTF-8'));
         $this->assertTrue(mb_check_encoding((string)$server->getLastError(), 'UTF-8'));
     }

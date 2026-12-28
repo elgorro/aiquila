@@ -6,6 +6,8 @@ declare(strict_types=1);
 namespace OCA\AIquila\Tests\Unit\Service;
 
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheck;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\McpClientService;
 use OCA\AIquila\Service\McpHealthService;
@@ -18,6 +20,9 @@ class McpHealthServiceTest extends TestCase {
     /** @var list<string> */
     private array $probed = [];
 
+    /** @var array<int, McpServerCheck> */
+    private array $checks = [];
+
     /** @param list<McpServer> $servers */
     private function service(array $servers): McpHealthService {
         $mapper = $this->createStub(McpServerMapper::class);
@@ -29,14 +34,20 @@ class McpHealthServiceTest extends TestCase {
         });
         $time = $this->createStub(ITimeFactory::class);
         $time->method('getTime')->willReturn(self::NOW);
-        return new McpHealthService($mapper, $client, $time);
+        $checks = $this->createStub(McpServerCheckMapper::class);
+        $checks->method('findAllByServer')->willReturn($this->checks);
+        return new McpHealthService($mapper, $checks, $client, $time);
     }
 
     private function server(string $name, ?string $status, ?int $checkedAt): McpServer {
         $server = new McpServer();
         $server->setDisplayName($name);
         $server->setLastStatus($status);
-        $server->setLastCheckedAt($checkedAt);
+        $server->setId(crc32($name));
+        if ($checkedAt !== null) {
+            $this->checks[crc32($name)] = new McpServerCheck();
+            $this->checks[crc32($name)]->setLastCheckedAt($checkedAt);
+        }
         return $server;
     }
 

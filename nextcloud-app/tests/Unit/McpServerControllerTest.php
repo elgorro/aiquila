@@ -4,6 +4,7 @@ namespace OCA\AIquila\Tests\Unit;
 
 use OCA\AIquila\Controller\McpServerController;
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
@@ -44,8 +45,19 @@ class McpServerControllerTest extends TestCase {
             $this->mcpClient,
             $this->credentials,
             $this->createStub(\Psr\Log\LoggerInterface::class),
-            $this->urlGenerator()
+            $this->urlGenerator(), $this->checks()
         );
+    }
+
+    /** @var list<int> */
+    private array $forgotten = [];
+
+    private function checks(): McpServerCheckMapper {
+        $checks = $this->createStub(McpServerCheckMapper::class);
+        $checks->method('forget')->willReturnCallback(function (int $id): void {
+            $this->forgotten[] = $id;
+        });
+        return $checks;
     }
 
     private function urlGenerator(): IURLGenerator {
@@ -465,7 +477,7 @@ class McpServerControllerTest extends TestCase {
             $mcpClient,
             $this->credentials,
             $this->createStub(\Psr\Log\LoggerInterface::class),
-            $this->urlGenerator()
+            $this->urlGenerator(), $this->checks()
         );
     }
 
@@ -564,7 +576,7 @@ class McpServerControllerTest extends TestCase {
         $this->mapper->expects($this->once())->method('findByOauthState')->with('state-abc')->willReturn($server);
         $client = $this->createMock(McpClientService::class);
         $client->expects($this->once())->method('completeOAuth')->with($server, 'code-1', 'state-abc', null, '');
-        $controller = new McpServerController('aiquila', $this->request, $this->mapper, $client, $this->credentials, $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator());
+        $controller = new McpServerController('aiquila', $this->request, $this->mapper, $client, $this->credentials, $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator(), $this->checks());
 
         $response = $controller->oauthCallbackShared('code-1', 'state-abc');
 
@@ -584,7 +596,7 @@ class McpServerControllerTest extends TestCase {
         $client->expects($this->once())->method('completeOAuth')
             ->with($server, '', 'state-abc', 'https://attacker.example', 'access_denied')
             ->willThrowException(new \RuntimeException('Authorization response issuer mismatch'));
-        $controller = new McpServerController('aiquila', $this->request, $this->mapper, $client, $this->credentials, $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator());
+        $controller = new McpServerController('aiquila', $this->request, $this->mapper, $client, $this->credentials, $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator(), $this->checks());
 
         $response = $controller->oauthCallback(5, '', 'state-abc', 'https://attacker.example', 'access_denied');
 
@@ -619,20 +631,18 @@ class McpServerControllerTest extends TestCase {
             $server = $this->checkedServer();
             $this->controllerFor($server)->update(1, ...$change);
             $this->assertNull($server->getLastStatus(), (string)json_encode($change));
-            $this->assertNull($server->getStatusSince());
             $this->assertNull($server->getToolCount());
         }
 
         $server = $this->checkedServer();
         $this->controllerFor($server)->update(1, displayName: 'Renamed', url: $server->getUrl(), isEnabled: true);
         $this->assertSame('ok', $server->getLastStatus());
-        $this->assertSame(5, $server->getStatusSince());
+        $this->assertSame([1, 1, 1, 1], $this->forgotten);
     }
 
     private function checkedServer(): McpServer {
         $server = $this->makeServer();
         $server->setLastStatus('ok');
-        $server->setStatusSince(5);
         $server->setToolCount(3);
         return $server;
     }
@@ -641,6 +651,6 @@ class McpServerControllerTest extends TestCase {
         $mapper = $this->createStub(McpServerMapper::class);
         $mapper->method('findById')->willReturn($server);
         return new McpServerController('aiquila', $this->request, $mapper, $this->mcpClient, $this->credentials,
-            $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator());
+            $this->createStub(\Psr\Log\LoggerInterface::class), $this->urlGenerator(), $this->checks());
     }
 }

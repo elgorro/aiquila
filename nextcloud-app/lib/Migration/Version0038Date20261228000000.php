@@ -15,7 +15,7 @@ use OCP\Migration\SimpleMigrationStep;
 /**
  * Adds `aiquila_mcp_checks`, when an MCP server's state started and when it was
  * last checked, and moves the stored states to the values of McpServerState.
- * McpServerMapper says why the times are not columns of `aiquila_mcp_servers`.
+ * McpServerCheck says why the times are not columns of `aiquila_mcp_servers`.
  *
  * `error` said nothing about the cause, so it becomes "not checked yet"; the
  * next run of McpHealthJob finds out.
@@ -35,8 +35,8 @@ class Version0038Date20261228000000 extends SimpleMigrationStep {
         $table = $schema->createTable('aiquila_mcp_checks');
         $table->addColumn('id', Types::BIGINT, ['autoincrement' => true, 'notnull' => true]);
         $table->addColumn('server_id', Types::BIGINT, ['notnull' => true]);
-        $table->addColumn('status_since', Types::BIGINT, ['notnull' => false]);
-        $table->addColumn('last_checked_at', Types::BIGINT, ['notnull' => false]);
+        $table->addColumn('status_since', Types::BIGINT, ['notnull' => true]);
+        $table->addColumn('last_checked_at', Types::BIGINT, ['notnull' => true]);
         $table->setPrimaryKey(['id']);
         $table->addUniqueIndex(['server_id'], 'aiquila_mcpchk_server');
         return $schema;

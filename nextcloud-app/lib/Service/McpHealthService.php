@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace OCA\AIquila\Service;
 
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCP\AppFramework\Utility\ITimeFactory;
 
@@ -16,6 +17,7 @@ class McpHealthService {
 
     public function __construct(
         private McpServerMapper $mapper,
+        private McpServerCheckMapper $checks,
         private McpClientService $client,
         private ITimeFactory $time,
     ) {
@@ -36,8 +38,10 @@ class McpHealthService {
      */
     public function overview(): array {
         $oldest = $this->time->getTime() - self::MAX_AGE;
-        $servers = array_map(function (McpServer $server) use ($oldest): array {
-            if ($server->getLastStatus() === null || ($server->getLastCheckedAt() ?? 0) < $oldest) {
+        $checks = $this->checks->findAllByServer();
+        $servers = array_map(function (McpServer $server) use ($oldest, $checks): array {
+            $checkedAt = ($checks[$server->getId()] ?? null)?->getLastCheckedAt() ?? 0;
+            if ($server->getLastStatus() === null || $checkedAt < $oldest) {
                 $this->client->probe($server);
             }
             return [

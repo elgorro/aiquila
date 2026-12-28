@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace OCA\AIquila\Tests\Unit;
 
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\Service\CredentialService;
 use OCA\AIquila\Service\McpClientService;
@@ -116,6 +117,7 @@ class McpClientHttpTest extends TestCase {
             $this->createStub(ILockingProvider::class),
             $appManager,
             $guard,
+            $this->createStub(McpServerCheckMapper::class),
         );
     }
 

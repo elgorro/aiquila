@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace OCA\AIquila\Service;
 
 use OCA\AIquila\Db\McpServer;
+use OCA\AIquila\Db\McpServerCheckMapper;
 use OCA\AIquila\Db\McpServerMapper;
 use OCA\AIquila\AppInfo\Application;
 use OCP\App\IAppManager;
@@ -87,6 +88,7 @@ class McpClientService {
         ILockingProvider $locking,
         IAppManager $appManager,
         McpEndpointGuard $endpointGuard,
+        private readonly McpServerCheckMapper $checks,
     ) {
         $this->mapper = $mapper;
         $this->logger = $logger;
@@ -727,6 +729,33 @@ class McpClientService {
     public const MAX_TOOL_PAGES = 50;
 
     /**
+     * List the tools of a single MCP server, and record what the attempt says
+     * about its state.
+     *
+     * @return array Tool definitions
+     * @throws \RuntimeException when a page fails, or the server keeps paging
+     */
+    public function listTools(McpServer $server): array {
+        try {
+            $tools = $this->readTools($server);
+        } catch (\Throwable $e) {
+            $this->recordState($server, McpServerState::fromError($e), $e->getMessage(), null);
+            throw $e;
+        }
+        $count = count($tools);
+        // A server may list its tools to anyone and still refuse to run them
+        // without a token (MCP_LAZY_AUTH on AIquila's own server).
+        if ($server->getAuthType() === 'oauth2' && !$server->getOauthAccessToken()) {
+            $this->recordState($server, McpServerState::AUTH_REQUIRED, self::NOT_SIGNED_IN, $count);
+        } elseif ($count === 0) {
+            $this->recordState($server, McpServerState::DEGRADED, 'The server answers but offers no tools.', 0);
+        } else {
+            $this->recordState($server, McpServerState::OK, null, $count);
+        }
+        return $tools;
+    }
+
+    /**
      * List tools from a single MCP server, every page of them.
      *
      * MCP Pagination (2025-06-18 and 2026-07-28): the page size is the
@@ -742,7 +771,7 @@ class McpClientService {
      * @return array Tool definitions
      * @throws \RuntimeException when a page fails, or the server keeps paging
      */
-    public function listTools(McpServer $server): array {
+    private function readTools(McpServer $server): array {
         $this->connect($server);
         $modern = $this->getEra($server) === self::ERA_MODERN;
         $tools = [];
@@ -845,7 +874,7 @@ class McpClientService {
                 throw $e;
             }
             $tool = null;
-            foreach ($this->listTools($server) as $candidate) {
+            foreach ($this->readTools($server) as $candidate) {
                 if (is_array($candidate) && ($candidate['name'] ?? null) === $name) {
                     $tool = $candidate;
                     break;
@@ -910,7 +939,7 @@ class McpClientService {
 
         foreach ($servers as $server) {
             try {
-                $serverTools = $this->fetchTools($server);
+                $serverTools = $this->listTools($server);
             } catch (\Throwable $e) {
                 $this->logger->warning('MCP: failed to list tools from server', [
                     'server' => $server->getDisplayName(),
@@ -982,7 +1011,7 @@ class McpClientService {
      */
     public function testConnection(McpServer $server): array {
         try {
-            $count = count($this->fetchTools($server));
+            $count = count($this->listTools($server));
             if ($server->getLastStatus() === McpServerState::AUTH_REQUIRED) {
                 return ['success' => false, 'message' => self::NOT_SIGNED_IN, 'tool_count' => $count];
             }
@@ -1019,42 +1048,16 @@ class McpClientService {
         }
     }
 
-    /**
-     * listTools(), recording what it says about the state of the server.
-     *
-     * @return array Tool definitions
-     * @throws \RuntimeException as listTools()
-     */
-    public function fetchTools(McpServer $server): array {
-        try {
-            $tools = $this->listTools($server);
-        } catch (\Throwable $e) {
-            $this->recordState($server, McpServerState::fromError($e), $e->getMessage(), null);
-            throw $e;
-        }
-        $count = count($tools);
-        // A server may list its tools to anyone and still refuse to run them
-        // without a token (MCP_LAZY_AUTH on AIquila's own server).
-        if ($server->getAuthType() === 'oauth2' && !$server->getOauthAccessToken()) {
-            $this->recordState($server, McpServerState::AUTH_REQUIRED, self::NOT_SIGNED_IN, $count);
-        } elseif ($count === 0) {
-            $this->recordState($server, McpServerState::DEGRADED, 'The server answers but offers no tools.', 0);
-        } else {
-            $this->recordState($server, McpServerState::OK, null, $count);
-        }
-        return $tools;
-    }
-
     /** @param int|null $toolCount null when the server did not answer with its tools */
     private function recordState(McpServer $server, string $state, ?string $error, ?int $toolCount): void {
         $now = time();
         if ($server->getLastStatus() === $state
             && ($toolCount === null || $server->getToolCount() === $toolCount)
-            && ($server->getLastCheckedAt() ?? 0) > $now - self::STATE_WRITE_INTERVAL
-            && ($server->getLastError() === null) === ($error === null)) {
+            && ($server->getLastError() === null) === ($error === null)
+            && ($this->checks->findByServer($server->getId())?->getLastCheckedAt() ?? 0) > $now - self::STATE_WRITE_INTERVAL) {
             return;
         }
-        McpServerState::apply($server, $state, $error, $now);
+        $changed = McpServerState::apply($server, $state, $error);
         if ($toolCount !== null) {
             $server->setToolCount($toolCount);
             $server->setLastConnectedAt($now);
@@ -1062,6 +1065,7 @@ class McpClientService {
 
         try {
             $this->mapper->update($server);
+            $this->checks->record($server->getId(), $changed, $now);
         } catch (\Throwable $e) {
             $this->logger->warning('MCP: failed to update server status', [
                 'server' => $server->getDisplayName(),
@@ -1892,9 +1896,10 @@ class McpClientService {
         $server->setOauthRefreshToken($this->credentials->encryptToken($result['refresh_token'] ?? null));
         $server->setOauthTokenExpiresAt(time() + ($result['expires_in'] ?? 3600));
         $this->clearPendingFlow($server);
-        McpServerState::apply($server, McpServerState::OK, null, time());
+        $changed = McpServerState::apply($server, McpServerState::OK, null);
         $server->setUpdatedAt(time());
         $this->mapper->update($server);
+        $this->checks->record($server->getId(), $changed, time());
     }
 
     /**
@@ -2160,13 +2165,14 @@ class McpClientService {
     }
 
     private function markAuthExpired(McpServer $server): void {
-        McpServerState::apply($server, McpServerState::AUTH_REQUIRED, 'The sign-in has ended. Sign in again.', time());
+        $changed = McpServerState::apply($server, McpServerState::AUTH_REQUIRED, 'The sign-in has ended. Sign in again.');
         $server->setOauthAccessToken(null);
         $server->setOauthRefreshToken(null);
         $server->setOauthTokenExpiresAt(null);
         $server->setUpdatedAt(time());
         try {
             $this->mapper->update($server);
+            $this->checks->record($server->getId(), $changed, time());
         } catch (\Throwable $e) {
             $this->logger->warning('MCP: failed to mark auth expired', [
                 'server' => $server->getDisplayName(),

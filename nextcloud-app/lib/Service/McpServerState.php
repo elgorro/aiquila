@@ -102,23 +102,23 @@ final class McpServerState {
         return self::SEVERITY[$worst];
     }
 
-    /** Set the state on the entity. `status_since` moves only when the state changes. */
-    public static function apply(McpServer $server, string $state, ?string $error, int $now): void {
-        if ($server->getLastStatus() !== $state || $server->getStatusSince() === null) {
-            $server->setStatusSince($now);
-        }
+    /**
+     * Set the state on the entity.
+     *
+     * @return bool whether it differs from the one before
+     */
+    public static function apply(McpServer $server, string $state, ?string $error): bool {
+        $changed = $server->getLastStatus() !== $state;
         $server->setLastStatus($state);
         // The text can hold a proxy's whole error page, in any encoding.
         $server->setLastError($error === null ? null : mb_substr(mb_scrub($error, 'UTF-8'), 0, self::MAX_ERROR_LENGTH, 'UTF-8'));
-        $server->setLastCheckedAt($now);
+        return $changed;
     }
 
     /** Forget the state, because it was measured with other settings. */
     public static function reset(McpServer $server): void {
         $server->setLastStatus(null);
         $server->setLastError(null);
-        $server->setStatusSince(null);
-        $server->setLastCheckedAt(null);
         $server->setToolCount(null);
     }
 }
