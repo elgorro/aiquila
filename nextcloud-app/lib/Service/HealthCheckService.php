@@ -7,6 +7,7 @@ namespace OCA\AIquila\Service;
 
 use OCA\AIquila\ResponseDefinitions;
 use OCA\AIquila\SetupCheck\HetznerModelServed;
+use OCA\AIquila\SetupCheck\McpServerReachable;
 use OCA\AIquila\SetupCheck\PhpExtensions;
 use OCA\AIquila\SetupCheck\ProviderConfigured;
 use OCA\AIquila\SetupCheck\ProviderReachable;
@@ -69,6 +70,11 @@ class HealthCheckService {
         'text_assistant' => [
             SetupResult::INFO => 'The Assistant app is not enabled, so AIquila serves the AI actions in the Text editor.',
         ],
+        'mcp_servers' => [
+            SetupResult::INFO => 'No MCP server is set up or enabled, so the assistant works without tools.',
+            SetupResult::WARNING => 'An MCP server needs a sign-in or a new token, or answers with an error or without tools.',
+            SetupResult::ERROR => 'An MCP server is not running or cannot be reached.',
+        ],
         'task_providers' => [
             SetupResult::ERROR => 'No AIquila provider is registered with Nextcloud task processing.',
         ],
@@ -84,6 +90,7 @@ class HealthCheckService {
         private PhpExtensions $phpExtensions,
         private StreamingNotBuffered $streamingNotBuffered,
         private TextAssistantAvailable $textAssistant,
+        private McpServerReachable $mcpServers,
         private TaskTypeRegistration $taskTypes,
         private AppSettings $settings,
         private ITimeFactory $time,
@@ -104,6 +111,7 @@ class HealthCheckService {
             $this->check('php_extensions', fn (): string => $this->phpExtensions->run()->getSeverity()),
             $this->check('streaming_not_buffered', fn (): string => $this->streamingNotBuffered->run()->getSeverity()),
             $this->check('text_assistant', fn (): string => $this->textAssistant->run()->getSeverity()),
+            $this->check('mcp_servers', fn (): string => $this->mcpServers->run()->getSeverity()),
             $this->check('task_providers', fn (): string => $this->taskTypes->providers() === [] ? SetupResult::ERROR : SetupResult::SUCCESS),
             $this->check('task_types', fn (): string => $this->taskTypes->exposedTypes($this->taskTypes->providers()) === [] ? SetupResult::ERROR : SetupResult::SUCCESS),
         ];

@@ -123,6 +123,7 @@ class Application extends App implements IBootstrap {
         $context->registerSetupCheck(\OCA\AIquila\SetupCheck\StreamingNotBuffered::class);
         $context->registerSetupCheck(\OCA\AIquila\SetupCheck\TextAssistantAvailable::class);
         $context->registerSetupCheck(\OCA\AIquila\SetupCheck\HetznerModelServed::class);
+        $context->registerSetupCheck(\OCA\AIquila\SetupCheck\McpServerReachable::class);
 
         // Register Unified Search provider for AIquila chat conversations
         $context->registerSearchProvider(\OCA\AIquila\Search\AiquilaSearchProvider::class);
