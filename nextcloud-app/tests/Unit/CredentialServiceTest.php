@@ -45,6 +45,35 @@ class CredentialServiceTest extends TestCase {
         $this->assertEquals('sk-ant-secure-key', $result);
     }
 
+    public function testAKeyUnderTestIsUsedButNeverStored(): void {
+        $this->credManager = $this->createMock(ICredentialsManager::class);
+        $this->credManager->method('retrieve')->willReturnCallback(
+            static fn (string $userId, string $key): ?string => $userId === '' ? 'stored:' . $key : null,
+        );
+        $this->credManager->expects($this->never())->method('store');
+        $this->credManager->expects($this->never())->method('delete');
+        $this->buildService();
+
+        $seen = $this->service->withApiKey('mistral', 'typed', fn (): array => [
+            $this->service->getApiKey(null, 'mistral'),
+            $this->service->getApiKey(null, 'hetzner'),
+        ]);
+
+        $this->assertSame(['typed', 'stored:aiquila/api_key/hetzner'], $seen);
+        $this->assertSame('stored:aiquila/api_key/mistral', $this->service->getApiKey(null, 'mistral'));
+    }
+
+    public function testAKeyUnderTestIsDroppedWhenTheTestThrows(): void {
+        try {
+            $this->service->withApiKey('mistral', 'typed', static fn () => throw new \RuntimeException('timeout'));
+            $this->fail('The exception should pass through');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('timeout', $e->getMessage());
+        }
+
+        $this->assertSame('', $this->service->getApiKey(null, 'mistral'));
+    }
+
     public function testGetApiKeyMigratesFromUserConfig(): void {
         $this->credManager = $this->createMock(ICredentialsManager::class);
         $this->config = $this->createMock(AppSettings::class);

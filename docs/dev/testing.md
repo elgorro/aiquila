@@ -40,9 +40,10 @@ It covers:
 - **Conversations and projects** (`conversations.spec.js`): create, rename,
   switch and delete in the sidebar; switch between projects.
 - **Admin settings** (`admin-settings.spec.js`): the provider's health light and
-  Test connection, a bad API key failing the test without being saved, a link to
-  another tab switching to it on the open page, and the setup checks on the
-  overview page.
+  Test connection, an unsaved endpoint disabling that test, unsaved edits
+  surviving a reload of the provider list, a bad API key failing the test without
+  being saved, a link to another tab switching to it on the open page, and the
+  setup checks on the overview page.
 - **Health checks** (`health.spec.js`): the admin endpoint reports the checks and
   refuses everyone else, and `/metrics` shows them after the background job ran.
 - **MCP sign-in** (`mcp-oauth.spec.js`): signing in to an OAuth-protected MCP

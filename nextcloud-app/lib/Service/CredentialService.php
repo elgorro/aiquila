@@ -19,6 +19,9 @@ class CredentialService {
     /** Default provider whose key lives under the legacy CREDENTIAL_KEY. */
     private const DEFAULT_PROVIDER = 'anthropic';
 
+    /** @var array<string, string> Provider id → instance key under test; see withApiKey() */
+    private array $keysUnderTest = [];
+
     /**
      * Credential-manager key for a provider. The default provider (anthropic)
      * keeps the legacy 'aiquila/api_key' slot for backward compatibility; other
@@ -45,6 +48,10 @@ class CredentialService {
      * @param string $provider Provider id (default 'anthropic' = legacy key slot)
      */
     public function getApiKey(?string $userId, string $provider = self::DEFAULT_PROVIDER): string {
+        if ($userId === null && isset($this->keysUnderTest[$provider])) {
+            return $this->keysUnderTest[$provider];
+        }
+
         $credUserId = $userId ?? '';
         $credKey = $this->credentialKey($provider);
 
@@ -68,6 +75,25 @@ class CredentialService {
         }
 
         return '';
+    }
+
+    /**
+     * Run a callback with an instance key that is not stored.
+     *
+     * getApiKey() answers with it until the callback returns, in this PHP
+     * request only: the stored key stays in place for every other request.
+     *
+     * @template T
+     * @param \Closure(): T $callback
+     * @return T
+     */
+    public function withApiKey(string $provider, #[\SensitiveParameter] string $key, \Closure $callback): mixed {
+        $this->keysUnderTest[$provider] = $key;
+        try {
+            return $callback();
+        } finally {
+            unset($this->keysUnderTest[$provider]);
+        }
     }
 
     /**

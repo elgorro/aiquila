@@ -21,6 +21,9 @@ Anthropic's — wrong for four of the five providers.
 | `src/components/settings/SchemaField.vue` | One renderer for every field type |
 | `src/components/settings/ProviderCard.vue` | One card per provider, in either scope |
 
+Any save, **Refresh models** or change of the default provider reloads the whole
+list. A card then takes over the stored values but keeps its unsaved edits.
+
 ## A field descriptor
 
 ```php

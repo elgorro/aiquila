@@ -3520,7 +3520,7 @@
             "post": {
                 "operationId": "provider_settings-test",
                 "summary": "Send a live request to a provider to confirm it is reachable and authorised",
-                "description": "Optionally accepts a key that has not been saved yet, so an admin can verify one before committing it. The stored key is restored afterwards either way.\nThis endpoint requires admin access",
+                "description": "Optionally accepts a key that has not been saved yet, so an admin can verify one before committing it. That key is used for this request only and never stored.\nThis endpoint requires admin access",
                 "tags": [
                     "provider_settings"
                 ],
