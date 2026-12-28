@@ -45,6 +45,21 @@ test.describe('admin settings', () => {
 		await expect(button).toBeEnabled()
 	})
 
+	test('unsaved edits survive a reload of the provider list', async ({ page }) => {
+		const local = card(page, 'Local model')
+		await local.getByRole('button', { name: 'Configure' }).click()
+		const url = local.getByLabel('Endpoint URL', { exact: true })
+		await url.fill('http://127.0.0.1:9')
+
+		const reloaded = page.waitForResponse((res) => res.url().includes('/api/admin/providers?refresh=1'))
+		await local.getByRole('button', { name: 'Refresh models' }).click()
+		await reloaded
+		await expect(local.getByRole('button', { name: 'Refresh models' })).toBeEnabled()
+
+		await expect(url).toHaveValue('http://127.0.0.1:9')
+		await expect(local.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+	})
+
 	test('a bad API key fails the connection test, and nothing is saved', async ({ page }) => {
 		const deepseek = card(page, 'DeepSeek')
 		const statusBefore = await deepseek.locator('.provider-card__status').textContent()

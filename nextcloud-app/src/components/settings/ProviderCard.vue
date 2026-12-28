@@ -339,11 +339,12 @@ export default {
 	},
 
 	watch: {
-		// A refresh replaces the provider object; discard any stale draft with it.
+		// Any reload of the list replaces the provider object, also one that
+		// another card caused.
 		provider: {
 			immediate: true,
 			handler() {
-				this.resetDraft()
+				this.updateDraft()
 			},
 		},
 	},
@@ -386,10 +387,11 @@ export default {
 			return this.health
 		},
 
-		resetDraft() {
+		/** Take over the stored values, except where the form has unsaved edits. */
+		updateDraft() {
+			const edits = this.unsavedFields.map((f) => [f.id, this.draft[f.id]])
 			this.stored = storedValues(this.fields)
-			this.draft = { ...this.stored }
-			this.message = ''
+			this.draft = { ...this.stored, ...Object.fromEntries(edits) }
 		},
 
 		setValue(id, value) {

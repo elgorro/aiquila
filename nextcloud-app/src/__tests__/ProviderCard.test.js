@@ -150,6 +150,54 @@ describe('saving', () => {
 	})
 })
 
+describe('when the provider list is reloaded', () => {
+	const value = (wrapper, id) => wrapper.findAllComponents({ name: 'SchemaField' }).find((f) => f.props('field').id === id).props('modelValue')
+	const reloaded = (values) => provider({ fields: provider().fields.map((f) => (f.id in values ? { ...f, value: values[f.id] } : f)) })
+
+	it('keeps unsaved edits and updates the rest', async () => {
+		const wrapper = await openCard()
+		await set(wrapper, 'api_key', 'typed')
+		await set(wrapper, 'model', 'm2')
+		await wrapper.setProps({ provider: reloaded({ model: 'm3', timeout: 90 }) })
+
+		expect(value(wrapper, 'api_key')).toBe('typed')
+		expect(value(wrapper, 'model')).toBe('m2')
+		expect(value(wrapper, 'timeout')).toBe(90)
+		expect(button(wrapper, 'Save').element.disabled).toBe(false)
+	})
+
+	it('takes over the stored values after a save, and keeps its message', async () => {
+		saveAdminProvider.mockResolvedValue({ data: {} })
+		const wrapper = await openCard()
+		await set(wrapper, 'api_key', 'typed')
+		await set(wrapper, 'model', ' m2 ')
+		await click(wrapper, 'Save')
+		await wrapper.setProps({ provider: reloaded({ model: 'm2' }) })
+
+		expect(value(wrapper, 'api_key')).toBe('')
+		expect(value(wrapper, 'model')).toBe('m2')
+		expect(button(wrapper, 'Save').element.disabled).toBe(true)
+		expect(note(wrapper)).toEqual(['success', 'Saved.'])
+	})
+
+	it('keeps what was typed while a save was running', async () => {
+		let finish
+		saveAdminProvider.mockReturnValue(new Promise((resolve) => {
+			finish = resolve
+		}))
+		const wrapper = await openCard()
+		await set(wrapper, 'model', 'm2')
+		await click(wrapper, 'Save')
+		await set(wrapper, 'timeout', '60')
+		finish({ data: {} })
+		await flushPromises()
+		await wrapper.setProps({ provider: reloaded({ model: 'm2' }) })
+
+		expect(value(wrapper, 'timeout')).toBe('60')
+		expect(button(wrapper, 'Save').element.disabled).toBe(false)
+	})
+})
+
 it('shows a dependent field once its condition holds', async () => {
 	const wrapper = await openCard()
 	const ids = () => wrapper.findAll('.field').map((f) => f.text())
