@@ -40,6 +40,8 @@ type Server struct {
 	stdins   []string
 	modes    map[string]os.FileMode
 	files    sftp.Handlers
+	conns    []net.Conn
+	silent   bool
 }
 
 // New returns a server whose host key and client acceptance are test-only.
@@ -80,6 +82,25 @@ func (s *Server) Commands() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.commands...)
+}
+
+// Drop cuts every open connection, as a network failure would. Called from
+// Handle, it loses the output and exit status of the running command.
+func (s *Server) Drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		_ = c.Close()
+	}
+	s.conns = nil
+}
+
+// SetSilent makes the server leave keepalive requests unanswered, like a
+// server behind a dead link, or answer them again.
+func (s *Server) SetSilent(silent bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.silent = silent
 }
 
 // Mode returns the permissions last set on path over SFTP, and whether any were.
@@ -157,11 +178,14 @@ func (s *Server) ReadFile(path string) (string, error) {
 }
 
 func (s *Server) serve(nc net.Conn) {
+	s.mu.Lock()
+	s.conns = append(s.conns, nc)
+	s.mu.Unlock()
 	_, chans, reqs, err := xssh.NewServerConn(nc, s.config)
 	if err != nil {
 		return
 	}
-	go xssh.DiscardRequests(reqs)
+	go s.answer(reqs)
 	for nch := range chans {
 		if nch.ChannelType() != "session" {
 			_ = nch.Reject(xssh.UnknownChannelType, "only sessions")
@@ -172,6 +196,18 @@ func (s *Server) serve(nc net.Conn) {
 			continue
 		}
 		go s.session(ch, requests)
+	}
+}
+
+// answer refuses every global request, as OpenSSH does with keepalives.
+func (s *Server) answer(reqs <-chan *xssh.Request) {
+	for req := range reqs {
+		s.mu.Lock()
+		silent := s.silent
+		s.mu.Unlock()
+		if req.WantReply && !silent {
+			_ = req.Reply(false, nil)
+		}
 	}
 }
 
@@ -227,6 +263,17 @@ func (m modeRecorder) Filecmd(r *sftp.Request) error {
 		m.s.mu.Unlock()
 	}
 	return m.next.Filecmd(r)
+}
+
+// PosixRename replaces the target, and moves the recorded mode along.
+func (m modeRecorder) PosixRename(r *sftp.Request) error {
+	m.s.mu.Lock()
+	if mode, ok := m.s.modes[r.Filepath]; ok {
+		m.s.modes[r.Target] = mode
+		delete(m.s.modes, r.Filepath)
+	}
+	m.s.mu.Unlock()
+	return m.next.(sftp.PosixRenameFileCmder).PosixRename(r)
 }
 
 // payloadString decodes an SSH string (uint32 length, then bytes).

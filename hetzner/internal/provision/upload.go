@@ -58,3 +58,33 @@ func (u *Uploader) Chmod(remotePath string, mode os.FileMode) error {
 	}
 	return nil
 }
+
+// ReplaceFile writes content to remotePath in one step: the old file stays
+// complete until the new one is, also when the connection drops in between. A
+// symlink is followed. With mode 0 the file keeps the permissions it has.
+func (u *Uploader) ReplaceFile(remotePath, content string, mode os.FileMode) error {
+	if real, err := u.client.RealPath(remotePath); err == nil && real != "" {
+		remotePath = real
+	}
+	if mode == 0 {
+		mode = 0o644
+		if st, err := u.client.Stat(remotePath); err == nil {
+			mode = st.Mode().Perm()
+		}
+	}
+	tmp := remotePath + ".new"
+	// Empty first, so that the content is never readable with a wider mode.
+	if err := u.WriteFile(tmp, ""); err != nil {
+		return err
+	}
+	if err := u.Chmod(tmp, mode); err != nil {
+		return err
+	}
+	if err := u.WriteFile(tmp, content); err != nil {
+		return err
+	}
+	if err := u.client.PosixRename(tmp, remotePath); err != nil {
+		return fmt.Errorf("replace %q: %w", remotePath, err)
+	}
+	return nil
+}
