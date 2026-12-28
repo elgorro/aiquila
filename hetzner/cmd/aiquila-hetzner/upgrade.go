@@ -76,18 +76,26 @@ Running it again when the deployment is current changes nothing.`,
 
 // remote runs commands in the stack directory of one server.
 type remote struct {
-	ssh      *xssh.Client
-	profiles string // "--profile monitoring" when that profile is in use
+	ssh      *provision.Conn
+	profiles string     // "--profile monitoring" when that profile is in use
+	jobDir   string     // backup directory, where the steps keep their files
+	current  *remoteJob // the step that is running, for printInterrupted
 }
 
+// run runs a command that is safe to repeat: it runs again when the connection
+// drops. Everything else goes through job.
 func (r *remote) run(cmd string) (string, error) {
-	return provision.RunCommand(r.ssh, "cd "+stackDir+" && "+cmd)
+	return r.ssh.Run("cd " + stackDir + " && " + cmd)
 }
 
-// compose runs docker compose with every profile the deployment uses, so that
+// composeCmd is docker compose with every profile the deployment uses, so that
 // no running service is mistaken for an orphan.
+func (r *remote) composeCmd(args string) string {
+	return strings.TrimSpace("docker compose "+r.profiles) + " " + args
+}
+
 func (r *remote) compose(args string) (string, error) {
-	return r.run(strings.TrimSpace("docker compose "+r.profiles) + " " + args)
+	return r.run(r.composeCmd(args))
 }
 
 func (r *remote) occ(args string) (string, error) {
@@ -111,6 +119,7 @@ type upgradePlan struct {
 	appFrom     string                // installed AIquila app version, "" without Nextcloud
 	appTo       string                // "" when the app stays
 	mcpFrom     string                // running MCP version
+	mcpNoBans   bool                  // the MCP container's routes do not enforce CrowdSec's bans yet
 	mcpImageID  string                // image the MCP container runs now
 	mcpPulledID string                // image the target tag resolves to after pulling
 	mcpStarted  bool                  // the new MCP container was started, so it may have written the state
@@ -123,6 +132,14 @@ type upgradePlan struct {
 // imageApplied says whether this plan moves the service to the release's image.
 func (p *upgradePlan) imageApplied(c upgrade.ImageChange) bool {
 	return p.applyImages && c.Held == ""
+}
+
+// enforcesBans says whether this upgrade starts enforcing CrowdSec's bans. The
+// container counts as well as the file: after an interrupted upgrade the file
+// is the new one already.
+func (p *upgradePlan) enforcesBans() bool {
+	return turnsOnBouncer(p.oldCompose, p.newCompose) ||
+		(p.mcpNoBans && p.mcpChanged() && strings.Contains(p.newCompose, bouncerEnabled))
 }
 
 func (p *upgradePlan) configChanged() bool {
@@ -169,8 +186,11 @@ func runUpgrade(_ *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	defer sshClient.Close()
-	r := &remote{ssh: sshClient}
+	conn := provision.NewConn(sshClient, func() (*xssh.Client, error) {
+		return provision.WaitAndDial(serverIP, upgradeSSHKey)
+	})
+	defer conn.Close()
+	r := &remote{ssh: conn}
 
 	// ── 1. Preflight ──────────────────────────────────────────────────────
 	fmt.Println("\n── Preflight")
@@ -204,15 +224,25 @@ func runUpgrade(_ *cobra.Command, _ []string) error {
 	fmt.Println("\n── Backing up")
 	backupDir, err := backup(r, plan)
 	if err != nil {
+		if connectionLost(err) {
+			printInterrupted(r, backupDir)
+		}
 		return err
 	}
 	appLog.Info("upgrade", "backup taken", "dir", backupDir)
+	fail := func(err error) error {
+		if connectionLost(err) {
+			printInterrupted(r, backupDir)
+			return err
+		}
+		return withRollback(err, plan, backupDir)
+	}
 
 	// ── 4. Migrate the configuration ──────────────────────────────────────
 	if plan.configChanged() {
 		fmt.Println("\n── Writing the new configuration")
-		if err := writeConfig(sshClient, plan); err != nil {
-			return withRollback(err, plan, backupDir)
+		if err := writeConfig(conn, plan); err != nil {
+			return fail(err)
 		}
 	}
 
@@ -220,36 +250,38 @@ func runUpgrade(_ *cobra.Command, _ []string) error {
 	if plan.appTo != "" {
 		fmt.Printf("\n── Updating the AIquila app %s → %s\n", plan.appFrom, plan.appTo)
 		if err := updateApp(r, plan.appTo); err != nil {
-			return withRollback(err, plan, backupDir)
+			return fail(err)
 		}
 	}
 	if plan.mcpChanged() {
 		fmt.Println("\n── Updating the MCP server")
-		if plan.running["crowdsec"] && turnsOnBouncer(plan.oldCompose, plan.newCompose) {
-			if err := prepareBouncer(r.run); err != nil {
-				return withRollback(err, plan, backupDir)
+		if plan.running["crowdsec"] && plan.enforcesBans() {
+			n := 0
+			if err := prepareBouncer(func(cmd string) (string, error) {
+				n++
+				return "", r.job(fmt.Sprintf("crowdsec-%d", n), cmd)
+			}); err != nil {
+				return fail(err)
 			}
 		}
 		// From here the new version may have written the state.
 		plan.mcpStarted = true
-		if out, err := r.compose("up -d --no-deps mcp 2>&1"); err != nil {
-			fmt.Fprintln(os.Stderr, out)
-			return withRollback(fmt.Errorf("start the new MCP container: %w", err), plan, backupDir)
+		if err := r.job("mcp", r.composeCmd("up -d --no-deps mcp")); err != nil {
+			return fail(fmt.Errorf("start the new MCP container: %w", err))
 		}
 	}
 
 	if len(plan.recreate) > 0 {
 		fmt.Printf("\n── Recreating %s on the release's images\n", strings.Join(plan.recreate, ", "))
-		if out, err := plan.recreateCmd(r); err != nil {
-			fmt.Fprintln(os.Stderr, out)
-			return withRollback(fmt.Errorf("recreate %s: %w", strings.Join(plan.recreate, ", "), err), plan, backupDir)
+		if err := r.job("images", plan.recreateCmd(r)); err != nil {
+			return fail(fmt.Errorf("recreate %s: %w", strings.Join(plan.recreate, ", "), err))
 		}
 	}
 
 	// ── 6. Verify ─────────────────────────────────────────────────────────
 	fmt.Println("\n── Verifying")
 	if err := verify(r, plan); err != nil {
-		return withRollback(err, plan, backupDir)
+		return fail(err)
 	}
 
 	fmt.Printf("\n  Upgrade of %q to %s complete. Backup: %s\n", srv.Name, tag, backupDir)
@@ -260,8 +292,12 @@ func runUpgrade(_ *cobra.Command, _ []string) error {
 
 // preflight reads the deployment and refuses to go on when upgrading it is
 // unsafe: Nextcloud in maintenance mode or with a pending upgrade, too little
-// disk, or a stray directory in custom_apps that would break `occ upgrade`.
+// disk, a stray directory in custom_apps that would break `occ upgrade`, or a
+// step of an earlier upgrade that still runs.
 func preflight(r *remote, tag string) (*upgradePlan, error) {
+	if err := checkNoRunningJob(r); err != nil {
+		return nil, err
+	}
 	compose, err := r.run("cat docker-compose.yml")
 	if err != nil {
 		return nil, fmt.Errorf("read %s/docker-compose.yml: %w", stackDir, err)
@@ -317,6 +353,8 @@ func preflight(r *remote, tag string) (*upgradePlan, error) {
 			fmt.Printf("  MCP server: %s\n", p.mcpFrom)
 		}
 		p.mcpImageID = strings.TrimSpace(mustOut(r.run(`docker inspect -f '{{.Image}}' aiq-mcp 2>/dev/null`)))
+		// Only the answer leaves the server: the labels hold the bouncer's key.
+		p.mcpNoBans = strings.TrimSpace(mustOut(r.run(mcpBansCmd))) == "off"
 	}
 
 	if stack.HasNextcloud() {
@@ -362,6 +400,58 @@ func preflight(r *remote, tag string) (*upgradePlan, error) {
 	return p, nil
 }
 
+// mcpBansCmd prints "off" when the MCP container has no label that enforces
+// CrowdSec's bans.
+const mcpBansCmd = `docker inspect -f '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}}{{println}}{{end}}' aiq-mcp 2>/dev/null | ` +
+	`if grep -qF '` + bouncerEnabled + `'; then echo on; else echo off; fi`
+
+// runningImagesArgs makes docker compose list the stack's containers as
+// "<service> <image>", with the image named as when they were created.
+const runningImagesArgs = `ps -q | xargs -r docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.Config.Image}}'`
+
+// addUnfinishedImages adds the services an interrupted --images run left
+// behind: the file has the release's pin already, the container does not.
+func (p *upgradePlan) addUnfinishedImages(tmpl, running string) error {
+	file, err := upgrade.ServiceImages(p.oldCompose)
+	if err != nil {
+		return err
+	}
+	pins, err := upgrade.ServiceImages(tmpl)
+	if err != nil {
+		return err
+	}
+	behind := map[string]string{}
+	for _, line := range strings.Split(running, "\n") {
+		svc, image, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if ok && p.running[svc] && pins[svc] != "" && file[svc] == pins[svc] && image != pins[svc] {
+			behind[svc] = image
+		}
+	}
+	c, err := upgrade.CompareLocal(p.oldCompose, tmpl, p.overlays)
+	if err != nil {
+		return err
+	}
+	for _, o := range c.OverlayImages {
+		delete(behind, o.Service) // the override file decides
+	}
+	was, err := upgrade.PinImages(p.oldCompose, behind)
+	if err != nil {
+		return err
+	}
+	drift, err := upgrade.ImageDrift(was, tmpl)
+	if err != nil {
+		return err
+	}
+	for _, d := range drift {
+		// A held one must not reach selectImages, which would put the
+		// container's image back into the file.
+		if behind[d.Service] != "" && d.Held == "" {
+			p.images = append(p.images, d)
+		}
+	}
+	return nil
+}
+
 // planChanges works out the new configuration and which components move.
 func planChanges(r *remote, p *upgradePlan) error {
 	var err error
@@ -372,6 +462,15 @@ func planChanges(r *remote, p *upgradePlan) error {
 	}
 	if err := p.holdOverlayImages(tmpl); err != nil {
 		return err
+	}
+	if p.applyImages {
+		running, err := r.compose(runningImagesArgs)
+		if err != nil {
+			return fmt.Errorf("read the running images: %w", err)
+		}
+		if err := p.addUnfinishedImages(tmpl, running); err != nil {
+			return err
+		}
 	}
 	pull, err := p.selectImages(tmpl)
 	if err != nil {
@@ -554,7 +653,7 @@ func printPlan(p *upgradePlan) {
 			fmt.Printf("  nc-db: keeps the data mount of PostgreSQL %d\n", p.database.Major)
 		}
 	}
-	if turnsOnBouncer(p.oldCompose, p.newCompose) {
+	if p.enforcesBans() {
 		fmt.Println("  CrowdSec: its bans now block requests; before, they were only recorded. Each service")
 		fmt.Println("  starts enforcing them when it is recreated (run deploy to do that for all).")
 	}
@@ -670,8 +769,12 @@ func backup(r *remote, p *upgradePlan) (string, error) {
 	for i, f := range config {
 		quoted[i] = shellQuote(f)
 	}
+	if out, err := r.run("install -d -m 700 " + dir); err != nil {
+		fmt.Fprintln(os.Stderr, out)
+		return dir, fmt.Errorf("create the backup directory: %w", err)
+	}
+	r.jobDir = dir
 	steps := []struct{ what, cmd string }{
-		{"directory", fmt.Sprintf("install -d -m 700 %s", dir)},
 		{strings.Join(config, ", "), fmt.Sprintf("cp -p %s %s/", strings.Join(quoted, " "), dir)},
 	}
 	if p.stack.HasNextcloud() {
@@ -689,19 +792,17 @@ func backup(r *remote, p *upgradePlan) (string, error) {
 				fmt.Sprintf("echo %s > %s/mcp-image-id", shellQuote(p.mcpImageID), dir)},
 		)
 	}
+	var script strings.Builder
 	for _, s := range steps {
 		if s.what == "MCP state" && p.mcpFrom == "" {
 			// The container is not running; its volume still exists, read it directly.
 			s.cmd = fmt.Sprintf("docker run --rm -v %s:/s:ro alpine tar -C /s -czf - . > %s/mcp-state.tar.gz", mcpStateVolume(p.oldCompose, p.stack, p.overlays...), dir)
 		}
-		if out, err := r.run(s.cmd); err != nil {
-			fmt.Fprintln(os.Stderr, out)
-			return "", fmt.Errorf("back up %s: %w", s.what, err)
-		}
-		fmt.Printf("  %s\n", s.what)
+		fmt.Fprintf(&script, "{ %s; } || { echo %s; exit 1; }\necho %s\n", s.cmd, shellQuote("Could not back up: "+s.what), shellQuote(s.what))
 	}
-	if _, err := r.run(fmt.Sprintf("chmod 600 %s/*", dir)); err != nil {
-		return "", fmt.Errorf("secure backup: %w", err)
+	fmt.Fprintf(&script, "chmod 600 %s/*", dir)
+	if err := r.job("backup", script.String()); err != nil {
+		return dir, fmt.Errorf("back up: %w", err)
 	}
 	prune := fmt.Sprintf("ls -1d backups/*/ | sort | head -n -%d | xargs -r rm -rf", upgradeKeepBackups)
 	if _, err := r.run(prune); err != nil {
@@ -711,23 +812,26 @@ func backup(r *remote, p *upgradePlan) (string, error) {
 	return dir, nil
 }
 
-func writeConfig(sshClient *xssh.Client, p *upgradePlan) error {
+// writeConfig replaces the files one by one, each in one step, so repeating it
+// after a dropped connection is safe.
+func writeConfig(conn *provision.Conn, p *upgradePlan) error {
+	return conn.Do(func(c *xssh.Client) error { return writeConfigOn(c, p) })
+}
+
+func writeConfigOn(sshClient *xssh.Client, p *upgradePlan) error {
 	up, err := provision.NewUploader(sshClient)
 	if err != nil {
 		return err
 	}
 	defer up.Close()
 	if p.newEnv != p.oldEnv {
-		if err := up.WriteFile(stackDir+"/.env", p.newEnv); err != nil {
+		if err := up.ReplaceFile(stackDir+"/.env", p.newEnv, 0o600); err != nil {
 			return fmt.Errorf("write .env: %w", err)
-		}
-		if err := up.Chmod(stackDir+"/.env", 0o600); err != nil {
-			return fmt.Errorf("secure .env: %w", err)
 		}
 		fmt.Printf("  .env: added %s\n", strings.Join(p.addedKeys, ", "))
 	}
 	if p.newCompose != p.oldCompose {
-		if err := up.WriteFile(stackDir+"/docker-compose.yml", p.newCompose); err != nil {
+		if err := up.ReplaceFile(stackDir+"/docker-compose.yml", p.newCompose, 0); err != nil {
 			return fmt.Errorf("write docker-compose.yml: %w", err)
 		}
 		fmt.Println("  docker-compose.yml: replaced")
@@ -735,54 +839,46 @@ func writeConfig(sshClient *xssh.Client, p *upgradePlan) error {
 	return nil
 }
 
-// updateApp swaps the AIquila app for the release's package and runs occ
-// upgrade. The old copy is moved outside the webroot, and put back when the
-// upgrade fails.
+// updateApp swaps the AIquila app for the release's package, runs occ upgrade
+// and enables the app, as one step on the server. The step puts the old copy,
+// kept outside the webroot, back by itself when the swap or occ upgrade fails.
 func updateApp(r *remote, ver string) error {
-	url := fmt.Sprintf("https://github.com/elgorro/aiquila/releases/download/nc-v%s/aiquila.tar.gz", ver)
-	script := `set -e
-cd /var/www/html
-curl -fsSL -o /tmp/aiquila.tar.gz ` + shellQuote(url) + `
-tar -tzf /tmp/aiquila.tar.gz | grep -q '^aiquila/appinfo/info.xml$'
-rm -rf /var/www/aiquila.rollback
-mv custom_apps/aiquila /var/www/aiquila.rollback
-tar -xzf /tmp/aiquila.tar.gz -C custom_apps
-chown -R www-data:www-data custom_apps/aiquila
-rm -f /tmp/aiquila.tar.gz`
-	if out, err := r.compose("exec -T nc bash -c " + shellQuote(script) + " 2>&1"); err != nil {
-		fmt.Fprintln(os.Stderr, out)
-		restoreApp(r)
-		return fmt.Errorf("install the AIquila %s package: %w", ver, err)
-	}
-	fmt.Println("  Package installed; old copy at /var/www/aiquila.rollback (outside the webroot)")
-	out, err := r.occ("upgrade 2>&1")
-	fmt.Print(indent(out))
-	if err != nil {
-		restoreApp(r)
-		return fmt.Errorf("occ upgrade: %w", err)
-	}
-	if out, err := r.occ("app:enable aiquila 2>&1"); err != nil {
-		fmt.Fprintln(os.Stderr, out)
-		return fmt.Errorf("enable the AIquila app: %w", err)
+	if err := r.job("app", appScript(r.composeCmd, ver)); err != nil {
+		return fmt.Errorf("update the AIquila app to %s: %w", ver, err)
 	}
 	return nil
 }
 
-func restoreApp(r *remote) {
-	fmt.Fprintln(os.Stderr, "  Putting the previous AIquila app back")
-	_, err := r.compose(`exec -T nc bash -c 'test -d /var/www/aiquila.rollback && rm -rf /var/www/html/custom_apps/aiquila && mv /var/www/aiquila.rollback /var/www/html/custom_apps/aiquila'`)
-	if err == nil {
-		_, err = r.occ("maintenance:mode --off")
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "  Warning: restoring the previous app failed: %v\n", err)
-	}
+func appScript(compose func(string) string, ver string) string {
+	url := fmt.Sprintf("https://github.com/elgorro/aiquila/releases/download/nc-v%s/aiquila.tar.gz", ver)
+	// The copy an earlier upgrade left goes first. If the download then fails,
+	// there is nothing to restore, and that older version is not put back.
+	install := `set -e
+cd /var/www/html
+rm -rf /var/www/aiquila.rollback
+curl -fsSL -o /tmp/aiquila.tar.gz ` + shellQuote(url) + `
+tar -tzf /tmp/aiquila.tar.gz | grep -q '^aiquila/appinfo/info.xml$'
+mv custom_apps/aiquila /var/www/aiquila.rollback
+tar -xzf /tmp/aiquila.tar.gz -C custom_apps
+chown -R www-data:www-data custom_apps/aiquila
+rm -f /tmp/aiquila.tar.gz`
+	restore := `if test -d /var/www/aiquila.rollback; then rm -rf /var/www/html/custom_apps/aiquila && mv /var/www/aiquila.rollback /var/www/html/custom_apps/aiquila; fi`
+	occ := compose("exec -T -u www-data nc php occ ")
+	return `restore() {
+  echo "Putting the previous AIquila app back"
+  ` + compose("exec -T nc bash -c "+shellQuote(restore)) + ` && ` + occ + `maintenance:mode --off || echo "Warning: restoring the previous app failed"
+  exit 1
+}
+` + compose("exec -T nc bash -c "+shellQuote(install)) + ` || { echo "Installing the package failed"; restore; }
+echo "Package installed; old copy at /var/www/aiquila.rollback (outside the webroot)"
+` + occ + `upgrade || { echo "occ upgrade failed"; restore; }
+` + occ + `app:enable aiquila`
 }
 
 // recreateCmd recreates only the services whose image changed. --no-deps
 // keeps compose from recreating what they depend on.
-func (p *upgradePlan) recreateCmd(r *remote) (string, error) {
-	return r.compose("up -d --no-deps " + strings.Join(p.recreate, " ") + " 2>&1")
+func (p *upgradePlan) recreateCmd(r *remote) string {
+	return r.composeCmd("up -d --no-deps " + strings.Join(p.recreate, " "))
 }
 
 // verify waits for the MCP healthcheck and checks versions, then runs a short
@@ -797,7 +893,7 @@ func verify(r *remote, p *upgradePlan) error {
 		fmt.Printf("  Recreated: %s, running\n", strings.Join(p.recreate, ", "))
 	}
 	if p.stack.HasMCP() {
-		if err := waitHealthy(r, "aiq-mcp", 3*time.Minute); err != nil {
+		if err := waitHealthy(r.run, "aiq-mcp", 3*time.Minute); err != nil {
 			return err
 		}
 		v, err := r.compose(`exec -T mcp node -p "require('/app/package.json').version"`)
@@ -867,7 +963,10 @@ const call = async (method) => {
 func waitRunning(r *remote, services []string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
-		out, _ := r.compose("ps --format '{{.Service}} {{.State}} {{.Health}}' " + strings.Join(services, " "))
+		out, err := r.compose("ps --format '{{.Service}} {{.State}} {{.Health}}' " + strings.Join(services, " "))
+		if connectionLost(err) {
+			return err
+		}
 		pending := pendingServices(out, services)
 		if len(pending) == 0 {
 			return nil
@@ -898,10 +997,13 @@ func pendingServices(psOut string, services []string) []string {
 	return pending
 }
 
-func waitHealthy(r *remote, container string, timeout time.Duration) error {
+func waitHealthy(run func(string) (string, error), container string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
-		out, _ := r.run(fmt.Sprintf("docker inspect -f '{{.State.Health.Status}}' %s", container))
+		out, err := run(fmt.Sprintf("docker inspect -f '{{.State.Health.Status}}' %s", container))
+		if connectionLost(err) {
+			return err
+		}
 		switch strings.TrimSpace(out) {
 		case "healthy":
 			return nil

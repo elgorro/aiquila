@@ -170,7 +170,8 @@ Over SSH it:
 
 1. **Checks** the server: stack type, running MCP and AIquila app versions, at least 2 GiB
    free on `/opt/aiquila` and `/var/lib/docker`, Nextcloud not in maintenance mode and with no
-   pending upgrade, and no directory in `custom_apps/` that is not an app.
+   pending upgrade, no directory in `custom_apps/` that is not an app, and no step of an
+   earlier `upgrade` still running.
 2. **Plans** the changes and prints them. Keys added to `.env` are named; values never are.
    When nothing would change it stops here, so running it twice is a no-op. It also stops,
    with an error, when replacing `docker-compose.yml` would lose a service, volume or data
@@ -183,6 +184,7 @@ Over SSH it:
    `custom_apps/aiquila`, the MCP state volume, and the MCP image id. The MCP state database
    is copied with SQLite's `VACUUM INTO` inside the running container, so the backup is a
    consistent snapshot even while the server writes. Only the newest `--keep-backups` are kept.
+   The log of every step that changes something is saved there too.
 4. **Migrates the configuration**: adds what the release needs to `.env`, generating values
    where that is safe (`MCP_CREDENTIAL_KEY`, `GRAFANA_PASSWORD`, `MCP_METRICS_TOKEN`), keeps every existing value, and replaces
    `docker-compose.yml` with this CLI's template, MCP image pinned to the release. Every
@@ -190,7 +192,8 @@ Over SSH it:
    [Third-party images](#third-party-images)). A variable the template requires that cannot
    be generated stops the upgrade before anything changes.
 5. **Updates** only the components: the AIquila app from the release's `aiquila.tar.gz`
-   (old copy moved outside the webroot, put back if `occ upgrade` fails), then
+   (old copy moved outside the webroot, put back if the installation or `occ upgrade`
+   fails), then
    `docker compose up -d --no-deps mcp`. Every compose call includes the monitoring profile when it
    is running, and none uses `--remove-orphans`. With `--images`, the running services whose
    image moves are then recreated with `docker compose up -d --no-deps <service>…`.
@@ -213,6 +216,32 @@ volume instead: every user signs in again, and the old app passwords have to be 
 Nextcloud (see [Upgrades and downgrades](../mcp/oauth.md#upgrades-and-downgrades)). If the
 upgrade fails before the MCP container is replaced, the state is left alone. The state
 backup is kept for disaster recovery only.
+
+### When the SSH connection drops
+
+The backup, the app update, the CrowdSec reload, the MCP start and the `--images` recreation
+each run on the server as a systemd unit, so they do not depend on the connection:
+
+- **The connection drops:** the CLI notices within about 45 seconds, reconnects, shows the
+  output it missed and goes on. No step runs twice.
+- **It cannot reconnect within about 5 minutes:** the CLI stops and prints the unit and the log of the step
+  that was running. That step still runs to its end, and an app update that fails still puts the
+  old app back. The steps after it do not run. The same happens when you stop the CLI or
+  your computer goes down, but then without the message.
+- **To finish the upgrade**, run the same command again. It does what is left, or stops and
+  says so while a step is still running.
+- **If your own IP address changed**, the firewall can block SSH: see
+  [SSH CIDR restriction](advanced.md#ssh-cidr-restriction).
+
+On the server:
+
+```bash
+systemctl list-units 'aiquila-upgrade-*'      # a step that is running
+ls /opt/aiquila/backups/<UTC timestamp>/      # <step>.log, and <step>.exit with its exit status
+```
+
+A second run takes its own backup, of the server as the first run left it. To return to the
+state before the upgrade, use the backup of the first run.
 
 ### Third-party images
 

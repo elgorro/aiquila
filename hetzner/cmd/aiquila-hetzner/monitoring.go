@@ -37,7 +37,8 @@ php occ config:system:set openmetrics_allowed_clients aiquila-prometheus --value
 // the container answers: a recreated one may still be copying files.
 func allowMetrics(sshClient *xssh.Client) error {
 	fmt.Println("\n── Allowing Prometheus to read Nextcloud's metrics")
-	if err := waitHealthy(&remote{ssh: sshClient}, "aiq-nc", 10*time.Minute); err != nil {
+	run := func(cmd string) (string, error) { return provision.RunCommand(sshClient, cmd) }
+	if err := waitHealthy(run, "aiq-nc", 10*time.Minute); err != nil {
 		return err
 	}
 	out, err := provision.RunCommand(sshClient,
