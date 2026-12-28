@@ -29,7 +29,7 @@ The Nextcloud app supports these providers for chat. Each user can pick a provid
 | **Claude on a cloud platform** | Your AWS, Google Cloud or Azure account | The same Claude integration through [Claude Platform on AWS, Claude on Google Cloud, Amazon Bedrock, Vertex AI or Microsoft Foundry](docs/dev/cloud-providers.md), with the platform's billing, IAM and regions. Some platforms lack batches or the native MCP connector. |
 | **Hetzner Inference** | Hetzner (German provider) | OpenAI-compatible, billed by usage. Requests are processed only in Hetzner's EU datacenters and not retained. Defaults to [Kolibri 1](https://huggingface.co/Aleph-Alpha/Kolibri-1) by Aleph Alpha; GLM 5.3 Flash adds image input. See the [Hetzner provider](docs/dev/hetzner-provider.md) for models, developers and licences. |
 | **Mistral** | Mistral API (French provider) | Also supports the native MCP connector. Mistral offers EU-only processing through its regional inference endpoints. |
-| **Local model** | Your own hardware | Ollama, LM Studio or llama.cpp. Nothing leaves your infrastructure. Supports bearer/basic/header auth and mTLS. |
+| **Local model** | Your own hardware: the Nextcloud server or another machine on your network | Ollama, LM Studio or llama.cpp. Nothing leaves your infrastructure. Supports bearer/basic/header auth and mTLS. |
 | **DeepSeek** | DeepSeek API | OpenAI-compatible. No native MCP connector. |
 
 Provider choice applies to chat, the per-conversation model picker and the Nextcloud

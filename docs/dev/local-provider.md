@@ -42,7 +42,7 @@ returns `false` — tools are sent, the field is not.
 
 ## Configuration
 
-Admin settings → AIquila → **Local model endpoint**. All of it is admin scope;
+Administration settings → AIquila → **Providers** → **Local model** → **Configure**. All of it is admin scope;
 none of it is user-settable (see [Security](#security)).
 
 Headless, every field below is settable through `occ aiquila:configure`, by
@@ -57,7 +57,7 @@ occ aiquila:test --provider local
 
 | Field | App config key | Default | Notes |
 |---|---|---|---|
-| Endpoint base URL | `local_base_url` | *(empty)* | `/v1` appended automatically; must be `http(s)`. Empty means the provider is unconfigured. |
+| Endpoint URL | `local_base_url` | *(empty)* | `/v1` appended automatically; must be `http(s)`. Empty means the provider is unconfigured. |
 | API key | credential manager, provider `local` | *(empty)* | Optional, and used by whichever auth mode is selected — the bearer token, the Basic *password*, or the custom header's value. Empty ⇒ **no** credential header at all. |
 | Authentication | `local_auth_mode` | `bearer` | `none` \| `bearer` \| `basic` \| `header` — see [Authentication](#authentication). |
 | Basic auth username | `local_auth_user` | *(empty)* | Only used in `basic` mode. |
@@ -80,7 +80,7 @@ occ aiquila:test --provider local
 | Generates images | `local_image_out` | `no` | Only enable when the backend serves `/v1/images/generations`. |
 | Image model | `local_image_model` | *(empty)* | The image model name as the backend reports it. Blank sends none and lets the backend choose. |
 | Image size | `local_image_size` | *(empty)* | `WIDTHxHEIGHT`, e.g. `512x512` or `1024x1024`. Blank or malformed sends none. |
-| Allow local addresses | `local_allow_local_address` | `yes` | See below. |
+| Allow local and private addresses | `local_allow_local_address` | `yes` | See below. |
 
 Setting **Local model** as the default provider (or a user picking it in personal
 settings) routes chat, tools and streaming through it. AIquila's TaskProcessing
@@ -336,7 +336,8 @@ cd docker/installation
 make build-tarball && make up
 docker compose exec -T nextcloud bash /docker-entrypoint-hooks.d/post-installation/aiquila-install.sh
 
-# Admin settings → Local model endpoint → Ollama preset → Save → Test connection
+# Administration settings → AIquila → Providers → Local model → Configure:
+# set the Endpoint URL → Save → Test connection
 # The Model field then lists the pulled models; embedding models are greyed out.
 
 make nc-log

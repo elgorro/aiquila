@@ -90,6 +90,22 @@ class LocalProviderTest extends TestCase {
 
     // ── Configuration ───────────────────────────────────────────────────
 
+    public function testEndpointHintSaysTheServerMayBeOnAnotherMachine(): void {
+        $fields = array_column($this->provider()->getSettingsSchema(), null, 'id');
+
+        $this->assertStringContainsString('another one Nextcloud can reach', $fields['local_base_url']['description']);
+    }
+
+    public function testBlockedAddressErrorNamesTheSettingAsLabelled(): void {
+        $provider = $this->provider();
+        $this->client->method('post')->willThrowException(new \OCP\Http\Client\LocalServerException('blocked'));
+        $fields = array_column($provider->getSettingsSchema(), null, 'id');
+
+        $result = $provider->chat([['role' => 'user', 'content' => 'hi']]);
+
+        $this->assertStringContainsString('"' . $fields['local_allow_local_address']['title'] . '"', $result['error']);
+    }
+
     public function testConfiguredDependsOnBaseUrlNotApiKey(): void {
         $this->assertTrue($this->provider([], '')->isConfigured());
     }

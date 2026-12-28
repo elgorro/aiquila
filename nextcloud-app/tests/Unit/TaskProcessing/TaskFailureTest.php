@@ -33,7 +33,7 @@ class TaskFailureTest extends TestCase {
             'local: nothing listening' => ['Nothing is listening at the local model endpoint (http://lmstudio:1234/v1). Is the backend running, and is the port right?', self::UNREACHABLE],
             'local: unresolved host' => ['The host in the local model endpoint (http://ollama:11434/v1) could not be resolved. From a container, "localhost" is the container itself — use host.docker.internal or the service name.', self::UNREACHABLE],
             'local: TLS with raw detail' => ['TLS failed against the local model endpoint (cURL error 60: SSL certificate problem: unable to get local issuer certificate). For a private CA, set a CA bundle path in the AIquila admin settings or import the CA with occ security:certificates:import.', self::UNREACHABLE],
-            'local: blocked local address' => ['Nextcloud blocked the request to the local model endpoint. Enable "Allow local addresses" in the AIquila admin settings.', self::UNREACHABLE],
+            'local: blocked local address' => ['Nextcloud blocked the request to the local model endpoint. Enable "Allow local and private addresses" in the AIquila admin settings.', self::UNREACHABLE],
             'local: proxy auth' => ['An HTTP proxy demanded authentication (407). This is Nextcloud\'s own `proxy` / `proxyuserpwd` system configuration, not an AIquila setting.', self::UNREACHABLE],
             'local: 404' => ['The local model endpoint returned 404. Check the base URL and that the model is loaded.', self::MODEL],
             'local: basic auth' => ['The local model endpoint rejected the Basic credentials. Check the username and the key in the AIquila admin settings.', self::AUTH],

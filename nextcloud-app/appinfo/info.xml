@@ -24,7 +24,7 @@ Admins enable the providers they want, and can restrict them per user or group:
 - **Claude (Anthropic)** — The default, and the most deeply integrated: vision, thinking budgets, native MCP connector, and PDF handling with citations.
 - **Hetzner Inference** — OpenAI-compatible API from the German provider Hetzner, billed by usage. Requests are processed only in Hetzner's EU datacenters and not retained. The default model is Kolibri 1 by Aleph Alpha; GLM 5.3 Flash adds image input.
 - **Mistral** — French provider, also supporting the native MCP connector. EU-only processing is available through Mistral's regional inference endpoints.
-- **Local model** — Ollama, LM Studio or llama.cpp on your own hardware. Nothing leaves your infrastructure.
+- **Local model** — Ollama, LM Studio or llama.cpp, on the Nextcloud server or another machine on your network. Nothing leaves your infrastructure.
 - **DeepSeek** — OpenAI-compatible API.
 
 API keys are stored encrypted, and base URLs are admin-only settings. Provider choice
