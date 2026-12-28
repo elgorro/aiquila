@@ -353,8 +353,8 @@ class ProviderSettingsController extends Controller {
      * Send a live request to a provider to confirm it is reachable and authorised
      *
      * Optionally accepts a key that has not been saved yet, so an admin can
-     * verify one before committing it. The stored key is restored afterwards
-     * either way.
+     * verify one before committing it. That key is used for this request only and
+     * never stored.
      *
      * @param string $providerId Provider to test
      * @param string $api_key Key to test with; the saved key is used when empty
@@ -409,16 +409,11 @@ class ProviderSettingsController extends Controller {
             );
         }
 
-        $originalKey = $this->credentials->getApiKey(null, $providerId);
-
         try {
-            if ($testKey !== '') {
-                $this->credentials->setApiKey(null, $testKey, $providerId);
-            }
-
-            $result = $service->ask('Test: Respond with "OK" if you receive this.', '', null);
-
-            $this->restoreKey($providerId, $originalKey);
+            $ask = static fn (): array => $service->ask('Test: Respond with "OK" if you receive this.', '', null);
+            $result = $api_key !== ''
+                ? $this->credentials->withApiKey($providerId, $api_key, $ask)
+                : $ask();
 
             if (isset($result['error'])) {
                 $this->logger->warning('AIquila: connection test for ' . $providerId . ' failed', [
@@ -434,7 +429,6 @@ class ProviderSettingsController extends Controller {
 
             return new JSONResponse(['success' => true, 'message' => $result['response'] ?? '']);
         } catch (\Throwable $e) {
-            $this->restoreKey($providerId, $originalKey);
             $this->logger->error('AIquila: connection test for ' . $providerId . ' threw', [
                 'provider' => $providerId,
                 'exception' => $e,
@@ -525,18 +519,5 @@ class ProviderSettingsController extends Controller {
             ['error' => 'Unknown provider: ' . $providerId, 'errorId' => ''],
             Http::STATUS_BAD_REQUEST,
         );
-    }
-
-    /**
-     * Put back whatever key was stored before a test overwrote it. An empty
-     * original means there was none, so the slot is cleared rather than left
-     * holding the test key.
-     */
-    private function restoreKey(string $providerId, #[\SensitiveParameter] string $originalKey): void {
-        if ($originalKey !== '') {
-            $this->credentials->setApiKey(null, $originalKey, $providerId);
-        } else {
-            $this->credentials->deleteApiKey(null, $providerId);
-        }
     }
 }

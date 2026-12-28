@@ -463,8 +463,7 @@ export default {
 		/**
 		 * Admin scope sends a real completion and can check a key typed into the
 		 * form before it is saved. User scope re-runs the probe instead: it is
-		 * read-only, costs no tokens, and — unlike the admin test — never swaps
-		 * the stored key out from under a concurrent request.
+		 * read-only and costs no tokens.
 		 */
 		async test() {
 			if (this.scope !== 'admin') {

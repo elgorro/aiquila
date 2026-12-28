@@ -236,7 +236,7 @@ class ProviderSettingsControllerTest extends TestCase {
         $credentials = $this->createMock(CredentialService::class);
         $credentials->method('getApiKey')->willReturn('');
         // A key typed into the form does not apply to this auth mode.
-        $credentials->expects($this->never())->method('setApiKey');
+        $credentials->expects($this->never())->method('withApiKey');
 
         $response = $this->controllerFor($vertex, $credentials)->test('vertex', 'stray-key');
 
@@ -252,6 +252,30 @@ class ProviderSettingsControllerTest extends TestCase {
         $response = $this->controllerFor($bedrock, $this->createStub(CredentialService::class))->test('bedrock');
 
         $this->assertSame(400, $response->getStatus());
+    }
+
+    /** Other requests read the stored key while the test runs, so it must not change. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['typed', 'typed'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['', 'stored'])]
+    public function testTheConnectionTestNeverWritesAKey(string $typed, string $expected): void {
+        $store = $this->createMock(\OCP\Security\ICredentialsManager::class);
+        $store->method('retrieve')->willReturn('stored');
+        $store->expects($this->never())->method('store');
+        $store->expects($this->never())->method('delete');
+        $credentials = new CredentialService(
+            $store,
+            $this->createStub(\OCP\Security\ICrypto::class),
+            $this->config,
+            $this->createStub(LoggerInterface::class),
+        );
+        $provider = $this->createStub(LLMProviderInterface::class);
+        $provider->method('ask')->willReturnCallback(
+            static fn (): array => ['response' => $credentials->getApiKey(null, 'mistral')],
+        );
+
+        $response = $this->controllerFor($provider, $credentials)->test('mistral', $typed);
+
+        $this->assertSame(['success' => true, 'message' => $expected], $response->getData());
     }
 
     /** The test runs on the saved URL, so a typed but unsaved one must not look ignored. */
