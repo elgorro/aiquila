@@ -62,11 +62,18 @@ jobs:
       - name: Build Linux binaries
         run: |
           VERSION=$(cat hetzner/VERSION)
+          # The release `upgrade` installs by default. The components share it.
+          COMPONENTS=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' nextcloud-app/appinfo/info.xml)
+          if [ -z "$COMPONENTS" ] || [ "$COMPONENTS" != "$(jq -r .version mcp-server/package.json)" ]; then
+            echo "::error::The app (${COMPONENTS}) and the MCP server do not share one version"
+            exit 1
+          fi
+          LDFLAGS="-X main.version=${VERSION} -X main.componentVersion=${COMPONENTS}"
           mkdir -p dist
           cd hetzner
-          GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=${VERSION}" \
+          GOOS=linux GOARCH=amd64 go build -ldflags "$LDFLAGS" \
             -o ../dist/aiquila-hetzner-linux-amd64 ./cmd/aiquila-hetzner
-          GOOS=linux GOARCH=arm64 go build -ldflags "-X main.version=${VERSION}" \
+          GOOS=linux GOARCH=arm64 go build -ldflags "$LDFLAGS" \
             -o ../dist/aiquila-hetzner-linux-arm64 ./cmd/aiquila-hetzner
 
       # cosign 3 signs into a Sigstore bundle and ignores --output-signature and

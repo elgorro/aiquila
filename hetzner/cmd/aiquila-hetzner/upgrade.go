@@ -53,7 +53,8 @@ The plan lists every third-party image (Traefik, CrowdSec, Redis, the socket
 proxy, PostgreSQL, monitoring) the release pins differently from the server.
 Without --images they keep their deployed pins. With --images they move to the
 release's pins and only the changed services are recreated. Nextcloud core and
-a PostgreSQL major are never changed by upgrade, and no image is downgraded.
+a PostgreSQL major are never changed by upgrade, and nothing is downgraded: it
+stops when the app or the MCP server is newer than the requested release.
 
 Local changes belong in /opt/aiquila/docker-compose.override.yml. upgrade
 replaces docker-compose.yml, and stops before changing anything when that
@@ -63,7 +64,7 @@ Running it again when the deployment is current changes nothing.`,
 		RunE: runUpgrade,
 	}
 	cmd.Flags().StringVar(&upgradeName, "name", "", "Server name (required)")
-	cmd.Flags().StringVar(&upgradeVersion, "version", "", "Release to upgrade to, e.g. 0.5.0 (default: this CLI's version)")
+	cmd.Flags().StringVar(&upgradeVersion, "version", "", "Release to upgrade to, e.g. 0.5.0 (default: the release this CLI was built with)")
 	cmd.Flags().IntVar(&upgradeKeepBackups, "keep-backups", 5, "Number of backups to keep in /opt/aiquila/backups")
 	cmd.Flags().BoolVar(&upgradeDryRun, "dry-run", false, "Check the server and show the planned changes without making any")
 	cmd.Flags().BoolVar(&upgradeNoConfirm, "noconfirm", false, "Do not ask before applying the plan")
@@ -155,7 +156,7 @@ func (p *upgradePlan) empty() bool {
 }
 
 func runUpgrade(_ *cobra.Command, _ []string) error {
-	tag, err := upgrade.TargetTag(upgradeVersion, version)
+	tag, err := upgrade.TargetTag(upgradeVersion, componentVersion)
 	if err != nil {
 		return err
 	}
@@ -197,6 +198,10 @@ func runUpgrade(_ *cobra.Command, _ []string) error {
 	plan, err := preflight(r, tag)
 	if err != nil {
 		return err
+	}
+
+	if err := plan.downgrade(); err != nil {
+		return fmt.Errorf("nothing was changed: %w", err)
 	}
 
 	// ── 2. Plan ───────────────────────────────────────────────────────────
@@ -566,6 +571,29 @@ func (p *upgradePlan) holdOverlayImages(tmpl string) error {
 	return nil
 }
 
+// downgrade refuses a target older than what the server runs: Nextcloud
+// accepts older app code on a database a newer version has migrated.
+func (p *upgradePlan) downgrade() error {
+	mcp := p.mcpFrom
+	if mcp == "" && p.stack.HasMCP() {
+		mcp = upgrade.MCPImageTag(p.oldCompose) // not running
+	}
+	var ahead []string
+	newest := p.tag
+	for _, c := range []struct{ name, version string }{{"the AIquila app", p.appFrom}, {"the MCP server", mcp}} {
+		if upgrade.Newer(c.version, p.tag) {
+			ahead = append(ahead, c.name+" is on "+c.version)
+			if upgrade.Newer(c.version, newest) {
+				newest = c.version
+			}
+		}
+	}
+	if len(ahead) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s, newer than the requested %s, and upgrade does not go back to an older release — use --version %s or later", strings.Join(ahead, " and "), p.tag, newest)
+}
+
 // blocked says why the plan must not be applied, or nil.
 func (p *upgradePlan) blocked() error {
 	if err := p.local.Err(); err != nil {
@@ -648,7 +676,7 @@ func printPlan(p *upgradePlan) {
 		} else {
 			fmt.Printf("  AIquila app: stays on %s\n", p.appFrom)
 		}
-		fmt.Println("  Nextcloud core, PostgreSQL, Redis: not touched")
+		fmt.Println("  Nextcloud core, other apps, PostgreSQL, Redis: not touched")
 		if p.database.Major < 18 && p.databaseErr == nil {
 			fmt.Printf("  nc-db: keeps the data mount of PostgreSQL %d\n", p.database.Major)
 		}
@@ -849,6 +877,10 @@ func updateApp(r *remote, ver string) error {
 	return nil
 }
 
+// appScript turns the App Store off for occ upgrade, which would otherwise
+// move every enabled app, this one included, to its newest published version.
+// Nextcloud reads NC_* variables over config.php, so nothing is left to undo.
+// The value has to be 0: PHP takes the string "false" as true.
 func appScript(compose func(string) string, ver string) string {
 	url := fmt.Sprintf("https://github.com/elgorro/aiquila/releases/download/nc-v%s/aiquila.tar.gz", ver)
 	// The copy an earlier upgrade left goes first. If the download then fails,
@@ -871,7 +903,7 @@ rm -f /tmp/aiquila.tar.gz`
 }
 ` + compose("exec -T nc bash -c "+shellQuote(install)) + ` || { echo "Installing the package failed"; restore; }
 echo "Package installed; old copy at /var/www/aiquila.rollback (outside the webroot)"
-` + occ + `upgrade || { echo "occ upgrade failed"; restore; }
+` + compose("exec -T -u www-data -e NC_appstoreenabled=0 nc php occ upgrade") + ` || { echo "occ upgrade failed"; restore; }
 ` + occ + `app:enable aiquila`
 }
 
@@ -1111,7 +1143,7 @@ func rollbackSteps(p *upgradePlan, dir string) string {
 	if p.stack.HasNextcloud() && p.appTo != "" {
 		b.WriteString("  docker compose exec -T nc rm -rf /var/www/html/custom_apps/aiquila\n")
 		fmt.Fprintf(&b, "  docker compose exec -T nc tar -C /var/www/html -xzf - custom_apps/aiquila < %s/nextcloud-config-app.tar.gz\n", dir)
-		b.WriteString("  # if the app's migrations already ran, restore the database too:\n")
+		b.WriteString("  # if occ upgrade already ran, restore the database too:\n")
 		fmt.Fprintf(&b, "  docker compose exec -T nc-db pg_restore -U nextcloud -d nextcloud --clean --if-exists < %s/nextcloud-db.dump\n", dir)
 	}
 	return b.String()

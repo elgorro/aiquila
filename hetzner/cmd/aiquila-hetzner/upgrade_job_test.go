@@ -380,8 +380,47 @@ done`)
 			t.Errorf("%s: exit %d, calls %q\n%s", name, code, got, out)
 		}
 	}
+	// Without this occ upgrade installs the newest App Store version (#1314).
+	if s := appScript(compose, "0.7.4"); !strings.Contains(s, "-e NC_appstoreenabled=0 nc php occ upgrade") {
+		t.Errorf("occ upgrade runs with the App Store on:\n%s", s)
+	}
 	// The copy an earlier upgrade left must not be what a failed download restores.
 	if s := appScript(compose, "0.7.4"); strings.Index(s, "rm -rf /var/www/aiquila.rollback") > strings.Index(s, "curl") {
 		t.Error("a stale rollback copy is removed only after the download")
+	}
+}
+
+// Nextcloud would accept the older app on the migrated database and report
+// success, so the CLI has to refuse (#1314).
+func TestUpgradeRefusesToDowngrade(t *testing.T) {
+	for name, c := range map[string]struct{ app, mcp, tag, want string }{
+		"newer app":               {"0.7.6", "0.7.3", "0.7.3", "the AIquila app is on 0.7.6, newer"},
+		"newer MCP server":        {"0.7.3", "0.7.10", "0.7.3", "the MCP server is on 0.7.10, newer"},
+		"both, the newest wins":   {"0.7.5", "0.7.6", "0.7.3", "use --version 0.7.6 or later"},
+		"stopped MCP, newer file": {"0.7.3", "", "0.7.6", "the MCP server is on 0.7.6, newer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, jobs, out, err := fullUpgrade(t, upgrade.RenderCompose(upgrade.StackFull, c.tag), nil, nil, func(cmd string) (string, bool) {
+				switch {
+				case strings.Contains(cmd, "occ app:list"):
+					return fmt.Sprintf(`{"enabled":{"aiquila":%q},"disabled":{}}`, c.app), true
+				case strings.Contains(cmd, "package.json"):
+					return c.mcp + "\n", true
+				}
+				return "", false
+			})
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err = %v, want %q\n%s", err, c.want, out)
+			}
+			if len(jobs.started) > 0 {
+				t.Errorf("steps ran: %q", jobs.started)
+			}
+		})
+	}
+	for _, tag := range []string{"0.7.4", "0.7.10", "latest"} {
+		p := &upgradePlan{stack: upgrade.StackFull, tag: tag, appFrom: "0.7.4", mcpFrom: "0.7.4"}
+		if err := p.downgrade(); err != nil {
+			t.Errorf("0.7.4 to %s: %v", tag, err)
+		}
 	}
 }

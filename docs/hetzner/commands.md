@@ -173,6 +173,8 @@ Over SSH it:
    pending upgrade, no directory in `custom_apps/` that is not an app, and no step of an
    earlier `upgrade` still running.
 2. **Plans** the changes and prints them. Keys added to `.env` are named; values never are.
+   It stops before planning when the app or the MCP server is newer than the requested
+   release: Nextcloud would run the older app on a database the newer one has migrated.
    When nothing would change it stops here, so running it twice is a no-op. It also stops,
    with an error, when replacing `docker-compose.yml` would lose a service, volume or data
    mount you added or changed there (see [Local changes](advanced.md#local-changes)), or when
@@ -193,7 +195,8 @@ Over SSH it:
    be generated stops the upgrade before anything changes.
 5. **Updates** only the components: the AIquila app from the release's `aiquila.tar.gz`
    (old copy moved outside the webroot, put back if the installation or `occ upgrade`
-   fails), then
+   fails). `occ upgrade` runs with the App Store turned off, so the app stays on the
+   requested release and your other apps keep their versions. Then
    `docker compose up -d --no-deps mcp`. Every compose call includes the monitoring profile when it
    is running, and none uses `--remove-orphans`. With `--images`, the running services whose
    image moves are then recreated with `docker compose up -d --no-deps <service>…`.
@@ -275,7 +278,7 @@ The rollback commands then also recreate those services from the restored
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--name` | — | Server name (required) |
-| `--version` | this CLI's version | Release to upgrade to (e.g. `0.5.0`); a development build defaults to `latest` |
+| `--version` | the release this CLI was built with | App and MCP server release to upgrade to (e.g. `0.7.6`). The CLI has its own version number. A development build defaults to `latest`, which leaves the app as it is |
 | `--dry-run` | `false` | Run the checks and print the plan without changing anything |
 | `--noconfirm` | `false` | Apply the plan without asking |
 | `--images` | `false` | Also move third-party images to this release's pins and recreate the changed services (never Nextcloud core or a PostgreSQL major) |

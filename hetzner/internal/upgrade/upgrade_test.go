@@ -129,15 +129,15 @@ func TestEveryTemplateIsSatisfiedByAFreshEnv(t *testing.T) {
 }
 
 func TestTargetTag(t *testing.T) {
-	cases := []struct{ req, cli, want string }{
-		{"", "0.5.0", "0.5.0"},
-		{"", "dev", "latest"},
+	cases := []struct{ req, builtWith, want string }{
+		{"", "0.7.6", "0.7.6"},
+		{"", "", "latest"},
 		{"v0.5.1", "0.5.0", "0.5.1"},
-		{"0.4.21", "dev", "0.4.21"},
+		{"0.4.21", "", "0.4.21"},
 	}
 	for _, c := range cases {
-		if got, err := TargetTag(c.req, c.cli); err != nil || got != c.want {
-			t.Errorf("TargetTag(%q, %q) = %q, %v; want %q", c.req, c.cli, got, err, c.want)
+		if got, err := TargetTag(c.req, c.builtWith); err != nil || got != c.want {
+			t.Errorf("TargetTag(%q, %q) = %q, %v; want %q", c.req, c.builtWith, got, err, c.want)
 		}
 	}
 	if _, err := TargetTag("latest-ish", "0.5.0"); err == nil {
