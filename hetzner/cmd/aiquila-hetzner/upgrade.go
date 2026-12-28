@@ -648,7 +648,7 @@ func printPlan(p *upgradePlan) {
 		} else {
 			fmt.Printf("  AIquila app: stays on %s\n", p.appFrom)
 		}
-		fmt.Println("  Nextcloud core, PostgreSQL, Redis: not touched")
+		fmt.Println("  Nextcloud core, other apps, PostgreSQL, Redis: not touched")
 		if p.database.Major < 18 && p.databaseErr == nil {
 			fmt.Printf("  nc-db: keeps the data mount of PostgreSQL %d\n", p.database.Major)
 		}
@@ -849,6 +849,10 @@ func updateApp(r *remote, ver string) error {
 	return nil
 }
 
+// appScript turns the App Store off for occ upgrade, which would otherwise
+// move every enabled app, this one included, to its newest published version.
+// Nextcloud reads NC_* variables over config.php, so nothing is left to undo.
+// The value has to be 0: PHP takes the string "false" as true.
 func appScript(compose func(string) string, ver string) string {
 	url := fmt.Sprintf("https://github.com/elgorro/aiquila/releases/download/nc-v%s/aiquila.tar.gz", ver)
 	// The copy an earlier upgrade left goes first. If the download then fails,
@@ -871,7 +875,7 @@ rm -f /tmp/aiquila.tar.gz`
 }
 ` + compose("exec -T nc bash -c "+shellQuote(install)) + ` || { echo "Installing the package failed"; restore; }
 echo "Package installed; old copy at /var/www/aiquila.rollback (outside the webroot)"
-` + occ + `upgrade || { echo "occ upgrade failed"; restore; }
+` + compose("exec -T -u www-data -e NC_appstoreenabled=0 nc php occ upgrade") + ` || { echo "occ upgrade failed"; restore; }
 ` + occ + `app:enable aiquila`
 }
 

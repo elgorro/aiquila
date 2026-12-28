@@ -380,6 +380,10 @@ done`)
 			t.Errorf("%s: exit %d, calls %q\n%s", name, code, got, out)
 		}
 	}
+	// Without this occ upgrade installs the newest App Store version (#1314).
+	if s := appScript(compose, "0.7.4"); !strings.Contains(s, "-e NC_appstoreenabled=0 nc php occ upgrade") {
+		t.Errorf("occ upgrade runs with the App Store on:\n%s", s)
+	}
 	// The copy an earlier upgrade left must not be what a failed download restores.
 	if s := appScript(compose, "0.7.4"); strings.Index(s, "rm -rf /var/www/aiquila.rollback") > strings.Index(s, "curl") {
 		t.Error("a stale rollback copy is removed only after the download")

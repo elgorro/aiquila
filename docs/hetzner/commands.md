@@ -193,7 +193,8 @@ Over SSH it:
    be generated stops the upgrade before anything changes.
 5. **Updates** only the components: the AIquila app from the release's `aiquila.tar.gz`
    (old copy moved outside the webroot, put back if the installation or `occ upgrade`
-   fails), then
+   fails). `occ upgrade` runs with the App Store turned off, so the app stays on the
+   requested release and your other apps keep their versions. Then
    `docker compose up -d --no-deps mcp`. Every compose call includes the monitoring profile when it
    is running, and none uses `--remove-orphans`. With `--images`, the running services whose
    image moves are then recreated with `docker compose up -d --no-deps <service>…`.
