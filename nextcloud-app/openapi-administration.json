@@ -5352,7 +5352,7 @@
                                     "authType": {
                                         "type": "string",
                                         "default": "none",
-                                        "description": "Authentication type (none or bearer)"
+                                        "description": "Authentication type (none, bearer or oauth2)"
                                     },
                                     "authToken": {
                                         "type": "string",
@@ -5524,7 +5524,7 @@
                                     "authType": {
                                         "type": "string",
                                         "default": "",
-                                        "description": "Updated auth type"
+                                        "description": "Updated auth type (none, bearer or oauth2)"
                                     },
                                     "authToken": {
                                         "type": "string",

@@ -72,7 +72,7 @@ class McpServerController extends Controller {
      *
      * @param string $displayName Human-readable server name
      * @param string $url MCP server endpoint URL
-     * @param string $authType Authentication type (none or bearer)
+     * @param string $authType Authentication type (none, bearer or oauth2)
      * @param string $authToken Bearer token for authentication
      * @param string $registrationToken RFC 7591 initial access token for gated OAuth client registration
      * @param string $staticClientId Client ID registered with the authorization server beforehand; used instead of dynamic registration
@@ -133,7 +133,7 @@ class McpServerController extends Controller {
      * @param int $id Server ID
      * @param string $displayName Updated server name
      * @param string $url Updated endpoint URL
-     * @param string $authType Updated auth type
+     * @param string $authType Updated auth type (none, bearer or oauth2)
      * @param string $authToken Updated bearer token
      * @param string|null $registrationToken Updated registration token; null leaves it unchanged, an empty string clears it
      * @param string|null $staticClientId Updated pre-registered client ID; null leaves it unchanged, an empty string clears it
